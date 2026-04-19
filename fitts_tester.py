@@ -13,7 +13,7 @@ Requiere: PyQt6
 Instalar:  pip install PyQt6
 """
 
-import sys, math, json, os, time, shutil
+import sys, math, json, os, time, shutil, base64
 from datetime import datetime
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -26,6 +26,14 @@ from PyQt6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont, QPixmap,
     QScreen, QLinearGradient, QPainterPath
 )
+
+# ── MongoDB (opcional) ─────────────────────────────────────────
+try:
+    import fitts_db
+    import fitts_login
+    MONGO_OK = True
+except ImportError:
+    MONGO_OK = False
 
 # ─────────────────────────────────────────────────────────────
 #  MODELO
@@ -786,10 +794,13 @@ class TesterWindow(QMainWindow):
         self._pixmap_activo = None
         self._editando_idx  = None
         self._pasos_done    = set()
+        self.usuario_actual = None
+        self.mongo_activo   = False
 
         self._build_ui()
         self._sync_pasos(0)
         self.showMaximized()
+        self._iniciar_sesion()
 
     # ─────────────────────────────────────────────────────────
     def _build_ui(self):
@@ -870,6 +881,12 @@ class TesterWindow(QMainWindow):
         self.btn_ini.clicked.connect(self._modo_inicio)
         bcl.addWidget(self.btn_ini)
         bcl.addStretch()
+        self.lbl_usuario_t = QLabel("Sin sesión")
+        self.lbl_usuario_t.setStyleSheet(
+            f"color:{C['texto_sec']};font-size:12px;"
+            f"font-family:'Segoe UI',sans-serif;"
+        )
+        bcl.addWidget(self.lbl_usuario_t)
         ccl.addWidget(breadcrumb_w)
 
 
@@ -1024,6 +1041,15 @@ class TesterWindow(QMainWindow):
         pdl.addWidget(self.btn_limpiar)
         pdl.addWidget(self.btn_exportar)
 
+        self.btn_mongo = QPushButton("☁  Guardar en MongoDB")
+        self.btn_mongo.setStyleSheet(
+            "background:#1F6FEB;color:white;border-radius:6px;"
+            "padding:10px 20px;font-weight:bold;font-size:14px;"
+        )
+        self.btn_mongo.setEnabled(False)
+        self.btn_mongo.clicked.connect(self._guardar_mongodb)
+        pdl.addWidget(self.btn_mongo)
+
 
 
     # ─────────────────────────────────────────────────────────
@@ -1162,6 +1188,8 @@ class TesterWindow(QMainWindow):
         self.btn_guardar.setEnabled(False)
         if hasattr(self, 'btn_exportar'):
             self.btn_exportar.setEnabled(True)
+        if hasattr(self, 'btn_mongo') and self.mongo_activo:
+            self.btn_mongo.setEnabled(True)
         self._limpiar_anotaciones()
         self._pasos_done = set()
         self._sync_pasos(0)
@@ -1307,6 +1335,57 @@ class TesterWindow(QMainWindow):
             )
         except Exception as ex:
             QMessageBox.warning(self, "Error al exportar", str(ex))
+
+
+    # ─────────────────────────────────────────────────────────
+    #  SESIÓN MONGODB
+    # ─────────────────────────────────────────────────────────
+    def _iniciar_sesion(self):
+        if not MONGO_OK:
+            return
+        from PyQt6.QtWidgets import QDialog
+        dlg = fitts_login.LoginDialog(self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        nombre = dlg.nombre
+        try:
+            fitts_db.login_usuario(nombre)
+            self.usuario_actual = nombre
+            self.mongo_activo   = True
+            self.btn_mongo.setEnabled(len(self.tareas) > 0)
+            self.lbl_usuario_t.setText(f"👤  {nombre}")
+        except Exception as ex:
+            from PyQt6.QtWidgets import QMessageBox
+            QMessageBox.warning(
+                self, "MongoDB",
+                f"No se pudo conectar a MongoDB:\n{ex}\n\nModo local activado.",
+            )
+
+    def _guardar_mongodb(self):
+        if not self.tareas or not self.mongo_activo:
+            return
+        from PyQt6.QtWidgets import QDialog, QMessageBox
+        dlg = fitts_login.GuardarConjuntoDialog(parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        nombre_conjunto = dlg.nombre
+        tareas_mongo = []
+        for t in self.tareas:
+            tc = dict(t)
+            img_p = os.path.join(os.path.dirname(os.path.abspath(__file__)), t["imagen"])
+            if os.path.exists(img_p):
+                with open(img_p, "rb") as f:
+                    tc["imagen_b64"] = base64.b64encode(f.read()).decode()
+            tc.pop("imagen", None)
+            tareas_mongo.append(tc)
+        try:
+            fitts_db.guardar_conjunto(nombre_conjunto, tareas_mongo, self.usuario_actual)
+            QMessageBox.information(
+                self, "Guardado",
+                f"✓ Conjunto «{nombre_conjunto}» guardado en MongoDB.",
+            )
+        except Exception as ex:
+            QMessageBox.critical(self, "Error MongoDB", f"No se pudo guardar:\n{ex}")
 
 
 # ─────────────────────────────────────────────────────────────

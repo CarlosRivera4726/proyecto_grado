@@ -12,7 +12,7 @@ Requiere: PyQt6, Pillow
 Instalar:  pip install PyQt6 Pillow
 """
 
-import sys, math, json, os, time, tempfile, subprocess
+import sys, math, json, os, time, tempfile, subprocess, base64
 import numpy as np
 from datetime import datetime
 from PyQt6.QtWidgets import (
@@ -26,6 +26,14 @@ from PyQt6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont, QPixmap,
     QLinearGradient, QPolygonF
 )
+
+# ── MongoDB (opcional) ─────────────────────────────────────────
+try:
+    import fitts_db
+    import fitts_login
+    MONGO_OK = True
+except ImportError:
+    MONGO_OK = False
 
 # ─────────────────────────────────────────────────────────────
 #  MODELO
@@ -484,8 +492,13 @@ class UsuarioWindow(QMainWindow):
         self.idx_actual  = -1
         self.resultados  = []
         self.dir_json    = ""
+        self.usuario_actual      = None
+        self.mongo_activo        = False
+        self.conjunto_actual_id  = None
+        self.conjunto_actual_nom = ""
 
         self._build_ui()
+        self._iniciar_sesion()
 
     # ─────────────────────────────────────────────────────────
     def _build_ui(self):
@@ -517,10 +530,21 @@ class UsuarioWindow(QMainWindow):
         self.btn_toggle_tareas.setObjectName("gris")
         self.btn_toggle_tareas.clicked.connect(self._toggle_tareas)
 
+        self.btn_mongo_u = QPushButton("☁  Cargar desde MongoDB")
+        self.btn_mongo_u.setObjectName("azul")
+        self.btn_mongo_u.clicked.connect(self._cargar_mongodb)
+
+        self.lbl_usuario_u = QLabel("")
+        self.lbl_usuario_u.setStyleSheet(
+            f"color:{C['texto_sec']};font-size:12px;"
+        )
+
         bl.addWidget(ico); bl.addSpacing(8)
         bl.addWidget(tit); bl.addWidget(sub); bl.addStretch()
+        bl.addWidget(self.lbl_usuario_u)
         bl.addWidget(self.btn_toggle_tareas)
         bl.addWidget(self.btn_pdf)
+        bl.addWidget(self.btn_mongo_u)
         bl.addWidget(self.btn_cargar)
         root.addWidget(barra)
 
@@ -682,6 +706,22 @@ class UsuarioWindow(QMainWindow):
         self.btn_siguiente.setEnabled(True)
 
 
+        # Guardar resultado en MongoDB si hay sesión activa
+        if self.mongo_activo and self.conjunto_actual_id:
+            try:
+                resultado_clean = {
+                    k: v for k, v in res.items()
+                    if k not in ("heatmap", "trayectoria")
+                }
+                fitts_db.guardar_resultado(
+                    self.conjunto_actual_id,
+                    self.conjunto_actual_nom,
+                    self.usuario_actual,
+                    resultado_clean,
+                )
+            except Exception:
+                pass
+
         # Marcar tarea completada en la lista
         item_lista = self.lista_tareas.item(self.idx_actual)
         if item_lista:
@@ -692,6 +732,82 @@ class UsuarioWindow(QMainWindow):
                 QColor(C['exito'] if res['exito'] else C['rojo'])
             )
 
+
+    # ─────────────────────────────────────────────────────────
+    #  SESIÓN MONGODB
+    # ─────────────────────────────────────────────────────────
+    def _iniciar_sesion(self):
+        if not MONGO_OK:
+            return
+        from PyQt6.QtWidgets import QDialog
+        dlg = fitts_login.LoginDialog(self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        nombre = dlg.nombre
+        try:
+            fitts_db.login_usuario(nombre)
+            self.usuario_actual = nombre
+            self.mongo_activo   = True
+            self.lbl_usuario_u.setText(f"👤  {nombre}")
+        except Exception as ex:
+            from PyQt6.QtWidgets import QMessageBox
+            QMessageBox.warning(
+                self, "MongoDB",
+                f"No se pudo conectar a MongoDB:\n{ex}\n\nModo local activado.",
+            )
+
+    def _cargar_mongodb(self):
+        if not MONGO_OK:
+            return
+        from PyQt6.QtWidgets import QDialog, QMessageBox
+        try:
+            conjuntos = fitts_db.listar_conjuntos()
+        except Exception as ex:
+            QMessageBox.critical(self, "Error MongoDB", f"No se pudo conectar:\n{ex}")
+            return
+        if not conjuntos:
+            QMessageBox.information(
+                self, "Sin datos",
+                "No hay conjuntos de prueba guardados en MongoDB.",
+            )
+            return
+        dlg = fitts_login.SelectorConjuntoDialog(conjuntos, self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        sel_id = dlg.conjunto_id_seleccionado
+        if not sel_id:
+            return
+        try:
+            conjunto = fitts_db.obtener_conjunto(sel_id)
+        except Exception as ex:
+            QMessageBox.critical(self, "Error MongoDB", f"No se pudo cargar:\n{ex}")
+            return
+
+        self.tareas     = []
+        self.pixmaps    = {}
+        self.resultados = []
+        self.idx_actual = -1
+        self.conjunto_actual_id  = sel_id
+        self.conjunto_actual_nom = conjunto.get("nombre", "")
+        self.lista_tareas.clear()
+        self.btn_pdf.setEnabled(False)
+
+        for t in conjunto.get("tareas", []):
+            tc  = dict(t)
+            b64 = tc.pop("imagen_b64", "")
+            key = tc.get("nombre", f"tarea_{len(self.tareas)}")
+            tc["imagen"] = key
+            if b64:
+                px = QPixmap()
+                px.loadFromData(base64.b64decode(b64))
+                self.pixmaps[key] = px if not px.isNull() else None
+            else:
+                self.pixmaps[key] = None
+            self.tareas.append(tc)
+            self.lista_tareas.addItem(f"  {tc['nombre']}")
+
+        if self.tareas:
+            self.lista_tareas.setCurrentRow(0)
 
     # ─────────────────────────────────────────────────────────
     #  GENERAR REPORTE PDF
