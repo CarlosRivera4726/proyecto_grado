@@ -13,7 +13,7 @@ Requiere: PyQt6
 Instalar:  pip install PyQt6
 """
 
-import sys, math, json, os, time, shutil, base64, tempfile
+import sys, math, json, os, time, shutil, base64
 from datetime import datetime
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
     QFrame, QGroupBox, QHeaderView, QMessageBox, QLineEdit,
     QSizePolicy, QScrollArea, QAbstractItemView
 )
-from PyQt6.QtCore import Qt, QRect, QPoint, QSize, pyqtSignal, QTimer
+from PyQt6.QtCore import Qt, QRect, QPoint, QSize, pyqtSignal, QTimer, QBuffer, QByteArray, QIODevice
 from PyQt6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont, QPixmap,
     QScreen, QLinearGradient, QPainterPath
@@ -29,34 +29,13 @@ from PyQt6.QtGui import (
 
 # ── MongoDB (opcional) ─────────────────────────────────────────
 try:
-    import fitts_db
+    import db as fitts_db
     import fitts_login
     MONGO_OK = True
 except ImportError:
     MONGO_OK = False
 
-# ─────────────────────────────────────────────────────────────
-#  MODELO
-# ─────────────────────────────────────────────────────────────
-A_CONST = 0
-B_CONST = 237
-
-def dist(x1, y1, x2, y2):
-    return math.sqrt((x2-x1)**2 + (y2-y1)**2)
-
-def w_proyectado(ow, oh, ix, iy, cx, cy):
-    dx = cx - ix; dy = cy - iy
-    d  = math.sqrt(dx*dx + dy*dy)
-    if d == 0: return ow
-    return ow * abs(dx/d) + oh * abs(dy/d)
-
-def calc_ID(A, W):
-    if W <= 0: return 0
-    v = A/W + 1
-    return math.log2(v) if v > 0 else 0
-
-def calc_MT(A, W):
-    return A_CONST + B_CONST * calc_ID(A, W)
+from model import A_CONST, B_CONST, dist, w_proyectado, calc_ID, calc_MT
 
 # ─────────────────────────────────────────────────────────────
 #  PALETA — Institucional claro
@@ -799,8 +778,8 @@ class TesterWindow(QMainWindow):
         self.conjunto_cargado_id    = None
         self.conjunto_cargado_owner = None
         self.conjunto_cargado_nom   = ""
-        self._mongo_modo            = False
-        self._pixmaps_mongo         = {}
+        self._mongo_modo = False
+        self._pixmaps    = {}   # idx → QPixmap para todas las tareas
 
         self._build_ui()
         self._sync_pasos(0)
@@ -1233,19 +1212,6 @@ class TesterWindow(QMainWindow):
                 "La descripción de la tarea es obligatoria.")
             self.inp_descripcion.setFocus()
             return
-        # Almacenar imagen: b64 en modo mongo, archivo local en modo normal
-        if self._mongo_modo:
-            fd, tmp_p = tempfile.mkstemp(suffix=".png")
-            os.close(fd)
-            self._pixmap_activo.save(tmp_p, "PNG")
-            with open(tmp_p, "rb") as fimg:
-                img_b64 = base64.b64encode(fimg.read()).decode()
-            os.unlink(tmp_p)
-        else:
-            ts    = int(time.time())
-            img_n = f"captura_{ts}.png"
-            img_p = os.path.join(os.path.dirname(os.path.abspath(__file__)), img_n)
-            self._pixmap_activo.save(img_p, "PNG")
 
         tarea_nombre = nombre or (
             self.tareas[self._editando_idx]["nombre"]
@@ -1255,29 +1221,22 @@ class TesterWindow(QMainWindow):
         tarea = {
             "nombre":      tarea_nombre,
             "descripcion": descripcion,
-            "obj_x":      c["obj_x"],"obj_y":     c["obj_y"],
-            "obj_w":      c["obj_w"],"obj_h":     c["obj_h"],
+            "obj_x":      c["obj_x"], "obj_y":    c["obj_y"],
+            "obj_w":      c["obj_w"], "obj_h":    c["obj_h"],
             "obj_cx":     c["obj_cx"],"obj_cy":   c["obj_cy"],
-            "ini_x":      c["ini_x"],"ini_y":     c["ini_y"],
-            "A":          round(c["A"],2),
-            "W":          round(c["W"],2),
+            "ini_x":      c["ini_x"], "ini_y":    c["ini_y"],
+            "A":          round(c["A"], 2),
+            "W":          round(c["W"], 2),
             "W_rect":     c["W_rect"],
-            "angulo_deg": round(c["angulo_deg"],2),
-            "ID":         round(c["ID"],4),
-            "mt_teorico": round(c["mt_teorico"],2),
+            "angulo_deg": round(c["angulo_deg"], 2),
+            "ID":         round(c["ID"], 4),
+            "mt_teorico": round(c["mt_teorico"], 2),
         }
-        # Adjuntar referencia de imagen
-        if self._mongo_modo:
-            tarea["imagen_b64"] = img_b64
-            tarea["imagen"] = tarea["nombre"]
-        else:
-            tarea["imagen"] = img_n
 
         if self._editando_idx is not None:
             idx = self._editando_idx
-            self.tareas[idx] = tarea
-            if self._mongo_modo:
-                self._pixmaps_mongo[idx] = self._pixmap_activo
+            self.tareas[idx]  = tarea
+            self._pixmaps[idx] = self._pixmap_activo
             self._editando_idx = None
             if hasattr(self, 'banner_edicion'):
                 self.banner_edicion.hide()
@@ -1285,8 +1244,7 @@ class TesterWindow(QMainWindow):
         else:
             new_idx = len(self.tareas)
             self.tareas.append(tarea)
-            if self._mongo_modo:
-                self._pixmaps_mongo[new_idx] = self._pixmap_activo
+            self._pixmaps[new_idx] = self._pixmap_activo
 
         self._refrescar_tabla()
         self.inp_nombre.clear()
@@ -1304,15 +1262,11 @@ class TesterWindow(QMainWindow):
         fila = self.tabla.currentRow()
         if fila < 0: return
         t = self.tareas[fila]
-        # Pixmap: desde dict mongo o desde archivo local
-        if self._mongo_modo and fila in self._pixmaps_mongo:
-            px = self._pixmaps_mongo[fila]
-        else:
-            img_p = os.path.join(os.path.dirname(os.path.abspath(__file__)), t.get("imagen", ""))
-            px = QPixmap(img_p)
-            if px.isNull():
-                QMessageBox.warning(self, "Imagen no encontrada", f"No se encontró:\n{img_p}")
-                return
+        px = self._pixmaps.get(fila)
+        if px is None or px.isNull():
+            QMessageBox.warning(self, "Sin imagen",
+                "Esta tarea no tiene imagen cargada en memoria.")
+            return
         px.setDevicePixelRatio(1.0)
         self._editando_idx  = fila
         self._pixmap_activo = px
@@ -1400,20 +1354,36 @@ class TesterWindow(QMainWindow):
                     "modelo_W":   "proyeccion_eje_movimiento",
                     "tareas":     self.tareas,
                 }, f, ensure_ascii=False, indent=2)
-            dir_j = os.path.dirname(ruta)
-            copiadas = 0
-            for t in self.tareas:
-                src = os.path.join(os.path.dirname(os.path.abspath(__file__)), t["imagen"])
-                dst = os.path.join(dir_j, t["imagen"])
-                try:
-                    if os.path.exists(src) and os.path.abspath(src) != os.path.abspath(dst):
-                        shutil.copy2(src, dst); copiadas += 1
-                except (PermissionError, OSError):
-                    pass
+            # Guardar imágenes desde memoria al directorio de exportación
+            dir_j    = os.path.dirname(ruta)
+            guardadas = 0
+            tareas_export = []
+            for i, t in enumerate(self.tareas):
+                tc     = dict(t)
+                img_n  = f"captura_{i+1:02d}_{tc['nombre'][:20].replace(' ','_')}.png"
+                img_p  = os.path.join(dir_j, img_n)
+                px     = self._pixmaps.get(i)
+                if px and not px.isNull():
+                    px.save(img_p, "PNG")
+                    guardadas += 1
+                tc["imagen"] = img_n
+                tc.pop("imagen_b64", None)   # no incluir b64 en el JSON local
+                tareas_export.append(tc)
+
+            # Reescribir JSON con referencias de imagen correctas
+            with open(ruta, "w", encoding="utf-8") as f:
+                json.dump({
+                    "version":    "3.0",
+                    "creado":     datetime.now().isoformat(),
+                    "constantes": {"a": A_CONST, "b": B_CONST},
+                    "modelo_W":   "proyeccion_eje_movimiento",
+                    "tareas":     tareas_export,
+                }, f, ensure_ascii=False, indent=2)
+
             QMessageBox.information(
                 self, "Exportado",
                 f"✓ Guardado en:\n{ruta}\n\n"
-                f"Imágenes copiadas: {copiadas}\n\n"
+                f"Imágenes exportadas: {guardadas}\n\n"
                 f"Comparte la carpeta completa con el dispositivo del usuario.",
             )
         except Exception as ex:
@@ -1455,16 +1425,27 @@ class TesterWindow(QMainWindow):
             return
         nombre_conjunto = dlg.nombre
         tareas_mongo = []
-        for t in self.tareas:
+        sin_imagen   = []
+        for i, t in enumerate(self.tareas):
             tc = dict(t)
-            if "imagen_b64" not in tc:
-                # Tarea local: leer imagen desde archivo
-                img_p = os.path.join(os.path.dirname(os.path.abspath(__file__)), t.get("imagen", ""))
-                if os.path.exists(img_p):
-                    with open(img_p, "rb") as f:
-                        tc["imagen_b64"] = base64.b64encode(f.read()).decode()
-            tc.pop("imagen", None)
+            tc.pop("imagen", None)          # clave local ya no es necesaria
+            px = self._pixmaps.get(i)
+            if px and not px.isNull():
+                ba  = QByteArray()
+                buf = QBuffer(ba)
+                buf.open(QIODevice.OpenModeFlag.WriteOnly)
+                px.save(buf, "PNG")
+                buf.close()
+                tc["imagen_b64"] = base64.b64encode(ba.data()).decode()
+            else:
+                sin_imagen.append(tc.get("nombre", "?"))
             tareas_mongo.append(tc)
+        if sin_imagen:
+            QMessageBox.warning(
+                self, "Tareas sin imagen",
+                "Las siguientes tareas se guardarán SIN imagen:\n\n"
+                + "\n".join(f"  • {n}" for n in sin_imagen),
+            )
         try:
             cid = self.conjunto_cargado_id if self._mongo_modo else None
             fitts_db.guardar_conjunto(nombre_conjunto, tareas_mongo, self.usuario_actual, cid)
@@ -1489,7 +1470,7 @@ class TesterWindow(QMainWindow):
         self.conjunto_cargado_id    = None
         self.conjunto_cargado_owner = None
         self.conjunto_cargado_nom   = ""
-        self._pixmaps_mongo         = {}
+        self._pixmaps               = {}
         self.banner_conjunto.hide()
         self.btn_eliminar_conjunto.setEnabled(False)
         self.btn_mongo.setText("☁  Guardar en MongoDB")
@@ -1524,8 +1505,8 @@ class TesterWindow(QMainWindow):
             QMessageBox.critical(self, "Error MongoDB", f"No se pudo cargar:\n{ex}")
             return
 
-        self.tareas             = []
-        self._pixmaps_mongo     = {}
+        self.tareas          = []
+        self._pixmaps        = {}
         self.tabla.setRowCount(0)
         self.conjunto_cargado_id    = sel_id
         self.conjunto_cargado_owner = conjunto.get("creado_por", "")
@@ -1540,9 +1521,9 @@ class TesterWindow(QMainWindow):
             if b64:
                 px = QPixmap()
                 px.loadFromData(base64.b64decode(b64))
-                self._pixmaps_mongo[i] = px if not px.isNull() else None
+                self._pixmaps[i] = px if not px.isNull() else None
             else:
-                self._pixmaps_mongo[i] = None
+                self._pixmaps[i] = None
             self.tareas.append(tc)
 
         self._refrescar_tabla()

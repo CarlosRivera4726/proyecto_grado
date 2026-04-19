@@ -29,28 +29,13 @@ from PyQt6.QtGui import (
 
 # ── MongoDB (opcional) ─────────────────────────────────────────
 try:
-    import fitts_db
+    import db as fitts_db
     import fitts_login
     MONGO_OK = True
 except ImportError:
     MONGO_OK = False
 
-# ─────────────────────────────────────────────────────────────
-#  MODELO
-# ─────────────────────────────────────────────────────────────
-A_CONST = 0
-B_CONST = 237
-
-def dist(x1, y1, x2, y2):
-    return math.sqrt((x2-x1)**2 + (y2-y1)**2)
-
-def calc_ID(A, W):
-    if W <= 0: return 0
-    v = A / W + 1
-    return math.log2(v) if v > 0 else 0
-
-def calc_MT(A, W):
-    return A_CONST + B_CONST * calc_ID(A, W)
+from model import A_CONST, B_CONST, dist, calc_ID, calc_MT
 
 # ─────────────────────────────────────────────────────────────
 #  PALETA / ESTILOS
