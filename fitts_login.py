@@ -3,7 +3,7 @@ from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel,
     QLineEdit, QPushButton, QListWidget, QListWidgetItem,
 )
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QFont
 
 _ESTILO = """
@@ -145,6 +145,74 @@ class SelectorConjuntoDialog(QDialog):
             return
         self.conjunto_id_seleccionado = item.data(Qt.ItemDataRole.UserRole)
         self.accept()
+
+
+class DescripcionCountdownDialog(QDialog):
+    def __init__(self, tarea_nombre: str, descripcion: str, segundos: int = 5, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Instrucciones de la Tarea")
+        self.setFixedSize(500, 320)
+        self.setStyleSheet(_ESTILO)
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint)
+        self._segundos_total = segundos
+        self._restantes = segundos
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._tick)
+        self._build(tarea_nombre, descripcion)
+
+    def _build(self, nombre, descripcion):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(32, 28, 32, 28)
+        lay.setSpacing(12)
+
+        lbl_nombre = QLabel(nombre)
+        lbl_nombre.setStyleSheet("font-size:16px;font-weight:700;")
+        lay.addWidget(lbl_nombre)
+
+        lbl_sub = QLabel("DESCRIPCIÓN DE LA TAREA")
+        lbl_sub.setStyleSheet("color:#8B949E;font-size:10px;font-weight:700;letter-spacing:1px;")
+        lay.addWidget(lbl_sub)
+
+        lbl_desc = QLabel(descripcion or "Sin descripción.")
+        lbl_desc.setWordWrap(True)
+        lbl_desc.setStyleSheet(
+            "font-size:13px;color:#E6EDF3;"
+            "padding:10px 14px;background:#0D1117;"
+            "border-radius:6px;border:1px solid #30363D;"
+        )
+        lay.addWidget(lbl_desc)
+
+        lay.addStretch()
+
+        self.lbl_countdown = QLabel("")
+        self.lbl_countdown.setStyleSheet(
+            "font-size:52px;font-weight:700;color:#1F6FEB;"
+        )
+        self.lbl_countdown.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_countdown.hide()
+        lay.addWidget(self.lbl_countdown)
+
+        fila = QHBoxLayout()
+        self.btn_continuar = QPushButton("Entendido — Continuar →")
+        self.btn_continuar.clicked.connect(self._iniciar_cuenta)
+        fila.addStretch()
+        fila.addWidget(self.btn_continuar)
+        lay.addLayout(fila)
+
+    def _iniciar_cuenta(self):
+        self._restantes = self._segundos_total
+        self.btn_continuar.hide()
+        self.lbl_countdown.setText(str(self._restantes))
+        self.lbl_countdown.show()
+        self._timer.start(1000)
+
+    def _tick(self):
+        self._restantes -= 1
+        if self._restantes <= 0:
+            self._timer.stop()
+            self.accept()
+        else:
+            self.lbl_countdown.setText(str(self._restantes))
 
 
 class GuardarConjuntoDialog(QDialog):

@@ -24,7 +24,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, QRect, QPoint, QPointF, QSize, pyqtSignal, QTimer
 from PyQt6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont, QPixmap,
-    QLinearGradient, QPolygonF
+    QLinearGradient, QPolygonF, QCursor
 )
 
 # ── MongoDB (opcional) ─────────────────────────────────────────
@@ -144,6 +144,8 @@ class CanvasPrueba(QWidget):
         self.mouse_w         = QPoint(0, 0)   # pos mouse en coords widget
 
         self.resultado       = None
+        self._lock_mouse     = False
+        self._lock_pos       = QPoint(0, 0)
         self.parpadeo        = True
         self._timer_p        = QTimer(self)
         self._timer_p.timeout.connect(self._tick_parpadeo)
@@ -160,15 +162,24 @@ class CanvasPrueba(QWidget):
         self.fase            = self.FASE_ESPERA
         self.resultado       = None
         self.trayectoria     = []
+        self._lock_mouse     = False
         self._escalar()
         self.update()
 
-    def iniciar(self):
-        if self.fase == self.FASE_ESPERA:
-            self.fase      = self.FASE_INICIO
-            self.resultado = None
-            self.trayectoria = []
-            self.update()
+    def iniciar_directo(self):
+        """Mueve cursor al punto inicial y arranca el cronómetro sin clic previo."""
+        if self.fase != self.FASE_ESPERA or not self.tarea:
+            return
+        ix, iy = self.tarea["ini_x"], self.tarea["ini_y"]
+        iw = self._a_widget(ix, iy)
+        QCursor.setPos(self.mapToGlobal(iw))
+        self.t_inicio     = time.perf_counter()
+        self.trayectoria  = [QPointF(ix, iy)]
+        self.tiempos_tray = [self.t_inicio]
+        self._lock_mouse  = False
+        self.resultado    = None
+        self.fase         = self.FASE_MOVER
+        self.update()
 
     def _escalar(self):
         if not self.pixmap_original: return
@@ -200,6 +211,9 @@ class CanvasPrueba(QWidget):
     # ── Eventos mouse ────────────────────────────────────────
     def mouseMoveEvent(self, e):
         self.mouse_w = e.position().toPoint()
+        if self._lock_mouse:
+            QCursor.setPos(self.mapToGlobal(self._lock_pos))
+            return
         if self.fase == self.FASE_MOVER:
             pt = self._a_original(self.mouse_w)
             self.trayectoria.append(pt)
@@ -210,17 +224,6 @@ class CanvasPrueba(QWidget):
         if not self.tarea: return
         p = e.position().toPoint()
         po = self._a_original(p)
-
-        if self.fase == self.FASE_INICIO:
-            # Debe clicar cerca del punto inicial
-            ix, iy = self.tarea["ini_x"], self.tarea["ini_y"]
-            if dist(po.x(), po.y(), ix, iy) < max(20, 20/self.escala):
-                self.t_inicio    = time.perf_counter()
-                self.trayectoria = [QPointF(ix, iy)]
-                self.tiempos_tray= [self.t_inicio]
-                self.fase        = self.FASE_MOVER
-            self.update()
-            return
 
         if self.fase == self.FASE_MOVER:
             t_fin     = time.perf_counter()
@@ -368,39 +371,26 @@ class CanvasPrueba(QWidget):
         p.drawPixmap(off, self.pixmap_scaled)
 
         t = self.tarea
-        # Objetivo
-        ox = t["obj_x"]; oy = t["obj_y"]
-        ow = t["obj_w"]; oh = t["obj_h"]
-        rw = QRect(
-            int(ox*self.escala+off.x()), int(oy*self.escala+off.y()),
-            int(ow*self.escala),         int(oh*self.escala)
-        )
 
-        if self.resultado:
-            col_obj = QColor(C['exito'] if self.resultado["exito"] else C['rojo'])
-        else:
-            col_obj = QColor(C['objetivo'])
-
-        alpha = 255 if self.parpadeo or self.fase in (self.FASE_ESPERA, self.FASE_FIN) else 160
-        col_obj.setAlpha(alpha)
-
-        p.setPen(QPen(col_obj, 2))
-        p.setBrush(QColor(col_obj.red(), col_obj.green(), col_obj.blue(), 50))
-        p.drawRect(rw)
-        cx_w = rw.x()+rw.width()//2; cy_w = rw.y()+rw.height()//2
-        p.setPen(QPen(col_obj, 1))
-        p.drawLine(cx_w-10, cy_w, cx_w+10, cy_w)
-        p.drawLine(cx_w, cy_w-10, cx_w, cy_w+10)
-
-        # Punto inicial
-        iw = self._a_widget(t["ini_x"], t["ini_y"])
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(C['inicio']))
-        p.drawEllipse(iw, 8, 8)
-        if self.fase == self.FASE_INICIO and self.parpadeo:
-            p.setPen(QPen(QColor(C['inicio']), 2))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawEllipse(iw, 20, 20)
+        # Objetivo — solo visible al finalizar (feedback post-tarea)
+        if self.fase == self.FASE_FIN:
+            ox = t["obj_x"]; oy = t["obj_y"]
+            ow = t["obj_w"]; oh = t["obj_h"]
+            rw = QRect(
+                int(ox*self.escala+off.x()), int(oy*self.escala+off.y()),
+                int(ow*self.escala),         int(oh*self.escala)
+            )
+            col_obj = QColor(
+                C['exito'] if (self.resultado and self.resultado["exito"]) else C['rojo']
+            )
+            col_obj.setAlpha(255)
+            p.setPen(QPen(col_obj, 2))
+            p.setBrush(QColor(col_obj.red(), col_obj.green(), col_obj.blue(), 50))
+            p.drawRect(rw)
+            cx_w = rw.x()+rw.width()//2; cy_w = rw.y()+rw.height()//2
+            p.setPen(QPen(col_obj, 1))
+            p.drawLine(cx_w-10, cy_w, cx_w+10, cy_w)
+            p.drawLine(cx_w, cy_w-10, cx_w, cy_w+10)
 
         # Trayectoria
         if len(self.trayectoria) >= 2:
@@ -428,8 +418,6 @@ class CanvasPrueba(QWidget):
         # Instrucción
         if self.fase == self.FASE_ESPERA:
             self._instruccion(p, "Presiona  ▶ Iniciar Prueba  para comenzar")
-        elif self.fase == self.FASE_INICIO:
-            self._instruccion(p, "① Haz clic en el punto AZUL para arrancar el cronómetro")
         elif self.fase == self.FASE_MOVER:
             self._instruccion(p, "② ¡Mueve al OBJETIVO y haz clic lo más rápido posible!")
         elif self.fase == self.FASE_FIN and self.resultado:
@@ -671,10 +659,27 @@ class UsuarioWindow(QMainWindow):
             self.btn_toggle_tareas.setText("📋  Ocultar Tareas")
 
     def _iniciar_prueba(self):
-        self.canvas.iniciar()
+        if self.idx_actual < 0:
+            return
         self.btn_iniciar.setEnabled(False)
         self.btn_repetir.setEnabled(False)
         self.btn_siguiente.setEnabled(False)
+
+        tarea = self.tareas[self.idx_actual]
+        descripcion = tarea.get("descripcion", "")
+        nombre      = tarea.get("nombre", "")
+
+        try:
+            from fitts_login import DescripcionCountdownDialog
+            from PyQt6.QtWidgets import QDialog
+            dlg = DescripcionCountdownDialog(nombre, descripcion, parent=self)
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                self.btn_iniciar.setEnabled(True)
+                return
+        except ImportError:
+            pass
+
+        self.canvas.iniciar_directo()
 
     def _repetir(self):
         idx = self.idx_actual

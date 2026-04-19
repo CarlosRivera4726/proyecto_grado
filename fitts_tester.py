@@ -970,6 +970,18 @@ class TesterWindow(QMainWindow):
         self.inp_nombre.setPlaceholderText("Ej: Botón Guardar - pantalla principal")
         pdl.addWidget(self.inp_nombre)
 
+        lbl_desc = QLabel("Descripción de la tarea *")
+        lbl_desc.setStyleSheet(
+            f"font-size:11px;color:{C['texto_sec']};"
+            f"font-family:'Segoe UI',sans-serif;"
+        )
+        pdl.addWidget(lbl_desc)
+        self.inp_descripcion = QLineEdit()
+        self.inp_descripcion.setPlaceholderText(
+            "Ej: Haz clic en el botón Guardar ubicado en la barra superior"
+        )
+        pdl.addWidget(self.inp_descripcion)
+
         self.btn_guardar = QPushButton("Guardar Tarea")
         self.btn_guardar.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:14px;")
         self.btn_guardar.setEnabled(False)
@@ -1153,15 +1165,22 @@ class TesterWindow(QMainWindow):
     # ─────────────────────────────────────────────────────────
     def _guardar_tarea(self):
         if not self.config_actual or not self._pixmap_activo: return
-        nombre = self.inp_nombre.text().strip()
+        nombre      = self.inp_nombre.text().strip()
+        descripcion = self.inp_descripcion.text().strip()
+        if not descripcion:
+            QMessageBox.warning(self, "Campo requerido",
+                "La descripción de la tarea es obligatoria.")
+            self.inp_descripcion.setFocus()
+            return
         ts     = int(time.time())
         img_n  = f"captura_{ts}.png"
         img_p  = os.path.join(os.path.dirname(os.path.abspath(__file__)), img_n)
         self._pixmap_activo.save(img_p, "PNG")
         c = self.config_actual
         tarea = {
-            "nombre":     nombre or f"Tarea {len(self.tareas)+1}",
-            "imagen":     img_n,
+            "nombre":      nombre or f"Tarea {len(self.tareas)+1}",
+            "descripcion": descripcion,
+            "imagen":      img_n,
             "obj_x":      c["obj_x"],"obj_y":     c["obj_y"],
             "obj_w":      c["obj_w"],"obj_h":     c["obj_h"],
             "obj_cx":     c["obj_cx"],"obj_cy":   c["obj_cy"],
@@ -1185,6 +1204,7 @@ class TesterWindow(QMainWindow):
 
         self._refrescar_tabla()
         self.inp_nombre.clear()
+        self.inp_descripcion.clear()
         self.btn_guardar.setEnabled(False)
         if hasattr(self, 'btn_exportar'):
             self.btn_exportar.setEnabled(True)
@@ -1244,7 +1264,7 @@ class TesterWindow(QMainWindow):
         self.btn_guardar.setText("💾  Guardar Cambios")
         self.btn_guardar.setEnabled(True)
         self.inp_nombre.setText(t["nombre"])
-        pass #
+        self.inp_descripcion.setText(t.get("descripcion", ""))
         self._pasos_done = {1,2,3}
         self._sync_pasos(0)
         self.canvas._emitir_si_lista()
