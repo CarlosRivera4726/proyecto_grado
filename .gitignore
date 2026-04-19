@@ -1,6 +1,5 @@
 # Credenciales — NUNCA subir al repositorio
 .env
-fitts_config.py
 
 # Python
 __pycache__/
