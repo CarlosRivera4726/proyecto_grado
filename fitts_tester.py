@@ -13,7 +13,7 @@ Requiere: PyQt6
 Instalar:  pip install PyQt6
 """
 
-import sys, math, json, os, time, shutil, base64
+import sys, math, json, os, time, shutil, base64, tempfile
 from datetime import datetime
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -796,6 +796,11 @@ class TesterWindow(QMainWindow):
         self._pasos_done    = set()
         self.usuario_actual = None
         self.mongo_activo   = False
+        self.conjunto_cargado_id    = None
+        self.conjunto_cargado_owner = None
+        self.conjunto_cargado_nom   = ""
+        self._mongo_modo            = False
+        self._pixmaps_mongo         = {}
 
         self._build_ui()
         self._sync_pasos(0)
@@ -903,14 +908,38 @@ class TesterWindow(QMainWindow):
         div_der.setStyleSheet(f"background:{C['borde']};")
         root_lay.addWidget(div_der)
 
-        # ── COL 3: PANEL DERECHO (fijo) ───────────────────────
+        # ── COL 3: PANEL DERECHO (fijo con scroll) ────────────
+        panel_der_outer = QWidget()
+        panel_der_outer.setFixedWidth(380)
+        panel_der_outer.setStyleSheet(f"background:{C['fondo_panel']};")
+        outer_lay = QVBoxLayout(panel_der_outer)
+        outer_lay.setContentsMargins(0, 0, 0, 0)
+        outer_lay.setSpacing(0)
+
+        scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll_area.setStyleSheet(f"""
+            QScrollArea {{ border: none; background: {C['fondo_panel']}; }}
+            QScrollBar:vertical {{
+                background: {C['fondo']}; width: 6px; border-radius: 3px;
+            }}
+            QScrollBar::handle:vertical {{
+                background: {C['borde_fuerte']}; border-radius: 3px; min-height: 40px;
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+        """)
+
         panel_der = QWidget()
-        panel_der.setFixedWidth(360)
         panel_der.setStyleSheet(f"background:{C['fondo_panel']};")
         pdl = QVBoxLayout(panel_der)
-        pdl.setContentsMargins(20, 20, 20, 16)
+        pdl.setContentsMargins(20, 20, 14, 20)
         pdl.setSpacing(12)
-        root_lay.addWidget(panel_der)
+
+        scroll_area.setWidget(panel_der)
+        outer_lay.addWidget(scroll_area)
+        root_lay.addWidget(panel_der_outer)
 
         # ── Métricas ──
         lbl_met = QLabel("Métricas Calculadas")
@@ -1024,7 +1053,8 @@ class TesterWindow(QMainWindow):
         self.tabla.verticalHeader().setVisible(False)
         self.tabla.setShowGrid(False)
         self.tabla.itemSelectionChanged.connect(self._on_seleccion_tabla)
-        pdl.addWidget(self.tabla, 1)
+        self.tabla.setMinimumHeight(200)
+        pdl.addWidget(self.tabla)
 
         # Botones de acción tabla
         f_tab_acc = QHBoxLayout()
@@ -1045,14 +1075,26 @@ class TesterWindow(QMainWindow):
         self.btn_exportar.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:14px;")
         self.btn_exportar.setEnabled(False)
         self.btn_exportar.clicked.connect(self._exportar_json)
-        
+
         self.btn_limpiar = QPushButton("Limpiar Datos")
         self.btn_limpiar.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:14px;")
-        self.btn_limpiar.clicked.connect(lambda: self.tabla.setRowCount(0))
-        
+        self.btn_limpiar.clicked.connect(self._limpiar_datos)
+
         pdl.addWidget(self.btn_limpiar)
         pdl.addWidget(self.btn_exportar)
 
+        # Banner conjunto cargado
+        self.banner_conjunto = QLabel("")
+        self.banner_conjunto.setStyleSheet(
+            "background:#E8F5E9;color:#2E7D32;padding:8px 12px;"
+            "border-radius:4px;font-weight:bold;font-size:12px;"
+        )
+        self.banner_conjunto.setWordWrap(True)
+        self.banner_conjunto.hide()
+        pdl.addWidget(self.banner_conjunto)
+
+        # Fila MongoDB
+        f_mongo = QHBoxLayout()
         self.btn_mongo = QPushButton("☁  Guardar en MongoDB")
         self.btn_mongo.setStyleSheet(
             "background:#1F6FEB;color:white;border-radius:6px;"
@@ -1060,7 +1102,26 @@ class TesterWindow(QMainWindow):
         )
         self.btn_mongo.setEnabled(False)
         self.btn_mongo.clicked.connect(self._guardar_mongodb)
-        pdl.addWidget(self.btn_mongo)
+        f_mongo.addWidget(self.btn_mongo)
+
+        self.btn_cargar_conjunto = QPushButton("📂  Cargar")
+        self.btn_cargar_conjunto.setStyleSheet(
+            "background:#1F6FEB;color:white;border-radius:6px;"
+            "padding:10px 16px;font-weight:bold;font-size:14px;"
+        )
+        self.btn_cargar_conjunto.setEnabled(False)
+        self.btn_cargar_conjunto.clicked.connect(self._cargar_conjunto_mongodb)
+        f_mongo.addWidget(self.btn_cargar_conjunto)
+        pdl.addLayout(f_mongo)
+
+        self.btn_eliminar_conjunto = QPushButton("🗑  Eliminar Conjunto Completo")
+        self.btn_eliminar_conjunto.setStyleSheet(
+            "background:#B71C1C;color:white;border-radius:6px;"
+            "padding:10px 20px;font-weight:bold;font-size:13px;"
+        )
+        self.btn_eliminar_conjunto.setEnabled(False)
+        self.btn_eliminar_conjunto.clicked.connect(self._eliminar_conjunto_mongodb)
+        pdl.addWidget(self.btn_eliminar_conjunto)
 
 
 
@@ -1172,15 +1233,28 @@ class TesterWindow(QMainWindow):
                 "La descripción de la tarea es obligatoria.")
             self.inp_descripcion.setFocus()
             return
-        ts     = int(time.time())
-        img_n  = f"captura_{ts}.png"
-        img_p  = os.path.join(os.path.dirname(os.path.abspath(__file__)), img_n)
-        self._pixmap_activo.save(img_p, "PNG")
+        # Almacenar imagen: b64 en modo mongo, archivo local en modo normal
+        if self._mongo_modo:
+            fd, tmp_p = tempfile.mkstemp(suffix=".png")
+            os.close(fd)
+            self._pixmap_activo.save(tmp_p, "PNG")
+            with open(tmp_p, "rb") as fimg:
+                img_b64 = base64.b64encode(fimg.read()).decode()
+            os.unlink(tmp_p)
+        else:
+            ts    = int(time.time())
+            img_n = f"captura_{ts}.png"
+            img_p = os.path.join(os.path.dirname(os.path.abspath(__file__)), img_n)
+            self._pixmap_activo.save(img_p, "PNG")
+
+        tarea_nombre = nombre or (
+            self.tareas[self._editando_idx]["nombre"]
+            if self._editando_idx is not None else f"Tarea {len(self.tareas)+1}"
+        )
         c = self.config_actual
         tarea = {
-            "nombre":      nombre or f"Tarea {len(self.tareas)+1}",
+            "nombre":      tarea_nombre,
             "descripcion": descripcion,
-            "imagen":      img_n,
             "obj_x":      c["obj_x"],"obj_y":     c["obj_y"],
             "obj_w":      c["obj_w"],"obj_h":     c["obj_h"],
             "obj_cx":     c["obj_cx"],"obj_cy":   c["obj_cy"],
@@ -1192,15 +1266,27 @@ class TesterWindow(QMainWindow):
             "ID":         round(c["ID"],4),
             "mt_teorico": round(c["mt_teorico"],2),
         }
+        # Adjuntar referencia de imagen
+        if self._mongo_modo:
+            tarea["imagen_b64"] = img_b64
+            tarea["imagen"] = tarea["nombre"]
+        else:
+            tarea["imagen"] = img_n
+
         if self._editando_idx is not None:
-            tarea["nombre"] = nombre or self.tareas[self._editando_idx]["nombre"]
-            self.tareas[self._editando_idx] = tarea
+            idx = self._editando_idx
+            self.tareas[idx] = tarea
+            if self._mongo_modo:
+                self._pixmaps_mongo[idx] = self._pixmap_activo
             self._editando_idx = None
             if hasattr(self, 'banner_edicion'):
                 self.banner_edicion.hide()
             self.btn_guardar.setText("＋  Agregar Tarea")
         else:
+            new_idx = len(self.tareas)
             self.tareas.append(tarea)
+            if self._mongo_modo:
+                self._pixmaps_mongo[new_idx] = self._pixmap_activo
 
         self._refrescar_tabla()
         self.inp_nombre.clear()
@@ -1218,45 +1304,22 @@ class TesterWindow(QMainWindow):
         fila = self.tabla.currentRow()
         if fila < 0: return
         t = self.tareas[fila]
-        img_p = os.path.join(os.path.dirname(os.path.abspath(__file__)), t["imagen"])
-        px = QPixmap(img_p)
-        if px.isNull():
-            QMessageBox.warning(self, "Imagen no encontrada", f"No se encontró:\n{img_p}")
-            return
+        # Pixmap: desde dict mongo o desde archivo local
+        if self._mongo_modo and fila in self._pixmaps_mongo:
+            px = self._pixmaps_mongo[fila]
+        else:
+            img_p = os.path.join(os.path.dirname(os.path.abspath(__file__)), t.get("imagen", ""))
+            px = QPixmap(img_p)
+            if px.isNull():
+                QMessageBox.warning(self, "Imagen no encontrada", f"No se encontró:\n{img_p}")
+                return
         px.setDevicePixelRatio(1.0)
         self._editando_idx  = fila
         self._pixmap_activo = px
         self.canvas.cargar_imagen(
             px,
-            rect_obj=QRect(t["obj_x"],t["obj_y"],t["obj_w"],t["obj_h"]),
-            punto_ini=QPoint(t["ini_x"],t["ini_y"]),
-        )
-        self.btn_obj.setEnabled(True); self.btn_ini.setEnabled(True)
-        if hasattr(self, 'banner_edicion'):
-            self.banner_edicion.setText(f"✎  Editando: «{t['nombre']}»")
-            self.banner_edicion.show()
-        self.btn_guardar.setText("💾  Guardar Cambios")
-        self.btn_guardar.setEnabled(True)
-        self.inp_nombre.setText(t["nombre"])
-        self._pasos_done = {1,2,3}
-        self._sync_pasos(0)
-        self.canvas._emitir_si_lista()
-
-    def _editar_tarea(self):
-        fila = self.tabla.currentRow()
-        if fila < 0: return
-        t = self.tareas[fila]
-        img_p = os.path.join(os.path.dirname(os.path.abspath(__file__)), t["imagen"])
-        px = QPixmap(img_p)
-        if px.isNull():
-            QMessageBox.warning(self, "Imagen no encontrada", f"No se encontró:\n{img_p}")
-            return
-        self._editando_idx  = fila
-        self._pixmap_activo = px
-        self.canvas.cargar_imagen(
-            px,
-            rect_obj=QRect(t["obj_x"],t["obj_y"],t["obj_w"],t["obj_h"]),
-            punto_ini=QPoint(t["ini_x"],t["ini_y"]),
+            rect_obj=QRect(t["obj_x"], t["obj_y"], t["obj_w"], t["obj_h"]),
+            punto_ini=QPoint(t["ini_x"], t["ini_y"]),
         )
         self.btn_obj.setEnabled(True); self.btn_ini.setEnabled(True)
         self.banner_edicion.setText(f"✎  Editando: «{t['nombre']}»")
@@ -1265,7 +1328,7 @@ class TesterWindow(QMainWindow):
         self.btn_guardar.setEnabled(True)
         self.inp_nombre.setText(t["nombre"])
         self.inp_descripcion.setText(t.get("descripcion", ""))
-        self._pasos_done = {1,2,3}
+        self._pasos_done = {1, 2, 3}
         self._sync_pasos(0)
         self.canvas._emitir_si_lista()
 
@@ -1373,6 +1436,7 @@ class TesterWindow(QMainWindow):
             self.usuario_actual = nombre
             self.mongo_activo   = True
             self.btn_mongo.setEnabled(len(self.tareas) > 0)
+            self.btn_cargar_conjunto.setEnabled(True)
             self.lbl_usuario_t.setText(f"👤  {nombre}")
         except Exception as ex:
             from PyQt6.QtWidgets import QMessageBox
@@ -1385,27 +1449,147 @@ class TesterWindow(QMainWindow):
         if not self.tareas or not self.mongo_activo:
             return
         from PyQt6.QtWidgets import QDialog, QMessageBox
-        dlg = fitts_login.GuardarConjuntoDialog(parent=self)
+        nombre_sugerido = self.conjunto_cargado_nom if self._mongo_modo else ""
+        dlg = fitts_login.GuardarConjuntoDialog(nombre_sugerido, parent=self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
         nombre_conjunto = dlg.nombre
         tareas_mongo = []
         for t in self.tareas:
             tc = dict(t)
-            img_p = os.path.join(os.path.dirname(os.path.abspath(__file__)), t["imagen"])
-            if os.path.exists(img_p):
-                with open(img_p, "rb") as f:
-                    tc["imagen_b64"] = base64.b64encode(f.read()).decode()
+            if "imagen_b64" not in tc:
+                # Tarea local: leer imagen desde archivo
+                img_p = os.path.join(os.path.dirname(os.path.abspath(__file__)), t.get("imagen", ""))
+                if os.path.exists(img_p):
+                    with open(img_p, "rb") as f:
+                        tc["imagen_b64"] = base64.b64encode(f.read()).decode()
             tc.pop("imagen", None)
             tareas_mongo.append(tc)
         try:
-            fitts_db.guardar_conjunto(nombre_conjunto, tareas_mongo, self.usuario_actual)
+            cid = self.conjunto_cargado_id if self._mongo_modo else None
+            fitts_db.guardar_conjunto(nombre_conjunto, tareas_mongo, self.usuario_actual, cid)
+            self.conjunto_cargado_nom = nombre_conjunto
+            if self._mongo_modo:
+                self._actualizar_banner_conjunto()
             QMessageBox.information(
                 self, "Guardado",
-                f"✓ Conjunto «{nombre_conjunto}» guardado en MongoDB.",
+                f"✓ Conjunto «{nombre_conjunto}» {'actualizado' if cid else 'guardado'} en MongoDB.",
             )
         except Exception as ex:
             QMessageBox.critical(self, "Error MongoDB", f"No se pudo guardar:\n{ex}")
+
+
+    # ─────────────────────────────────────────────────────────
+    #  LIMPIAR DATOS
+    # ─────────────────────────────────────────────────────────
+    def _limpiar_datos(self):
+        self.tareas = []
+        self.tabla.setRowCount(0)
+        self._mongo_modo            = False
+        self.conjunto_cargado_id    = None
+        self.conjunto_cargado_owner = None
+        self.conjunto_cargado_nom   = ""
+        self._pixmaps_mongo         = {}
+        self.banner_conjunto.hide()
+        self.btn_eliminar_conjunto.setEnabled(False)
+        self.btn_mongo.setText("☁  Guardar en MongoDB")
+        self.btn_mongo.setEnabled(False)
+        self.btn_exportar.setEnabled(False)
+
+    # ─────────────────────────────────────────────────────────
+    #  CARGAR CONJUNTO DESDE MONGODB (para editar)
+    # ─────────────────────────────────────────────────────────
+    def _cargar_conjunto_mongodb(self):
+        if not MONGO_OK or not self.mongo_activo:
+            return
+        from PyQt6.QtWidgets import QDialog, QMessageBox
+        try:
+            conjuntos = fitts_db.listar_conjuntos()
+        except Exception as ex:
+            QMessageBox.critical(self, "Error MongoDB", f"No se pudo conectar:\n{ex}")
+            return
+        if not conjuntos:
+            QMessageBox.information(self, "Sin datos",
+                "No hay conjuntos guardados en MongoDB.")
+            return
+        dlg = fitts_login.SelectorConjuntoDialog(conjuntos, self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        sel_id = dlg.conjunto_id_seleccionado
+        if not sel_id:
+            return
+        try:
+            conjunto = fitts_db.obtener_conjunto(sel_id)
+        except Exception as ex:
+            QMessageBox.critical(self, "Error MongoDB", f"No se pudo cargar:\n{ex}")
+            return
+
+        self.tareas             = []
+        self._pixmaps_mongo     = {}
+        self.tabla.setRowCount(0)
+        self.conjunto_cargado_id    = sel_id
+        self.conjunto_cargado_owner = conjunto.get("creado_por", "")
+        self.conjunto_cargado_nom   = conjunto.get("nombre", "")
+        self._mongo_modo            = True
+
+        for i, t in enumerate(conjunto.get("tareas", [])):
+            tc  = dict(t)
+            b64 = tc.get("imagen_b64", "")
+            if not tc.get("imagen"):
+                tc["imagen"] = tc.get("nombre", f"tarea_{i}")
+            if b64:
+                px = QPixmap()
+                px.loadFromData(base64.b64decode(b64))
+                self._pixmaps_mongo[i] = px if not px.isNull() else None
+            else:
+                self._pixmaps_mongo[i] = None
+            self.tareas.append(tc)
+
+        self._refrescar_tabla()
+        self._actualizar_banner_conjunto()
+        self.btn_mongo.setText("☁  Actualizar en MongoDB")
+        self.btn_mongo.setEnabled(True)
+        self.btn_exportar.setEnabled(bool(self.tareas))
+
+        # Solo el dueño puede eliminar el conjunto
+        es_dueno = (self.usuario_actual == self.conjunto_cargado_owner)
+        self.btn_eliminar_conjunto.setEnabled(es_dueno)
+
+    def _actualizar_banner_conjunto(self):
+        es_dueno = (self.usuario_actual == self.conjunto_cargado_owner)
+        permiso  = "Propietario" if es_dueno else f"Solo lectura/edición — Propietario: {self.conjunto_cargado_owner}"
+        self.banner_conjunto.setText(
+            f"✏  Editando conjunto: «{self.conjunto_cargado_nom}»\n{permiso}"
+        )
+        self.banner_conjunto.show()
+        QTimer.singleShot(4000, self.banner_conjunto.hide)
+
+    # ─────────────────────────────────────────────────────────
+    #  ELIMINAR CONJUNTO COMPLETO (solo dueño)
+    # ─────────────────────────────────────────────────────────
+    def _eliminar_conjunto_mongodb(self):
+        if not self.conjunto_cargado_id:
+            return
+        if self.usuario_actual != self.conjunto_cargado_owner:
+            QMessageBox.warning(self, "Sin permiso",
+                "Solo el propietario del conjunto puede eliminarlo.")
+            return
+        from PyQt6.QtWidgets import QMessageBox
+        resp = QMessageBox.question(
+            self, "Eliminar conjunto",
+            f"¿Eliminar el conjunto «{self.conjunto_cargado_nom}» de MongoDB?\n"
+            "Esta acción no se puede deshacer.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if resp != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            fitts_db.eliminar_conjunto(self.conjunto_cargado_id)
+            QMessageBox.information(self, "Eliminado",
+                f"✓ Conjunto «{self.conjunto_cargado_nom}» eliminado de MongoDB.")
+            self._limpiar_datos()
+        except Exception as ex:
+            QMessageBox.critical(self, "Error MongoDB", f"No se pudo eliminar:\n{ex}")
 
 
 # ─────────────────────────────────────────────────────────────

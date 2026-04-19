@@ -73,6 +73,11 @@ def obtener_conjunto(conjunto_id: str) -> dict:
     return db.conjuntos_prueba.find_one({"_id": ObjectId(conjunto_id)})
 
 
+def eliminar_conjunto(conjunto_id: str):
+    db = conectar()
+    db.conjuntos_prueba.delete_one({"_id": ObjectId(conjunto_id)})
+
+
 def guardar_resultado(conjunto_id: str, conjunto_nombre: str, usuario: str, resultado: dict):
     db = conectar()
     db.resultados.insert_one({
