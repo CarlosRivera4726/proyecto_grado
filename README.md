@@ -116,8 +116,11 @@ FITTS_DB_NAME=fitts_lab
 ## Ejecución
 
 ```bash
-# Iniciar la aplicación (desde la raíz del proyecto)
-python fitts_login.py
+# Iniciar la aplicación (desde la raíz del proyecto) si es usuario
+python fitts_usuario.py
+
+# Iniciar la aplicación (desde la raíz del proyecto) si es tester
+python fitts_tester.py
 
 # Ejecutar tests unitarios
 python -m pytest tests/
