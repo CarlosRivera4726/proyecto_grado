@@ -27,13 +27,8 @@ def dist(x1: float, y1: float, x2: float, y2: float) -> float:
 def w_proyectado(ow: float, oh: float,
                  ix: float, iy: float,
                  cx: float, cy: float) -> float:
-    """W proyectado sobre el eje del movimiento (MacKenzie 1992)."""
-    dx = cx - ix
-    dy = cy - iy
-    d  = math.sqrt(dx * dx + dy * dy)
-    if d == 0:
-        return ow
-    return ow * abs(dx / d) + oh * abs(dy / d)
+    """W como el menor entre ancho y alto (SMALLER OF model)."""
+    return min(ow, oh)
 
 
 def calc_ID(A: float, W: float) -> float:
