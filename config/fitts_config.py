@@ -15,18 +15,25 @@ if _env_path.exists():
         _k, _v = _line.split("=", 1)
         os.environ.setdefault(_k.strip(), _v.strip())
 
+def _unquote(s: str) -> str:
+    s = s.strip()
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in ('"', "'"):
+        return s[1:-1]
+    return s
+
+
 def _req(key: str) -> str:
     val = os.environ.get(key, "")
     if not val:
         raise EnvironmentError(f"Variable requerida '{key}' no encontrada en .env")
-    return val
+    return _unquote(val)
 
 MONGO_PASSWORD = _req("MONGO_PASSWORD")
 MONGO_USER     = _req("MONGO_USER")
 MONGO_CLUSTER  = _req("MONGO_CLUSTER")
-DB_NAME        = os.environ.get("FITTS_DB_NAME", "fitts_lab")
+DB_NAME        = _unquote(os.environ.get("FITTS_DB_NAME", "fitts_lab"))
 
 MONGO_URI = (
-    f"mongodb+srv://{MONGO_USER}:{MONGO_PASSWORD}"
-    f"@{MONGO_CLUSTER}/?appName=Cluster0"
+    f"mongodb+srv://{MONGO_USER.strip('\"')}:{MONGO_PASSWORD.strip('\"')}"
+    f"@{MONGO_CLUSTER.strip('\"')}/?appName=Cluster0"
 )
