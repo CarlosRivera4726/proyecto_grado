@@ -1,0 +1,29 @@
+{
+  "version": "3.0",
+  "creado": "2026-04-18T19:42:12.089637",
+  "constantes": {
+    "a": 0,
+    "b": 237
+  },
+  "modelo_W": "proyeccion_eje_movimiento",
+  "tareas": [
+    {
+      "nombre": "Texto enviar para calificar",
+      "imagen": "captura_1776559276.png",
+      "obj_x": 685,
+      "obj_y": 346,
+      "obj_w": 228,
+      "obj_h": 57,
+      "obj_cx": 799.0,
+      "obj_cy": 374.5,
+      "ini_x": 1076,
+      "ini_y": 458,
+      "A": 289.31,
+      "W": 234.75,
+      "W_rect": 228,
+      "angulo_deg": -163.22,
+      "ID": 1.1586,
+      "mt_teorico": 274.59
+    }
+  ]
+}

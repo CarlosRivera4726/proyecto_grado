@@ -1,0 +1,1 @@
+from .fitts_config import MONGO_URI, DB_NAME, MONGO_USER, MONGO_PASSWORD, MONGO_CLUSTER

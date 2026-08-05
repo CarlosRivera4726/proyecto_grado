@@ -1,0 +1,991 @@
+"""
+Fitts Lab — Módulo USUARIO
+==========================
+Flujo:
+  1. Carga el archivo JSON generado por el Tester
+  2. Muestra cada tarea sobre la captura de pantalla original
+  3. El usuario ejecuta la tarea (clic inicial → clic en objetivo)
+  4. La app registra MT real, trayectoria del mouse
+  5. Muestra resultados: MT Teórico vs Real, ID, trayectoria dibujada
+
+Requiere: PyQt6, Pillow
+Instalar:  pip install PyQt6 Pillow
+"""
+
+import sys, math, json, os, time, tempfile, subprocess, base64
+import numpy as np
+from datetime import datetime
+from PyQt6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QLabel, QPushButton, QFileDialog, QTableWidget, QTableWidgetItem,
+    QFrame, QGroupBox, QHeaderView, QMessageBox, QStackedWidget,
+    QSizePolicy, QSplitter, QListWidget, QListWidgetItem, QScrollArea
+)
+from PyQt6.QtCore import Qt, QRect, QPoint, QPointF, QSize, pyqtSignal, QTimer
+from PyQt6.QtGui import (
+    QPainter, QColor, QPen, QBrush, QFont, QPixmap,
+    QLinearGradient, QPolygonF, QCursor
+)
+
+# ── MongoDB (opcional) ─────────────────────────────────────────
+try:
+    import db as fitts_db
+    import fitts_login
+    MONGO_OK = True
+except ImportError:
+    MONGO_OK = False
+
+from model import A_CONST, B_CONST, dist, calc_ID, calc_MT
+
+# ─────────────────────────────────────────────────────────────
+#  PALETA / ESTILOS
+# ─────────────────────────────────────────────────────────────
+C = dict(
+    fondo="#0D1117", panel="#161B22", card="#1C2128", borde="#30363D",
+    azul="#1F6FEB", azul_h="#388BFD", verde="#238636", verde_h="#2EA043",
+    rojo="#DA3633", amarillo="#E3B341", texto="#E6EDF3", texto_sec="#8B949E",
+    objetivo="#F78166", inicio="#58A6FF", exito="#3FB950",
+    tray_inicio="#58A6FF", tray_fin="#3FB950", tray_fallo="#DA3633",
+)
+
+ESTILO = f"""
+QMainWindow, QWidget {{
+    background-color: {C['fondo']}; color: {C['texto']};
+    font-family: 'Segoe UI', 'SF Pro Display', Arial, sans-serif; font-size: 13px;
+}}
+QLabel {{ color: {C['texto']}; }}
+QPushButton {{
+    border-radius: 6px; padding: 8px 18px;
+    font-size: 13px; font-weight: 600; border: none;
+}}
+QPushButton#azul  {{ background: {C['azul']};  color: white; }}
+QPushButton#azul:hover  {{ background: {C['azul_h']}; }}
+QPushButton#verde {{ background: {C['verde']}; color: white; }}
+QPushButton#verde:hover {{ background: {C['verde_h']}; }}
+QPushButton#rojo  {{ background: {C['rojo']};  color: white; }}
+QPushButton#gris  {{ background: {C['card']};  color: {C['texto']}; border: 1px solid {C['borde']}; }}
+QPushButton#gris:hover {{ background: {C['borde']}; }}
+QPushButton:disabled {{ opacity: 0.4; }}
+QTableWidget {{
+    background: {C['panel']}; border: 1px solid {C['borde']};
+    border-radius: 8px; gridline-color: {C['borde']};
+}}
+QTableWidget::item {{ padding: 6px; }}
+QTableWidget::item:selected {{ background: {C['azul']}; }}
+QHeaderView::section {{
+    background: {C['card']}; color: {C['texto_sec']};
+    padding: 8px; border: none; border-bottom: 1px solid {C['borde']};
+    font-weight: 700; font-size: 11px;
+}}
+QGroupBox {{
+    border: 1px solid {C['borde']}; border-radius: 8px;
+    margin-top: 10px; padding-top: 8px;
+    color: {C['texto_sec']}; font-weight: 700; font-size: 11px;
+}}
+QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 6px; }}
+QListWidget {{
+    background: {C['panel']}; border: 1px solid {C['borde']};
+    border-radius: 8px; color: {C['texto']};
+}}
+QListWidget::item {{ padding: 10px 14px; border-bottom: 1px solid {C['borde']}; }}
+QListWidget::item:selected {{ background: {C['azul']}; color: white; }}
+QListWidget::item:hover {{ background: {C['card']}; }}
+QScrollBar:vertical {{
+    background: {C['panel']}; width: 8px; border-radius: 4px;
+}}
+QScrollBar::handle:vertical {{
+    background: {C['borde']}; border-radius: 4px; min-height: 30px;
+}}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+"""
+
+# ─────────────────────────────────────────────────────────────
+#  CANVAS DE PRUEBA (usuario ejecuta la tarea)
+# ─────────────────────────────────────────────────────────────
+class CanvasPrueba(QWidget):
+    prueba_completada = pyqtSignal(dict)   # resultado completo
+
+    FASE_ESPERA  = 0   # mostrando la tarea, esperando btn Iniciar
+    FASE_INICIO  = 1   # usuario debe clic en punto inicial
+    FASE_MOVER   = 2   # usuario se mueve al objetivo
+    FASE_FIN     = 3   # terminó (éxito o fallo)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumSize(640, 400)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.CursorShape.CrossCursor)
+
+        self.pixmap_original = None
+        self.pixmap_scaled   = None
+        self.escala          = 1.0
+        self.tarea           = None
+        self.fase            = self.FASE_ESPERA
+
+        self.t_inicio        = 0.0
+        self.trayectoria     = []   # lista de (QPointF, timestamp) en coords originales
+        self.tiempos_tray    = []   # timestamps paralelos
+        self.mouse_w         = QPoint(0, 0)   # pos mouse en coords widget
+
+        self.resultado       = None
+        self._lock_mouse     = False
+        self._lock_pos       = QPoint(0, 0)
+        self.parpadeo        = True
+        self._timer_p        = QTimer(self)
+        self._timer_p.timeout.connect(self._tick_parpadeo)
+        self._timer_p.start(500)
+
+    def _tick_parpadeo(self):
+        self.parpadeo = not self.parpadeo
+        self.update()
+
+    # ── Carga ────────────────────────────────────────────────
+    def cargar_tarea(self, tarea: dict, pixmap: QPixmap):
+        self.tarea           = tarea
+        self.pixmap_original = pixmap
+        self.fase            = self.FASE_ESPERA
+        self.resultado       = None
+        self.trayectoria     = []
+        self._lock_mouse     = False
+        self._escalar()
+        self.update()
+
+    def iniciar_directo(self):
+        """Mueve cursor al punto inicial y arranca el cronómetro sin clic previo."""
+        if self.fase != self.FASE_ESPERA or not self.tarea:
+            return
+        ix, iy = self.tarea["ini_x"], self.tarea["ini_y"]
+        iw = self._a_widget(ix, iy)
+        QCursor.setPos(self.mapToGlobal(iw))
+        self.t_inicio     = time.perf_counter()
+        self.trayectoria  = [QPointF(ix, iy)]
+        self.tiempos_tray = [self.t_inicio]
+        self._lock_mouse  = False
+        self.resultado    = None
+        self.fase         = self.FASE_MOVER
+        self.update()
+
+    def _escalar(self):
+        if not self.pixmap_original: return
+        self.pixmap_scaled = self.pixmap_original.scaled(
+            self.size(),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation
+        )
+        self.escala = self.pixmap_scaled.width() / self.pixmap_original.width()
+
+    def resizeEvent(self, e):
+        self._escalar(); self.update()
+
+    def _offset(self):
+        if not self.pixmap_scaled: return QPoint(0,0)
+        return QPoint(
+            (self.width()  - self.pixmap_scaled.width())  // 2,
+            (self.height() - self.pixmap_scaled.height()) // 2
+        )
+
+    def _a_original(self, p: QPoint):
+        off = self._offset()
+        return QPointF((p.x()-off.x())/self.escala, (p.y()-off.y())/self.escala)
+
+    def _a_widget(self, x, y):
+        off = self._offset()
+        return QPoint(int(x*self.escala+off.x()), int(y*self.escala+off.y()))
+
+    # ── Eventos mouse ────────────────────────────────────────
+    def mouseMoveEvent(self, e):
+        self.mouse_w = e.position().toPoint()
+        if self._lock_mouse:
+            QCursor.setPos(self.mapToGlobal(self._lock_pos))
+            return
+        if self.fase == self.FASE_MOVER:
+            pt = self._a_original(self.mouse_w)
+            self.trayectoria.append(pt)
+            self.tiempos_tray.append(time.perf_counter())
+        self.update()
+
+    def mousePressEvent(self, e):
+        if not self.tarea: return
+        p = e.position().toPoint()
+        po = self._a_original(p)
+
+        if self.fase == self.FASE_MOVER:
+            t_fin     = time.perf_counter()
+            tiempo_ms = (t_fin - self.t_inicio) * 1000
+            self.trayectoria.append(po)
+            self.tiempos_tray.append(t_fin)
+
+            # ¿Está en el objetivo?
+            ox = self.tarea["obj_x"]; oy = self.tarea["obj_y"]
+            ow = self.tarea["obj_w"]; oh = self.tarea["obj_h"]
+            exito = (ox <= po.x() <= ox+ow) and (oy <= po.y() <= oy+oh)
+
+            A  = self.tarea["A"]
+            W  = self.tarea["W"]
+            ID = calc_ID(A, W)
+            mt_t = calc_MT(A, W)
+
+            self.resultado = {
+                "nombre":     self.tarea["nombre"],
+                "exito":      exito,
+                "A":          A,
+                "W":          W,
+                "ID":         ID,
+                "mt_teorico": mt_t,
+                "mt_real":    tiempo_ms,
+                "delta":      tiempo_ms - mt_t,
+                "trayectoria": [(p.x(), p.y()) for p in self.trayectoria],
+                "clic_x":     po.x(),
+                "clic_y":     po.y(),
+                "heatmap":    None,
+            }
+            # Generar mapa de calor
+            hm_path = self._generar_heatmap()
+            if hm_path:
+                self.resultado["heatmap"] = hm_path
+
+            self.fase = self.FASE_FIN
+            self.prueba_completada.emit(self.resultado)
+            self.update()
+
+    # ── Generación de heatmap ───────────────────────────────────────
+    def _generar_heatmap(self):
+        """Genera una imagen de mapa de calor basada en la trayectoria
+        y el tiempo que el mouse permaneció en cada zona.
+        Rojo = más tiempo, Verde = menos tiempo."""
+        if not self.pixmap_original or len(self.trayectoria) < 2:
+            return None
+
+        orig_w = self.pixmap_original.width()
+        orig_h = self.pixmap_original.height()
+
+        # Escalar para rendimiento (max 600px de ancho)
+        scale = min(1.0, 600.0 / orig_w)
+        w = int(orig_w * scale)
+        h = int(orig_h * scale)
+
+        heat = np.zeros((h, w), dtype=np.float64)
+        radio = max(12, int(25 * scale))  # radio de Gauss
+
+        # Calcular tiempo entre puntos consecutivos
+        for i in range(1, len(self.trayectoria)):
+            px = self.trayectoria[i].x() * scale
+            py = self.trayectoria[i].y() * scale
+            dt = self.tiempos_tray[i] - self.tiempos_tray[i - 1]  # segundos
+
+            # Coordenadas enteras
+            cx, cy = int(px), int(py)
+            x0 = max(0, cx - radio)
+            x1 = min(w, cx + radio + 1)
+            y0 = max(0, cy - radio)
+            y1 = min(h, cy + radio + 1)
+
+            # Splash gaussiano pesado por dt
+            for yy in range(y0, y1):
+                for xx in range(x0, x1):
+                    d2 = (xx - cx)**2 + (yy - cy)**2
+                    if d2 <= radio * radio:
+                        val = dt * math.exp(-d2 / (2.0 * (radio / 2.5)**2))
+                        heat[yy, xx] += val
+
+        max_val = heat.max()
+        if max_val <= 0:
+            return None
+
+        heat /= max_val  # normalizar a 0–1
+
+        # Crear imagen RGBA con gradiente verde→amarillo→rojo
+        from PIL import Image
+        img_bg = self.pixmap_original.scaled(
+            w, h,
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation
+        )
+        # Convertir QPixmap a PIL
+        buf = img_bg.toImage()
+        buf = buf.convertToFormat(buf.Format.Format_RGBA8888)
+        ptr = buf.bits()
+        ptr.setsize(buf.sizeInBytes())
+        bg_arr = np.frombuffer(ptr, dtype=np.uint8).reshape((h, w, 4)).copy()
+
+        # Crear overlay de calor
+        overlay = np.zeros((h, w, 4), dtype=np.uint8)
+        for yy in range(h):
+            for xx in range(w):
+                v = heat[yy, xx]
+                if v < 0.01:
+                    continue
+                # Gradiente: verde(0) → amarillo(0.5) → rojo(1)
+                if v < 0.5:
+                    t = v / 0.5
+                    r_c = int(255 * t)
+                    g_c = 255
+                else:
+                    t = (v - 0.5) / 0.5
+                    r_c = 255
+                    g_c = int(255 * (1 - t))
+                alpha = int(min(200, 80 + 180 * v))
+                overlay[yy, xx] = [r_c, g_c, 0, alpha]
+
+        # Componer bg + overlay
+        bg_pil = Image.fromarray(bg_arr, 'RGBA')
+        ov_pil = Image.fromarray(overlay, 'RGBA')
+        result = Image.alpha_composite(bg_pil, ov_pil)
+
+        # Guardar en temp
+        fd, path = tempfile.mkstemp(suffix='.png', prefix='heatmap_')
+        os.close(fd)
+        result.save(path)
+        return path
+
+    # ── Pintura ──────────────────────────────────────────────
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor(C['fondo']))
+
+        if not self.pixmap_scaled or not self.tarea:
+            p.setPen(QColor(C['texto_sec']))
+            p.setFont(QFont("Segoe UI", 13))
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter,
+                       "Carga un archivo JSON para ver las tareas")
+            return
+
+        off = self._offset()
+        p.drawPixmap(off, self.pixmap_scaled)
+
+        t = self.tarea
+
+        # Objetivo — solo visible al finalizar (feedback post-tarea)
+        if self.fase == self.FASE_FIN:
+            ox = t["obj_x"]; oy = t["obj_y"]
+            ow = t["obj_w"]; oh = t["obj_h"]
+            rw = QRect(
+                int(ox*self.escala+off.x()), int(oy*self.escala+off.y()),
+                int(ow*self.escala),         int(oh*self.escala)
+            )
+            col_obj = QColor(
+                C['exito'] if (self.resultado and self.resultado["exito"]) else C['rojo']
+            )
+            col_obj.setAlpha(255)
+            p.setPen(QPen(col_obj, 2))
+            p.setBrush(QColor(col_obj.red(), col_obj.green(), col_obj.blue(), 50))
+            p.drawRect(rw)
+            cx_w = rw.x()+rw.width()//2; cy_w = rw.y()+rw.height()//2
+            p.setPen(QPen(col_obj, 1))
+            p.drawLine(cx_w-10, cy_w, cx_w+10, cy_w)
+            p.drawLine(cx_w, cy_w-10, cx_w, cy_w+10)
+
+        # Trayectoria
+        if len(self.trayectoria) >= 2:
+            color_tray = QColor(C['tray_fin'] if (self.resultado and self.resultado["exito"])
+                                else C['tray_fallo'] if self.resultado
+                                else C['tray_inicio'])
+            for i in range(1, len(self.trayectoria)):
+                p0 = self.trayectoria[i-1]
+                p1 = self.trayectoria[i]
+                alpha_tray = int(80 + 170 * i / len(self.trayectoria))
+                color_tray.setAlpha(alpha_tray)
+                p.setPen(QPen(color_tray, 2))
+                p.drawLine(
+                    self._a_widget(p0.x(), p0.y()),
+                    self._a_widget(p1.x(), p1.y())
+                )
+
+        # Punto de clic final
+        if self.resultado:
+            cw = self._a_widget(self.resultado["clic_x"], self.resultado["clic_y"])
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(C['exito'] if self.resultado["exito"] else C['rojo']))
+            p.drawEllipse(cw, 6, 6)
+
+        # Instrucción
+        if self.fase == self.FASE_ESPERA:
+            self._instruccion(p, "Presiona  ▶ Iniciar Prueba  para comenzar")
+        elif self.fase == self.FASE_MOVER:
+            self._instruccion(p, "② ¡Mueve al OBJETIVO y haz clic lo más rápido posible!")
+        elif self.fase == self.FASE_FIN and self.resultado:
+            exito = self.resultado["exito"]
+            msg   = f"{'✓ ÉXITO' if exito else '✗ FALLO'} — MT Real: {self.resultado['mt_real']:.0f} ms  |  MT Teórico: {self.resultado['mt_teorico']:.0f} ms"
+            color = C['exito'] if exito else C['rojo']
+            self._instruccion(p, msg, color)
+
+        # Cursor mientras se mueve
+        if self.fase == self.FASE_MOVER:
+            mw = self.mouse_w
+            p.setPen(QPen(QColor(C['amarillo']), 1))
+            p.drawLine(mw.x()-10, mw.y(), mw.x()+10, mw.y())
+            p.drawLine(mw.x(), mw.y()-10, mw.x(), mw.y()+10)
+
+    def _instruccion(self, p, texto, color=None):
+        p.setBrush(QColor(0,0,0,170))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawRoundedRect(10, self.height()-44, self.width()-20, 34, 6, 6)
+        p.setPen(QColor(color or C['texto']))
+        p.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+        p.drawText(QRect(10, self.height()-44, self.width()-20, 34),
+                   Qt.AlignmentFlag.AlignCenter, texto)
+
+
+# ─────────────────────────────────────────────────────────────
+#  TARJETA DE MÉTRICA
+# ─────────────────────────────────────────────────────────────
+class Metrica(QFrame):
+    def __init__(self, titulo, unidad, color, parent=None):
+        super().__init__(parent)
+        self.setStyleSheet(f"QFrame{{background:{C['card']};border:1px solid {C['borde']};border-radius:10px;}}")
+        lay = QVBoxLayout(self); lay.setSpacing(2); lay.setContentsMargins(12,10,12,10)
+        t = QLabel(titulo.upper())
+        t.setStyleSheet(f"color:{C['texto_sec']};font-size:10px;font-weight:700;letter-spacing:0.8px;border:none;background:transparent;")
+        self.val = QLabel("—")
+        self.val.setStyleSheet(f"color:{color};font-size:20px;font-weight:700;border:none;background:transparent;")
+        u = QLabel(unidad)
+        u.setStyleSheet(f"color:{C['texto_sec']};font-size:10px;border:none;background:transparent;")
+        lay.addWidget(t); lay.addWidget(self.val); lay.addWidget(u)
+
+    def set(self, v, color=None):
+        self.val.setText(str(v))
+        if color:
+            self.val.setStyleSheet(f"color:{color};font-size:20px;font-weight:700;border:none;background:transparent;")
+
+
+# ─────────────────────────────────────────────────────────────
+#  VENTANA PRINCIPAL USUARIO
+# ─────────────────────────────────────────────────────────────
+class UsuarioWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Fitts Lab — Módulo Usuario")
+        self.setMinimumSize(960, 600)
+        self.showMaximized()
+
+        self.tareas      = []
+        self.pixmaps     = {}    # nombre_imagen -> QPixmap
+        self.idx_actual  = -1
+        self.resultados  = []
+        self.dir_json    = ""
+        self.usuario_actual      = None
+        self.mongo_activo        = False
+        self.conjunto_actual_id  = None
+        self.conjunto_actual_nom = ""
+
+        self._build_ui()
+        self._iniciar_sesion()
+
+    # ─────────────────────────────────────────────────────────
+    def _build_ui(self):
+        central = QWidget()
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0,0,0,0); root.setSpacing(0)
+
+        # Barra superior
+        barra = QWidget()
+        barra.setFixedHeight(54)
+        barra.setStyleSheet(f"background:{C['panel']};border-bottom:1px solid {C['borde']};")
+        bl = QHBoxLayout(barra); bl.setContentsMargins(20,0,20,0)
+        ico = QLabel("◉"); ico.setStyleSheet(f"color:{C['verde']};font-size:22px;font-weight:900;")
+        tit = QLabel("Fitts Lab"); tit.setStyleSheet(f"font-size:16px;font-weight:700;color:{C['texto']};")
+        sub = QLabel("— Módulo Usuario"); sub.setStyleSheet(f"color:{C['texto_sec']};font-size:13px;")
+        self.btn_cargar = QPushButton("📂  Cargar JSON de Tareas")
+        self.btn_cargar.setObjectName("azul")
+        self.btn_cargar.clicked.connect(self._cargar_json)
+
+        # Botón generar reporte PDF (barra superior)
+        self.btn_pdf = QPushButton("📄  Generar Reporte PDF")
+        self.btn_pdf.setObjectName("azul")
+        self.btn_pdf.setEnabled(False)
+        self.btn_pdf.clicked.connect(self._generar_pdf)
+
+        # Botón toggle panel Tareas
+        self.btn_toggle_tareas = QPushButton("📋  Ocultar Tareas")
+        self.btn_toggle_tareas.setObjectName("gris")
+        self.btn_toggle_tareas.clicked.connect(self._toggle_tareas)
+
+        self.btn_mongo_u = QPushButton("☁  Cargar desde MongoDB")
+        self.btn_mongo_u.setObjectName("azul")
+        self.btn_mongo_u.clicked.connect(self._cargar_mongodb)
+
+        self.lbl_usuario_u = QLabel("")
+        self.lbl_usuario_u.setStyleSheet(
+            f"color:{C['texto_sec']};font-size:12px;"
+        )
+
+        bl.addWidget(ico); bl.addSpacing(8)
+        bl.addWidget(tit); bl.addWidget(sub); bl.addStretch()
+        bl.addWidget(self.lbl_usuario_u)
+        bl.addWidget(self.btn_toggle_tareas)
+        bl.addWidget(self.btn_pdf)
+        bl.addWidget(self.btn_mongo_u)
+        bl.addWidget(self.btn_cargar)
+        root.addWidget(barra)
+
+        # Splitter
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setStyleSheet(f"QSplitter::handle{{background:{C['borde']};width:2px;}}")
+        root.addWidget(splitter)
+
+        # ── Izquierda: canvas + controles ──
+        izq = QWidget(); izq.setMinimumWidth(500)
+        izq_lay = QVBoxLayout(izq)
+        izq_lay.setContentsMargins(16,16,8,16); izq_lay.setSpacing(10)
+
+        # Métricas (ocultas, usadas internamente)
+        self.m_A   = Metrica("Distancia A",   "px",  C['inicio'])
+        self.m_W   = Metrica("Ancho W",       "px",  C['objetivo'])
+        self.m_ID  = Metrica("Índice ID",     "bits",C['amarillo'])
+        self.m_mtt = Metrica("MT Teórico",    "ms",  C['azul'])
+        self.m_mtr = Metrica("MT Real",       "ms",  C['verde'])
+        self.m_dif = Metrica("Δ (real−teór)", "ms",  C['amarillo'])
+        for m in [self.m_A, self.m_W, self.m_ID, self.m_mtt, self.m_mtr, self.m_dif]:
+            m.setVisible(False)
+
+        # Canvas
+        self.canvas = CanvasPrueba()
+        self.canvas.prueba_completada.connect(self._on_resultado)
+        izq_lay.addWidget(self.canvas, 1)
+
+        # Controles inferiores
+        fila_ctrl = QHBoxLayout()
+        self.btn_iniciar = QPushButton("▶  Iniciar Prueba")
+        self.btn_iniciar.setObjectName("verde")
+        self.btn_iniciar.setEnabled(False)
+        self.btn_iniciar.clicked.connect(self._iniciar_prueba)
+        self.btn_repetir = QPushButton("↺  Repetir")
+        self.btn_repetir.setObjectName("gris")
+        self.btn_repetir.setEnabled(False)
+        self.btn_repetir.clicked.connect(self._repetir)
+        self.btn_siguiente = QPushButton("Siguiente →")
+        self.btn_siguiente.setObjectName("azul")
+        self.btn_siguiente.setEnabled(False)
+        self.btn_siguiente.clicked.connect(self._siguiente_tarea)
+        fila_ctrl.addWidget(self.btn_iniciar)
+        fila_ctrl.addWidget(self.btn_repetir)
+        fila_ctrl.addStretch()
+        fila_ctrl.addWidget(self.btn_siguiente)
+        izq_lay.addLayout(fila_ctrl)
+
+        splitter.addWidget(izq)
+
+        # ── Derecha: lista de tareas ──
+        self.panel_tareas = QWidget()
+        self.panel_tareas.setMinimumWidth(320)
+        self.panel_tareas.setMaximumWidth(420)
+        der_lay = QVBoxLayout(self.panel_tareas)
+        der_lay.setContentsMargins(8,16,16,16); der_lay.setSpacing(14)
+
+        lbl_t = QLabel("Tareas"); lbl_t.setStyleSheet("font-size:14px;font-weight:700;")
+        der_lay.addWidget(lbl_t)
+
+        self.lista_tareas = QListWidget()
+        self.lista_tareas.currentRowChanged.connect(self._seleccionar_tarea)
+        der_lay.addWidget(self.lista_tareas, 1)
+
+        splitter.addWidget(self.panel_tareas)
+        splitter.setSizes([820, 360])
+
+    # ─────────────────────────────────────────────────────────
+    #  CARGA DE JSON
+    # ─────────────────────────────────────────────────────────
+    def _cargar_json(self):
+        ruta, _ = QFileDialog.getOpenFileName(
+            self, "Abrir JSON de tareas", "", "JSON (*.json)"
+        )
+        if not ruta: return
+        self.dir_json = os.path.dirname(ruta)
+        with open(ruta, encoding="utf-8") as f:
+            data = json.load(f)
+
+        self.tareas    = data.get("tareas", [])
+        self.pixmaps   = {}
+        self.resultados= []
+        self.idx_actual= -1
+        self.lista_tareas.clear()
+        self.btn_pdf.setEnabled(False)
+
+        for t in self.tareas:
+            img_path = os.path.join(self.dir_json, t["imagen"])
+            px = QPixmap(img_path)
+            self.pixmaps[t["imagen"]] = px if not px.isNull() else None
+            self.lista_tareas.addItem(f"  {t['nombre']}")
+
+        if self.tareas:
+            self.lista_tareas.setCurrentRow(0)
+
+    # ─────────────────────────────────────────────────────────
+    #  NAVEGACIÓN DE TAREAS
+    # ─────────────────────────────────────────────────────────
+    def _seleccionar_tarea(self, idx):
+        if idx < 0 or idx >= len(self.tareas): return
+        self.idx_actual = idx
+        tarea = self.tareas[idx]
+        px    = self.pixmaps.get(tarea["imagen"])
+        if px:
+            self.canvas.cargar_tarea(tarea, px)
+        self.btn_iniciar.setEnabled(True)
+        self.btn_repetir.setEnabled(False)
+        self.btn_siguiente.setEnabled(False)
+        self._actualizar_metricas(tarea)
+        self.m_mtr.set("—"); self.m_dif.set("—")
+
+    def _actualizar_metricas(self, t):
+        self.m_A.set(f"{t['A']:.0f}")
+        self.m_W.set(str(t['W']))
+        self.m_ID.set(f"{t['ID']:.3f}")
+        self.m_mtt.set(f"{t['mt_teorico']:.1f}")
+
+    def _toggle_tareas(self):
+        visible = self.panel_tareas.isVisible()
+        self.panel_tareas.setVisible(not visible)
+        if visible:
+            self.btn_toggle_tareas.setText("📋  Mostrar Tareas")
+        else:
+            self.btn_toggle_tareas.setText("📋  Ocultar Tareas")
+
+    def _iniciar_prueba(self):
+        if self.idx_actual < 0:
+            return
+        self.btn_iniciar.setEnabled(False)
+        self.btn_repetir.setEnabled(False)
+        self.btn_siguiente.setEnabled(False)
+
+        tarea = self.tareas[self.idx_actual]
+        descripcion = tarea.get("descripcion", "")
+        nombre      = tarea.get("nombre", "")
+
+        try:
+            from fitts_login import DescripcionCountdownDialog
+            from PyQt6.QtWidgets import QDialog
+            dlg = DescripcionCountdownDialog(nombre, descripcion, parent=self)
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                self.btn_iniciar.setEnabled(True)
+                return
+        except ImportError:
+            pass
+
+        self.canvas.iniciar_directo()
+
+    def _repetir(self):
+        idx = self.idx_actual
+        if idx >= 0:
+            self._seleccionar_tarea(idx)
+            self._iniciar_prueba()
+
+    def _siguiente_tarea(self):
+        siguiente = self.idx_actual + 1
+        if siguiente < len(self.tareas):
+            self.lista_tareas.setCurrentRow(siguiente)
+        else:
+            QMessageBox.information(self, "Completado",
+                "✓ Has completado todas las tareas.\n\n"
+                f"Resultados registrados: {len(self.resultados)}")
+
+    # ─────────────────────────────────────────────────────────
+    #  RESULTADO
+    # ─────────────────────────────────────────────────────────
+    def _on_resultado(self, res: dict):
+        self.resultados.append(res)
+        self.m_mtr.set(f"{res['mt_real']:.0f}",
+                       C['exito'] if res['exito'] else C['rojo'])
+        dif = res['delta']
+        self.m_dif.set(f"{dif:+.0f}",
+                       C['exito'] if dif <= 0 else C['amarillo'])
+        self.btn_pdf.setEnabled(True)
+        self.btn_repetir.setEnabled(True)
+        self.btn_siguiente.setEnabled(True)
+
+
+        # Guardar resultado en MongoDB si hay sesión activa
+        if self.mongo_activo and self.conjunto_actual_id:
+            try:
+                resultado_clean = {
+                    k: v for k, v in res.items()
+                    if k not in ("heatmap", "trayectoria")
+                }
+                fitts_db.guardar_resultado(
+                    self.conjunto_actual_id,
+                    self.conjunto_actual_nom,
+                    self.usuario_actual,
+                    resultado_clean,
+                )
+            except Exception:
+                pass
+
+        # Marcar tarea completada en la lista
+        item_lista = self.lista_tareas.item(self.idx_actual)
+        if item_lista:
+            icono = "✓ " if res['exito'] else "✗ "
+            nombre = self.tareas[self.idx_actual]['nombre']
+            item_lista.setText(f"  {icono}{nombre}")
+            item_lista.setForeground(
+                QColor(C['exito'] if res['exito'] else C['rojo'])
+            )
+
+
+    # ─────────────────────────────────────────────────────────
+    #  SESIÓN MONGODB
+    # ─────────────────────────────────────────────────────────
+    def _iniciar_sesion(self):
+        if not MONGO_OK:
+            return
+        from PyQt6.QtWidgets import QDialog
+        dlg = fitts_login.LoginDialog(self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        nombre = dlg.nombre
+        try:
+            fitts_db.login_usuario(nombre)
+            self.usuario_actual = nombre
+            self.mongo_activo   = True
+            self.lbl_usuario_u.setText(f"👤  {nombre}")
+        except Exception as ex:
+            from PyQt6.QtWidgets import QMessageBox
+            QMessageBox.warning(
+                self, "MongoDB",
+                f"No se pudo conectar a MongoDB:\n{ex}\n\nModo local activado.",
+            )
+
+    def _cargar_mongodb(self):
+        if not MONGO_OK:
+            return
+        from PyQt6.QtWidgets import QDialog, QMessageBox
+        try:
+            conjuntos = fitts_db.listar_conjuntos()
+        except Exception as ex:
+            QMessageBox.critical(self, "Error MongoDB", f"No se pudo conectar:\n{ex}")
+            return
+        if not conjuntos:
+            QMessageBox.information(
+                self, "Sin datos",
+                "No hay conjuntos de prueba guardados en MongoDB.",
+            )
+            return
+        dlg = fitts_login.SelectorConjuntoDialog(conjuntos, self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        sel_id = dlg.conjunto_id_seleccionado
+        if not sel_id:
+            return
+        try:
+            conjunto = fitts_db.obtener_conjunto(sel_id)
+        except Exception as ex:
+            QMessageBox.critical(self, "Error MongoDB", f"No se pudo cargar:\n{ex}")
+            return
+
+        self.tareas     = []
+        self.pixmaps    = {}
+        self.resultados = []
+        self.idx_actual = -1
+        self.conjunto_actual_id  = sel_id
+        self.conjunto_actual_nom = conjunto.get("nombre", "")
+        self.lista_tareas.clear()
+        self.btn_pdf.setEnabled(False)
+
+        for t in conjunto.get("tareas", []):
+            tc  = dict(t)
+            b64 = tc.pop("imagen_b64", "")
+            key = tc.get("nombre", f"tarea_{len(self.tareas)}")
+            tc["imagen"] = key
+            if b64:
+                px = QPixmap()
+                px.loadFromData(base64.b64decode(b64))
+                self.pixmaps[key] = px if not px.isNull() else None
+            else:
+                self.pixmaps[key] = None
+            self.tareas.append(tc)
+            self.lista_tareas.addItem(f"  {tc['nombre']}")
+
+        if self.tareas:
+            self.lista_tareas.setCurrentRow(0)
+
+    # ─────────────────────────────────────────────────────────
+    #  GENERAR REPORTE PDF
+    # ─────────────────────────────────────────────────────────
+    def _generar_pdf(self):
+        if not self.resultados:
+            QMessageBox.warning(self, "Sin datos",
+                "No hay resultados registrados para generar el reporte.")
+            return
+
+        ruta, _ = QFileDialog.getSaveFileName(
+            self, "Guardar Reporte PDF", 
+            os.path.join(self.dir_json or os.path.expanduser("~"),
+                         f"Reporte_Fitts_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"),
+            "PDF (*.pdf)"
+        )
+        if not ruta:
+            return
+
+        try:
+            from reportlab.lib.pagesizes import LETTER
+            from reportlab.lib import colors as rl_colors
+            from reportlab.lib.units import inch
+            from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+
+            doc = SimpleDocTemplate(ruta, pagesize=LETTER,
+                                    topMargin=0.8*inch, bottomMargin=0.6*inch,
+                                    leftMargin=0.7*inch, rightMargin=0.7*inch)
+            styles = getSampleStyleSheet()
+            elements = []
+
+            # Título
+            titulo_style = ParagraphStyle(
+                'Titulo', parent=styles['Title'],
+                fontSize=20, spaceAfter=6,
+                textColor=rl_colors.HexColor("#1F6FEB")
+            )
+            elements.append(Paragraph("Fitts Lab — Reporte de Resultados", titulo_style))
+
+            # Subtítulo con fecha
+            sub_style = ParagraphStyle(
+                'Sub', parent=styles['Normal'],
+                fontSize=10, spaceAfter=20,
+                textColor=rl_colors.HexColor("#555555")
+            )
+            elements.append(Paragraph(
+                f"Generado: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')}", sub_style))
+            elements.append(Spacer(1, 12))
+
+            # Tabla de resultados
+            encabezados = ["Tarea", "Resultado", "A (px)", "W (px)",
+                           "ID (bits)", "MT Teórico (ms)", "MT Real (ms)", "Δ (ms)"]
+            data = [encabezados]
+            for r in self.resultados:
+                data.append([
+                    r["nombre"],
+                    "Éxito" if r["exito"] else "Fallo",
+                    f"{r['A']:.0f}",
+                    f"{r['W']}",
+                    f"{r['ID']:.3f}",
+                    f"{r['mt_teorico']:.1f}",
+                    f"{r['mt_real']:.0f}",
+                    f"{r['delta']:+.0f}",
+                ])
+
+            col_widths = [1.1*inch, 0.7*inch, 0.65*inch, 0.65*inch,
+                          0.7*inch, 1.05*inch, 0.9*inch, 0.65*inch]
+            tabla = Table(data, colWidths=col_widths, repeatRows=1)
+
+            estilo_tabla = TableStyle([
+                ('BACKGROUND',   (0, 0), (-1, 0), rl_colors.HexColor("#1F6FEB")),
+                ('TEXTCOLOR',    (0, 0), (-1, 0), rl_colors.white),
+                ('FONTNAME',     (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('FONTSIZE',     (0, 0), (-1, 0), 9),
+                ('FONTSIZE',     (0, 1), (-1, -1), 8),
+                ('ALIGN',        (0, 0), (-1, -1), 'CENTER'),
+                ('VALIGN',       (0, 0), (-1, -1), 'MIDDLE'),
+                ('GRID',         (0, 0), (-1, -1), 0.5, rl_colors.HexColor("#CCCCCC")),
+                ('ROWBACKGROUNDS', (0, 1), (-1, -1),
+                 [rl_colors.HexColor("#F8F9FA"), rl_colors.white]),
+                ('TOPPADDING',   (0, 0), (-1, -1), 6),
+                ('BOTTOMPADDING',(0, 0), (-1, -1), 6),
+            ])
+
+            # Colorear columna resultado
+            for i, r in enumerate(self.resultados, start=1):
+                if r["exito"]:
+                    estilo_tabla.add('TEXTCOLOR', (1, i), (1, i),
+                                    rl_colors.HexColor("#238636"))
+                else:
+                    estilo_tabla.add('TEXTCOLOR', (1, i), (1, i),
+                                    rl_colors.HexColor("#DA3633"))
+
+            tabla.setStyle(estilo_tabla)
+            elements.append(tabla)
+            elements.append(Spacer(1, 18))
+
+            # Resumen
+            n_exitos = sum(1 for r in self.resultados if r["exito"])
+            n_total  = len(self.resultados)
+            avg_mt   = sum(r["mt_real"] for r in self.resultados) / n_total
+            avg_delta= sum(r["delta"] for r in self.resultados) / n_total
+
+            resumen_style = ParagraphStyle(
+                'Resumen', parent=styles['Normal'],
+                fontSize=10, spaceAfter=4,
+                textColor=rl_colors.HexColor("#333333")
+            )
+            elements.append(Paragraph(f"<b>Total pruebas:</b> {n_total}", resumen_style))
+            elements.append(Paragraph(f"<b>Éxitos:</b> {n_exitos} / {n_total}  "
+                                      f"({n_exitos/n_total*100:.0f}%)", resumen_style))
+            elements.append(Paragraph(f"<b>MT Real promedio:</b> {avg_mt:.1f} ms", resumen_style))
+            elements.append(Paragraph(f"<b>Δ promedio:</b> {avg_delta:+.1f} ms", resumen_style))
+            elements.append(Spacer(1, 24))
+
+            # Mapas de calor por tarea
+            from reportlab.platypus import Image as RLImage
+            heatmaps_incluidos = False
+            for r in self.resultados:
+                hm = r.get("heatmap")
+                if hm and os.path.exists(hm):
+                    if not heatmaps_incluidos:
+                        hm_title = ParagraphStyle(
+                            'HMTitle', parent=styles['Heading2'],
+                            fontSize=14, spaceAfter=10,
+                            textColor=rl_colors.HexColor("#1F6FEB")
+                        )
+                        elements.append(Paragraph("Mapas de Calor por Tarea", hm_title))
+                        heatmaps_incluidos = True
+
+                    lbl_style = ParagraphStyle(
+                        'HMLabel', parent=styles['Normal'],
+                        fontSize=10, spaceAfter=6, spaceBefore=10,
+                        textColor=rl_colors.HexColor("#333333")
+                    )
+                    estado = "Éxito" if r["exito"] else "Fallo"
+                    elements.append(Paragraph(
+                        f"<b>{r['nombre']}</b> — {estado}  |  "
+                        f"MT Real: {r['mt_real']:.0f}ms  |  Δ: {r['delta']:+.0f}ms",
+                        lbl_style))
+
+                    # Ajustar imagen al ancho disponible
+                    img_width = 6.1 * inch
+                    from PIL import Image as PILImage
+                    pil_img = PILImage.open(hm)
+                    iw, ih = pil_img.size
+                    pil_img.close()
+                    aspect = ih / iw
+                    img_height = img_width * aspect
+                    if img_height > 4.0 * inch:
+                        img_height = 4.0 * inch
+                        img_width = img_height / aspect
+
+                    elements.append(RLImage(hm, width=img_width, height=img_height))
+                    elements.append(Spacer(1, 10))
+
+            doc.build(elements)
+
+            QMessageBox.information(self, "Reporte generado",
+                f"✓ Reporte PDF guardado en:\n{ruta}")
+
+            # Abrir el PDF automáticamente
+            if sys.platform == 'win32':
+                os.startfile(ruta)
+            elif sys.platform == 'darwin':
+                subprocess.Popen(['open', ruta])
+            else:
+                subprocess.Popen(['xdg-open', ruta])
+
+        except ImportError:
+            QMessageBox.critical(self, "Dependencia faltante",
+                "Se requiere la librería 'reportlab' para generar PDFs.\n\n"
+                "Instálala con:\n  pip install reportlab")
+        except Exception as ex:
+            QMessageBox.critical(self, "Error",
+                f"No se pudo generar el PDF:\n{ex}")
+
+
+# ─────────────────────────────────────────────────────────────
+#  MAIN
+# ─────────────────────────────────────────────────────────────
+def main():
+    app = QApplication(sys.argv)
+    app.setStyleSheet(ESTILO)
+    w = UsuarioWindow()
+    w.show()
+    sys.exit(app.exec())
+
+if __name__ == "__main__":
+    main()

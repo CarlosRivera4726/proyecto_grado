@@ -1,0 +1,22 @@
+# Credenciales — NUNCA subir al repositorio
+.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Imágenes temporales generadas por la app
+captura_*.png
+heatmap_*.png
+
+# PDFs generados
+*.pdf
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+
+# claude
+.claude
