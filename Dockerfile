@@ -18,6 +18,7 @@ RUN apt-get update && apt-get install -y \
     libxcb-render-util0 \
     libxcb-shape0 \
     libxcb-xinerama0 \
+    libfontconfig1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt  ./
