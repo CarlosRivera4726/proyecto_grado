@@ -4,6 +4,7 @@ WORKDIR /app
 
 # Instalar dependencias del sistema necesarias para interfaces gráficas (PyQt6)
 RUN apt-get update && apt-get install -y \
+    xvfb \
     libglib2.0-0 \
     libgl1 \
     libegl1 \
@@ -27,4 +28,4 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . . 
 
-CMD ["python", "fitts_usuario.py"]
+CMD ["sh", "-c", "Xvfb :99 -screen 0 1024x768x24 & sleep 1 && DISPLAY=:99 python fitts_usuario.py"]
