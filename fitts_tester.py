@@ -27,6 +27,7 @@ from PyQt6.QtGui import (
 )
 
 import fitts_toast
+from fitts_icono import icono_fitts
 
 # ── MongoDB (opcional) ─────────────────────────────────────────
 try:
@@ -544,7 +545,8 @@ class CanvasConfig(QWidget):
 class TesterWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Fitts Lab — Módulo Tester")
+        self.setWindowTitle("Módulo Tester")
+        self.setWindowIcon(icono_fitts())
         self.setMinimumSize(1000, 640)
 
         self.tareas         = []
@@ -615,9 +617,10 @@ class TesterWindow(QMainWindow):
         bcl.setContentsMargins(20, 0, 20, 0)
         bcl.setSpacing(10)
 
-        # Fitts Lab Logo
-        lbl_logo = QLabel("▣  Fitts Lab")
-        lbl_logo.setStyleSheet(f"color: {C['texto']}; font-size: 16px; font-weight: bold; padding-right: 30px;")
+        # Logo FITTS (icono real, sin texto)
+        lbl_logo = QLabel()
+        lbl_logo.setPixmap(icono_fitts().pixmap(44, 44))
+        lbl_logo.setStyleSheet("padding-right: 30px;")
         bcl.addWidget(lbl_logo)
 
         # Paso 1 (Capturar + Subir imagen)
@@ -773,17 +776,42 @@ class TesterWindow(QMainWindow):
         sep2.setStyleSheet(f"background:{C['borde']}; border:none;")
         pdl.addWidget(sep2)
 
-        # ── Tareas configuradas (lista de tarjetas) ──
+        # ── Tareas configuradas (caja agrupada con scroll propio) ──
+        self.caja_tareas = QFrame()
+        self.caja_tareas.setStyleSheet(
+            f"QFrame{{background:{C['fondo']};"
+            f"border:2px solid {C['borde_fuerte']};border-radius:8px;}}"
+        )
+        caja_lay = QVBoxLayout(self.caja_tareas)
+        caja_lay.setContentsMargins(10, 10, 10, 10)
+        caja_lay.setSpacing(8)
+
         lbl_tabla = QLabel("TAREAS CONFIGURADAS")
         lbl_tabla.setObjectName("header")
         lbl_tabla.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        pdl.addWidget(lbl_tabla)
+        caja_lay.addWidget(lbl_tabla)
+
+        scroll_tareas = QScrollArea()
+        scroll_tareas.setWidgetResizable(True)
+        scroll_tareas.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll_tareas.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll_tareas.setStyleSheet(f"""
+            QScrollArea {{ border: none; background: transparent; }}
+            QScrollBar:vertical {{
+                background: {C['fondo_panel']}; width: 6px; border-radius: 3px;
+            }}
+            QScrollBar::handle:vertical {{
+                background: {C['borde_fuerte']}; border-radius: 3px; min-height: 40px;
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+        """)
 
         self.lista_tareas_w = QWidget()
         self.lista_tareas_lay = QVBoxLayout(self.lista_tareas_w)
         self.lista_tareas_lay.setContentsMargins(0, 0, 0, 0)
         self.lista_tareas_lay.setSpacing(8)
-        pdl.addWidget(self.lista_tareas_w)
+        scroll_tareas.setWidget(self.lista_tareas_w)
+        caja_lay.addWidget(scroll_tareas, 1)
 
         # Banner conjunto cargado
         self.banner_conjunto = QLabel("")
@@ -793,10 +821,10 @@ class TesterWindow(QMainWindow):
         )
         self.banner_conjunto.setWordWrap(True)
         self.banner_conjunto.hide()
-        pdl.addWidget(self.banner_conjunto)
+        caja_lay.addWidget(self.banner_conjunto)
 
-        # Espacio sobrante: contenido pegado arriba, VOLVER anclado abajo
-        pdl.addStretch(1)
+        # La caja ocupa el espacio libre; VOLVER anclado abajo
+        pdl.addWidget(self.caja_tareas, 1)
 
         # ── VOLVER AL INICIO (anclado al fondo del panel) ──
         sep_volver = QFrame()
@@ -1461,6 +1489,7 @@ class TesterWindow(QMainWindow):
 # ─────────────────────────────────────────────────────────────
 def main():
     app = QApplication(sys.argv)
+    app.setWindowIcon(icono_fitts())
     app.setStyleSheet(ESTILO)
     w = TesterWindow()
     w.showMaximized()

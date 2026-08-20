@@ -17,6 +17,8 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QColor, QCursor
 
+from fitts_icono import icono_fitts
+
 # ─────────────────────────────────────────────────────────────────────────────
 #  ESTILO QSS
 # ─────────────────────────────────────────────────────────────────────────────
@@ -117,6 +119,7 @@ class BienvenidaWindow(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("inicio")
+        self.setWindowIcon(icono_fitts())
         self.setObjectName("root")
         self.setStyleSheet(ESTILO)
         self._construir()
@@ -219,6 +222,7 @@ class BienvenidaWindow(QWidget):
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName("Fitts Lab")
+    app.setWindowIcon(icono_fitts())
     app.setFont(QFont("Inter", 10))
     app.setStyleSheet(ESTILO)
 

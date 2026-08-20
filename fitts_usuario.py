@@ -34,6 +34,8 @@ try:
 except ImportError:
     MONGO_OK = False
 
+from fitts_icono import icono_fitts
+
 from model import A_CONST, B_CONST, dist, calc_ID, calc_MT
 
 # ─────────────────────────────────────────────────────────────
@@ -464,7 +466,8 @@ class Metrica(QFrame):
 class UsuarioWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Fitts Lab — Módulo Usuario")
+        self.setWindowTitle("Módulo Usuario")
+        self.setWindowIcon(icono_fitts())
         self.setMinimumSize(960, 600)
         self.showMaximized()
 
@@ -523,9 +526,9 @@ class UsuarioWindow(QMainWindow):
         barra.setFixedHeight(54)
         barra.setStyleSheet(f"background:{C['panel']};border-bottom:1px solid {C['borde']};")
         bl = QHBoxLayout(barra); bl.setContentsMargins(20,0,20,0)
-        ico = QLabel("◉"); ico.setStyleSheet(f"color:{C['verde']};font-size:22px;font-weight:900;")
-        tit = QLabel("Fitts Lab"); tit.setStyleSheet(f"font-size:16px;font-weight:700;color:{C['texto']};")
-        sub = QLabel("— Módulo Usuario"); sub.setStyleSheet(f"color:{C['texto_sec']};font-size:13px;")
+        ico = QLabel()
+        ico.setPixmap(icono_fitts().pixmap(38, 38))
+        tit = QLabel("Módulo Usuario"); tit.setStyleSheet(f"font-size:16px;font-weight:700;color:{C['texto']};")
         self.btn_cargar = QPushButton("📂  Cargar JSON de Tareas")
         self.btn_cargar.setObjectName("azul")
         self.btn_cargar.clicked.connect(self._cargar_json)
@@ -556,7 +559,7 @@ class UsuarioWindow(QMainWindow):
         )
 
         bl.addWidget(ico); bl.addSpacing(8)
-        bl.addWidget(tit); bl.addWidget(sub); bl.addStretch()
+        bl.addWidget(tit); bl.addStretch()
         bl.addWidget(self.lbl_usuario_u)
         bl.addWidget(self.btn_toggle_tareas)
         bl.addWidget(self.btn_csv)
@@ -1083,6 +1086,7 @@ class UsuarioWindow(QMainWindow):
 # ─────────────────────────────────────────────────────────────
 def main():
     app = QApplication(sys.argv)
+    app.setWindowIcon(icono_fitts())
     app.setStyleSheet(ESTILO)
     w = UsuarioWindow()
     w.show()
