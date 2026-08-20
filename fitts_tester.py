@@ -6,26 +6,27 @@ Rediseño completo:
   - Flujo de 3 pasos guiado visualmente en panel lateral izquierdo
   - Panel de métricas compacto integrado al flujo
   - Tabla mejorada con indicadores visuales por columna
-  - W = proyección sobre eje del movimiento (MacKenzie 1992)
+  - W = menor entre ancho y alto del objetivo (SMALLER OF, MacKenzie 1992)
   - Edición: recargar captura y redibujar
 
 Requiere: PyQt6
 Instalar:  pip install PyQt6
 """
 
-import sys, math, json, os, time, shutil, base64
+import sys, math, json, os, base64
 from datetime import datetime
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QLabel, QPushButton, QFileDialog, QTableWidget, QTableWidgetItem,
-    QFrame, QGroupBox, QHeaderView, QMessageBox, QLineEdit,
-    QSizePolicy, QScrollArea, QAbstractItemView
+    QLabel, QPushButton, QFileDialog,
+    QFrame, QMessageBox, QLineEdit,
+    QSizePolicy, QScrollArea
 )
-from PyQt6.QtCore import Qt, QRect, QPoint, QSize, pyqtSignal, QTimer, QBuffer, QByteArray, QIODevice
+from PyQt6.QtCore import Qt, QRect, QPoint, pyqtSignal, QTimer, QBuffer, QByteArray, QIODevice
 from PyQt6.QtGui import (
-    QPainter, QColor, QPen, QBrush, QFont, QPixmap,
-    QScreen, QLinearGradient, QPainterPath
+    QPainter, QColor, QPen, QFont, QPixmap, QLinearGradient
 )
+
+import fitts_toast
 
 # ── MongoDB (opcional) ─────────────────────────────────────────
 try:
@@ -35,43 +36,30 @@ try:
 except ImportError:
     MONGO_OK = False
 
-from model import A_CONST, B_CONST, dist, w_proyectado, calc_ID, calc_MT
+from model import A_CONST, B_CONST, dist, w_menor, calc_ID, calc_MT
 
 # ─────────────────────────────────────────────────────────────
-#  PALETA — Institucional claro
+#  PALETA — Figma Wireframe
 # ─────────────────────────────────────────────────────────────
 C = dict(
-    fondo        = "#F9FAFB",
+    fondo        = "#FFFFFF",
     fondo_panel  = "#FFFFFF",
-    fondo_sidebar= "#212121",
-    fondo_card   = "#FFFFFF",
+    fondo_card   = "#F8F8F8",
     fondo_input  = "#FFFFFF",
-    borde        = "#E5E7EB",
-    borde_fuerte = "#D1D5DB",
-    azul         = "#D32F2F",   # Red
-    azul_claro   = "#FEE2E2",
-    azul_sidebar = "#B91C1C",
-    naranja      = "#D32F2F",   
-    verde        = "#2E7D32",   
-    verde_claro  = "#E8F5E9",
-    rojo         = "#212121",   # Black 
-    rojo_claro   = "#424242",
-    ambar        = "#F57C00",
-    ambar_claro  = "#FFF3E0",
-    texto        = "#111827",
-    texto_sec    = "#6B7280",
-    texto_ter    = "#9CA3AF",
-    texto_inv    = "#FFFFFF",
-    texto_sidebar= "#E0E0E0",
-    paso_pend    = "#E0E0E0",
-    paso_act     = "#D32F2F",
-    paso_done    = "#212121",
-    objetivo     = "#D32F2F",
-    inicio_pt    = "#212121",
-    linea_A      = "#757575",
-    w_proj       = "#D32F2F",
-    azul_marino  = "#283593",  # Dark Blue
-    azul_header  = "#1A237E",
+    borde        = "#000000",
+    borde_fuerte = "#000000",
+    azul         = "#000000",
+    azul_claro   = "#D9D9D9",
+    naranja      = "#000000",   
+    verde        = "#004E21",   
+    ambar        = "#000000",
+    texto        = "#000000",
+    texto_sec    = "#000000",
+    texto_ter    = "#4E4E4E",
+    objetivo     = "#000000",
+    inicio_pt    = "#000000",
+    linea_A      = "#000000",
+    azul_header  = "#000000",
 )
 
 # ─────────────────────────────────────────────────────────────
@@ -81,7 +69,7 @@ ESTILO = f"""
 QMainWindow, QWidget {{
     background-color: {C['fondo']};
     color: {C['texto']};
-    font-family: 'Segoe UI', Arial, sans-serif;
+    font-family: 'Inter';
     font-size: 14px;
 }}
 QLabel {{
@@ -92,36 +80,39 @@ QLabel#header {{
     color: {C['azul_header']};
     font-size: 15px;
     font-weight: bold;
-    font-family: 'Segoe UI', Arial, sans-serif;
 }}
-QLineEdit {{
+QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
     background: {C['fondo_input']};
-    border: 1px solid {C['borde_fuerte']};
-    border-radius: 6px;
+    border: 3px solid {C['borde_fuerte']};
+    border-radius: 8px;
     color: {C['texto']};
     padding: 10px 14px;
     font-size: 14px;
+    font-weight: bold;
+}}
+QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{
+    border-color: {C['verde']};
 }}
 QPushButton {{
-    border-radius: 6px;
+    border-radius: 8px;
     padding: 10px 20px;
     font-size: 14px;
     font-weight: bold;
-    border: none;
-    background: #212121;
+    border: 3px solid {C['borde']};
+    background: #000000;
     color: white;
 }}
-QPushButton:hover {{ background: #424242; }}
-QPushButton:disabled {{ background: #616161; color: #BDBDBD; }}
+QPushButton:hover {{ background: #333333; }}
+QPushButton:disabled {{ background: #D9D9D9; color: #B3B3B3; border: 3px solid #B3B3B3; }}
 QPushButton#activo {{
-    background: #D32F2F;
+    background: {C['verde']};
     color: white;
 }}
-QPushButton#activo:hover {{ background: #B71C1C; }}
+QPushButton#activo:hover {{ background: #003616; }}
 QTableWidget {{
     background: {C['fondo_card']};
-    border: 1px solid {C['borde']};
-    border-radius: 6px;
+    border: 3px solid {C['borde']};
+    border-radius: 8px;
     gridline-color: {C['borde']};
     color: {C['texto']};
 }}
@@ -131,14 +122,14 @@ QTableWidget::item {{
 }}
 QTableWidget::item:selected {{
     background: {C['azul_claro']};
-    color: {C['azul']};
+    color: {C['texto']};
 }}
 QHeaderView::section {{
     background: {C['fondo_card']};
     color: {C['texto']};
     padding: 12px 14px;
     border: none;
-    border-bottom: 2px solid {C['borde']};
+    border-bottom: 3px solid {C['borde']};
     font-weight: bold;
     font-size: 12px;
 }}
@@ -152,93 +143,6 @@ QMessageBox {{ background: {C['fondo_card']}; }}
 QSplitter::handle {{ background: {C['borde']}; }}
 """
 
-# ─────────────────────────────────────────────────────────────
-#  INDICADOR DE PASO (sidebar)
-# ─────────────────────────────────────────────────────────────
-ESTADO_PENDIENTE  = 0
-ESTADO_ACTIVO     = 1
-ESTADO_COMPLETADO = 2
-
-class IndicadorPaso(QWidget):
-    """Burbuja numerada + título + descripción para el panel de pasos."""
-
-    def __init__(self, numero, titulo, descripcion, parent=None):
-        super().__init__(parent)
-        self.numero      = numero
-        self.titulo      = titulo
-        self.descripcion = descripcion
-        self.estado      = ESTADO_PENDIENTE
-        self.setFixedHeight(72)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-
-    def set_estado(self, estado):
-        self.estado = estado
-        self.update()
-
-    def paintEvent(self, e):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-
-        # Color según estado
-        if self.estado == ESTADO_ACTIVO:
-            burbuja_bg   = QColor(C['paso_act'])
-            burbuja_txt  = QColor(C['texto_inv'])
-            titulo_color = QColor("#FFFFFF")
-            desc_color   = QColor("#93C5FD")
-            # Fondo de fila activa
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(255, 255, 255, 18))
-            p.drawRoundedRect(0, 4, self.width(), self.height()-8, 8, 8)
-        elif self.estado == ESTADO_COMPLETADO:
-            burbuja_bg   = QColor(C['paso_done'])
-            burbuja_txt  = QColor(C['texto_inv'])
-            titulo_color = QColor("#A7F3D0")
-            desc_color   = QColor("#6EE7B7")
-        else:
-            burbuja_bg   = QColor(255, 255, 255, 30)
-            burbuja_txt  = QColor(C['texto_sidebar'])
-            titulo_color = QColor(C['texto_sidebar'])
-            desc_color   = QColor("#64748B")
-
-        # Burbuja
-        p.setBrush(burbuja_bg)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.drawEllipse(16, (self.height()-36)//2, 36, 36)
-
-        # Número o check
-        p.setPen(burbuja_txt)
-        if self.estado == ESTADO_COMPLETADO:
-            p.setFont(QFont("Segoe UI", 14, QFont.Weight.Bold))
-            p.drawText(QRect(16, (self.height()-36)//2, 36, 36),
-                       Qt.AlignmentFlag.AlignCenter, "✓")
-        else:
-            p.setFont(QFont("Segoe UI", 13, QFont.Weight.Bold))
-            p.drawText(QRect(16, (self.height()-36)//2, 36, 36),
-                       Qt.AlignmentFlag.AlignCenter, str(self.numero))
-
-        # Conector vertical (no para el último)
-        if self.numero < 3:
-            p.setPen(QPen(QColor(255, 255, 255, 40), 2))
-            bx = 16 + 18
-            by = (self.height()-36)//2 + 36
-            p.drawLine(bx, by, bx, self.height())
-
-        # Título
-        p.setPen(titulo_color)
-        f_titulo = QFont("Segoe UI", 12, QFont.Weight.Bold)
-        p.setFont(f_titulo)
-        p.drawText(QRect(64, (self.height()-36)//2 + 2,
-                         self.width()-76, 18),
-                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                   self.titulo)
-
-        # Descripción
-        p.setPen(desc_color)
-        p.setFont(QFont("Segoe UI", 10))
-        p.drawText(QRect(64, (self.height()-36)//2 + 20,
-                         self.width()-76, 16),
-                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                   self.descripcion)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -263,20 +167,20 @@ class TarjetaMetrica(QFrame):
         lbl_t = QLabel(titulo.upper())
         lbl_t.setStyleSheet(
             f"color:{C['texto_ter']};font-size:9px;font-weight:700;"
-            f"letter-spacing:1px;font-family:'Segoe UI',Arial,sans-serif;"
+            f"letter-spacing:1px;font-family:'Inter';"
             f"border:none;"
         )
 
         self.lbl_v = QLabel("—")
         self.lbl_v.setStyleSheet(
             f"color:{color_val};font-size:19px;font-weight:700;"
-            f"font-family:'Segoe UI',Arial,sans-serif;border:none;"
+            f"font-family:'Inter';border:none;"
         )
 
         lbl_u = QLabel(unidad)
         lbl_u.setStyleSheet(
             f"color:{C['texto_ter']};font-size:10px;"
-            f"font-family:'Segoe UI',Arial,sans-serif;border:none;"
+            f"font-family:'Inter';border:none;"
         )
 
         lay.addWidget(lbl_t)
@@ -290,7 +194,7 @@ class TarjetaMetrica(QFrame):
         self.lbl_v.setText("—")
         self.lbl_v.setStyleSheet(
             f"color:{self._color};font-size:19px;font-weight:700;"
-            f"font-family:'Segoe UI',Arial,sans-serif;border:none;"
+            f"font-family:'Inter';border:none;"
         )
 
 
@@ -299,7 +203,6 @@ class TarjetaMetrica(QFrame):
 # ─────────────────────────────────────────────────────────────
 class CanvasConfig(QWidget):
     configuracion_lista = pyqtSignal(dict)
-    paso_cambiado       = pyqtSignal(int)   # emite el paso actual (1 o 2)
 
     MODO_NINGUNO  = 0
     MODO_OBJETIVO = 1
@@ -376,12 +279,10 @@ class CanvasConfig(QWidget):
     def activar_modo_objetivo(self):
         self.modo = self.MODO_OBJETIVO
         self.setCursor(Qt.CursorShape.CrossCursor)
-        self.paso_cambiado.emit(1)
 
     def activar_modo_inicio(self):
         self.modo = self.MODO_INICIO
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.paso_cambiado.emit(2)
 
     def _desactivar(self):
         self.modo = self.MODO_NINGUNO
@@ -423,7 +324,7 @@ class CanvasConfig(QWidget):
         cx = ro.x() + ro.width()/2;  cy = ro.y() + ro.height()/2
         ix = self.punto_inicio.x();   iy = self.punto_inicio.y()
         A  = dist(ix, iy, cx, cy)
-        W  = w_proyectado(ro.width(), ro.height(), ix, iy, cx, cy)
+        W  = w_menor(ro.width(), ro.height())
         ang= math.degrees(math.atan2(cy-iy, cx-ix))
         self.configuracion_lista.emit({
             "obj_x":ro.x(),"obj_y":ro.y(),
@@ -452,7 +353,7 @@ class CanvasConfig(QWidget):
                 p.drawLine(0, y, self.width(), y)
             # Mensaje central
             p.setPen(QColor(C['texto_ter']))
-            p.setFont(QFont("Georgia", 14))
+            p.setFont(QFont("Inter", 14))
             p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter,
                        "Captura o carga una pantalla\npara comenzar")
             return
@@ -488,7 +389,7 @@ class CanvasConfig(QWidget):
 
             # Etiqueta tipo "MacOS screenshot"
             txt = f"{ro.width()} × {ro.height()} px"
-            f_tooltip = QFont("Segoe UI", 10)
+            f_tooltip = QFont("Inter", 10)
             f_tooltip.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.5)
             p.setFont(f_tooltip)
             fm = p.fontMetrics()
@@ -532,7 +433,7 @@ class CanvasConfig(QWidget):
             ah = abs(po.y()-po2.y())
             
             txt = f"{aw} × {ah} px"
-            f_tooltip = QFont("Segoe UI", 10)
+            f_tooltip = QFont("Inter", 10)
             f_tooltip.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.5)
             p.setFont(f_tooltip)
             fm = p.fontMetrics()
@@ -573,7 +474,7 @@ class CanvasConfig(QWidget):
             lbl = QRect(iw.x()+16, iw.y()-11, 56, 20)
             p.drawRoundedRect(lbl, 4, 4)
             p.setPen(QColor("white"))
-            p.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+            p.setFont(QFont("Inter", 9, QFont.Weight.Bold))
             p.drawText(lbl, Qt.AlignmentFlag.AlignCenter, "INICIO")
 
         # Línea A y W proyectado
@@ -593,11 +494,10 @@ class CanvasConfig(QWidget):
             la = QRect(mx-32, my-24, 68, 18)
             p.drawRoundedRect(la, 4, 4)
             p.setPen(QColor("white"))
-            p.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+            p.setFont(QFont("Inter", 9, QFont.Weight.Bold))
             p.drawText(la, Qt.AlignmentFlag.AlignCenter, f"A={A:.0f}px")
             # Etiqueta W_proj
-            W = w_proyectado(ro.width(),ro.height(),
-                             self.punto_inicio.x(),self.punto_inicio.y(),cx,cy)
+            W = w_menor(ro.width(), ro.height())
             rw_rect = QRect(
                 int(ro.x()*self.escala+off.x()),
                 int(ro.y()*self.escala+off.y()),
@@ -633,133 +533,12 @@ class CanvasConfig(QWidget):
             p.setBrush(grad)
             p.drawRect(0, self.height()-bh, self.width(), bh)
             p.setPen(QColor("white"))
-            p.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+            p.setFont(QFont("Inter", 11, QFont.Weight.Bold))
             p.drawText(QRect(0, self.height()-bh, self.width(), bh),
                        Qt.AlignmentFlag.AlignCenter, txt)
 
 
-# ─────────────────────────────────────────────────────────────
-#  SIDEBAR DE PASOS
-# ─────────────────────────────────────────────────────────────
-class SidebarPasos(QWidget):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedWidth(260)
-        self.setStyleSheet(f"background:{C['fondo_sidebar']};")
-        self._build()
-
-    def _build(self):
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(0)
-
-        # Logo / título
-        header = QWidget()
-        header.setFixedHeight(80)
-        header.setStyleSheet(
-            f"background: qlineargradient(x1:0,y1:0,x2:1,y2:1,"
-            f"stop:0 #1E3A5F, stop:1 #1E2D40);"
-            f"border-bottom: 1px solid rgba(255,255,255,0.08);"
-        )
-        hl = QVBoxLayout(header)
-        hl.setContentsMargins(20, 16, 20, 16)
-        lbl_logo = QLabel("◈  Fitts Lab")
-        lbl_logo.setStyleSheet(
-            "color:white;font-size:18px;font-weight:700;"
-            "font-family:'Segoe UI',sans-serif;letter-spacing:0.5px;"
-            "background:transparent;"
-        )
-        lbl_sub = QLabel("Módulo Tester")
-        lbl_sub.setStyleSheet(
-            f"color:{C['texto_sidebar']};font-size:11px;"
-            f"font-family:'Segoe UI',sans-serif;background:transparent;"
-        )
-        hl.addWidget(lbl_logo)
-        hl.addWidget(lbl_sub)
-        lay.addWidget(header)
-
-        # Separador
-        sep1 = QWidget(); sep1.setFixedHeight(1)
-        sep1.setStyleSheet(f"background:rgba(255,255,255,0.06);")
-        lay.addWidget(sep1)
-
-        # Título sección pasos
-        lbl_flujo = QLabel("FLUJO DE TRABAJO")
-        lbl_flujo.setFixedHeight(36)
-        lbl_flujo.setStyleSheet(
-            f"color:#475569;font-size:10px;font-weight:700;"
-            f"letter-spacing:1.5px;padding-left:20px;"
-            f"font-family:'Segoe UI',sans-serif;background:transparent;"
-        )
-        lay.addWidget(lbl_flujo)
-
-        # Pasos
-        pasos_data = [
-            (1, "Cargar Pantalla",   "Captura o abre una imagen"),
-            (2, "Definir Objetivo",  "Arrastra para dibujar el rect."),
-            (3, "Marcar Inicio",     "Clic en la pos. del mouse"),
-        ]
-        self.indicadores = []
-        for n, t, d in pasos_data:
-            ind = IndicadorPaso(n, t, d)
-            self.indicadores.append(ind)
-            lay.addWidget(ind)
-
-        sep2 = QWidget(); sep2.setFixedHeight(1)
-        sep2.setStyleSheet(f"background:rgba(255,255,255,0.06);margin:8px 0;")
-        lay.addWidget(sep2)
-
-        # Fórmulas
-        lay.addWidget(self._formula_widget())
-
-        lay.addStretch()
-
-        # Info versión
-        lbl_ver = QLabel("Ley de Fitts — ISO 9241-11:2018\nv3.0")
-        lbl_ver.setStyleSheet(
-            f"color:#334155;font-size:10px;padding:16px 20px;"
-            f"font-family:'Segoe UI',sans-serif;background:transparent;"
-        )
-        lbl_ver.setAlignment(Qt.AlignmentFlag.AlignBottom)
-        lay.addWidget(lbl_ver)
-
-    def _formula_widget(self):
-        w = QWidget()
-        w.setStyleSheet(
-            "background:rgba(255,255,255,0.04);"
-            "border-radius:8px;margin:8px 12px;"
-        )
-        l = QVBoxLayout(w); l.setContentsMargins(14, 12, 14, 12); l.setSpacing(4)
-        for txt, color in [
-            ("MT = a + b · ID",        "#93C5FD"),
-            ("ID = log₂(A / W + 1)",   "#A5F3FC"),
-            ("W = w·|cosθ| + h·|sinθ|","#FCD34D"),
-            ("a = 0   b = 237 ms/bit", "#94A3B8"),
-        ]:
-            lbl = QLabel(txt)
-            lbl.setStyleSheet(
-                f"color:{color};font-size:11px;"
-                f"font-family:'Segoe UI',sans-serif;"
-                f"background:transparent;"
-            )
-            l.addWidget(lbl)
-        return w
-
-    def set_paso(self, paso_activo, pasos_completos):
-        """
-        paso_activo: 1-3 (o 0 = ninguno)
-        pasos_completos: set de números completados
-        """
-        for i, ind in enumerate(self.indicadores, start=1):
-            if i in pasos_completos:
-                ind.set_estado(ESTADO_COMPLETADO)
-            elif i == paso_activo:
-                ind.set_estado(ESTADO_ACTIVO)
-            else:
-                ind.set_estado(ESTADO_PENDIENTE)
-
-
-# ─────────────────────────────────────────────────────────────
+        # ─────────────────────────────────────────────────────────────
 #  VENTANA PRINCIPAL
 # ─────────────────────────────────────────────────────────────
 class TesterWindow(QMainWindow):
@@ -772,19 +551,38 @@ class TesterWindow(QMainWindow):
         self.config_actual  = {}
         self._pixmap_activo = None
         self._editando_idx  = None
-        self._pasos_done    = set()
         self.usuario_actual = None
+        self.nombre_prueba  = ""
         self.mongo_activo   = False
         self.conjunto_cargado_id    = None
         self.conjunto_cargado_owner = None
         self.conjunto_cargado_nom   = ""
         self._mongo_modo = False
         self._pixmaps    = {}   # idx → QPixmap para todas las tareas
+        self._salida_intencional = False
+        self._tarea_editando = None   # (idx, tarea, pixmap) mientras se edita
 
         self._build_ui()
-        self._sync_pasos(0)
         self.showMaximized()
-        self._iniciar_sesion()
+
+    def arrancar(self):
+        """Corre el flujo inicial (diálogo REGISTRAR/IMPORTAR) FUERA del
+        constructor: así el ←/X del diálogo inicial vuelve al inicio sin
+        que la pantalla del tester se re-renderice."""
+        self._mostrar_dialogo_inicio()
+
+    def closeEvent(self, e):
+        """X de la ventana del Tester → volver a la pantalla de inicio
+        (no cerrar la app ni re-abrir el módulo)."""
+        if not getattr(self, "_salida_intencional", False):
+            try:
+                from main import BienvenidaWindow, ESTILO as ESTILO_MAIN
+                QApplication.instance().setStyleSheet(ESTILO_MAIN)
+                self._bienvenida = BienvenidaWindow()
+                self._bienvenida.showMaximized()
+            except Exception:
+                pass
+        e.accept()
 
     # ─────────────────────────────────────────────────────────
     def _build_ui(self):
@@ -792,17 +590,13 @@ class TesterWindow(QMainWindow):
         self.setCentralWidget(root_widget)
 
         # ═══════════════════════════════════════════════════════
-        #  LAYOUT RAÍZ: 3 columnas fijas lado a lado
-        #  [SIDEBAR 260px] | [CANVAS flexible] | [PANEL DER 360px]
+        #  LAYOUT RAÍZ: [CANVAS flexible] | [PANEL DER 380px]
         # ═══════════════════════════════════════════════════════
         root_lay = QHBoxLayout(root_widget)
         root_lay.setContentsMargins(0, 0, 0, 0)
         root_lay.setSpacing(0)
 
-        # ── COL 1: SIDEBAR (fijo) ────────────────────────────
-
-
-        # ── COL 2: CANVAS (se estira) ─────────────────────────
+        # ── COL CANVAS (se estira) ─────────────────────────────
         col_canvas = QWidget()
         col_canvas.setStyleSheet(f"background:{C['fondo']};")
         ccl = QVBoxLayout(col_canvas)
@@ -810,9 +604,7 @@ class TesterWindow(QMainWindow):
         ccl.setSpacing(0)
         root_lay.addWidget(col_canvas, 1)   # stretch=1 → ocupa todo el espacio restante
 
-
-
-        # ── BREACRUMB TOP BAR ─────────────────────────
+        # ── BREADCRUMB TOP BAR ─────────────────────────
         breadcrumb_w = QWidget()
         breadcrumb_w.setFixedHeight(75)
         breadcrumb_w.setStyleSheet(
@@ -828,16 +620,16 @@ class TesterWindow(QMainWindow):
         lbl_logo.setStyleSheet(f"color: {C['texto']}; font-size: 16px; font-weight: bold; padding-right: 30px;")
         bcl.addWidget(lbl_logo)
 
-        # Paso 1 (Capturar + Cargar)
+        # Paso 1 (Capturar + Subir imagen)
         paso1_w = QWidget()
         paso1_lay = QHBoxLayout(paso1_w); paso1_lay.setContentsMargins(0,0,0,0); paso1_lay.setSpacing(10)
-        self.btn_captura = QPushButton("📷 1. Capturar Pantalla")
-        self.btn_captura.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:14px;")
+        self.btn_captura = QPushButton("CAPTURA DE PANTALLA")
+        self.btn_captura.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:13px;")
         self.btn_captura.clicked.connect(self._capturar_pantalla)
         paso1_lay.addWidget(self.btn_captura)
         
-        self.btn_cargar = QPushButton("📁 1. Cargar Imag")
-        self.btn_cargar.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:14px;")
+        self.btn_cargar = QPushButton("SUBIR IMAGEN")
+        self.btn_cargar.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:13px;")
         self.btn_cargar.clicked.connect(self._cargar_imagen)
         paso1_lay.addWidget(self.btn_cargar)
         
@@ -847,38 +639,35 @@ class TesterWindow(QMainWindow):
         flecha1.setStyleSheet(f"color:{C['borde_fuerte']}; font-size:24px; font-weight:bold; margin: 0 10px;")
         bcl.addWidget(flecha1)
 
-        # Paso 2
-        self.btn_obj = QPushButton("🎯 2. Definir Objetivo")
-        self.btn_obj.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:14px;")
-        self.btn_obj.setEnabled(False)
+        # Paso 2 (Definir objetivo + Posición inicial)
+        paso2_w = QWidget()
+        paso2_lay = QHBoxLayout(paso2_w); paso2_lay.setContentsMargins(0,0,0,0); paso2_lay.setSpacing(10)
+        self.btn_obj = QPushButton("DEFINIR OBJETIVO")
+        self.btn_obj.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:13px;")
         self.btn_obj.clicked.connect(self._modo_objetivo)
-        bcl.addWidget(self.btn_obj)
+        paso2_lay.addWidget(self.btn_obj)
 
         flecha2 = QLabel("➔")
         flecha2.setStyleSheet(f"color:{C['borde_fuerte']}; font-size:24px; font-weight:bold; margin: 0 10px;")
-        bcl.addWidget(flecha2)
+        paso2_lay.addWidget(flecha2)
 
-        # Paso 3
-        self.btn_ini = QPushButton("📄 3. Posición Inicial")
-        self.btn_ini.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:14px;")
-        self.btn_ini.setEnabled(False)
+        self.btn_ini = QPushButton("POSICION INICIAL")
+        self.btn_ini.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:13px;")
         self.btn_ini.clicked.connect(self._modo_inicio)
-        bcl.addWidget(self.btn_ini)
+        paso2_lay.addWidget(self.btn_ini)
+
+        bcl.addWidget(paso2_w)
+
         bcl.addStretch()
-        self.lbl_usuario_t = QLabel("Sin sesión")
-        self.lbl_usuario_t.setStyleSheet(
-            f"color:{C['texto_sec']};font-size:12px;"
-            f"font-family:'Segoe UI',sans-serif;"
-        )
-        bcl.addWidget(self.lbl_usuario_t)
+
         ccl.addWidget(breadcrumb_w)
+
 
 
 
         # Canvas — ocupa todo el espacio vertical restante
         self.canvas = CanvasConfig()
         self.canvas.configuracion_lista.connect(self._on_config_lista)
-        self.canvas.paso_cambiado.connect(lambda n: self._sync_pasos(n))
         ccl.addWidget(self.canvas, 1)
 
         # Divisor visual der
@@ -923,17 +712,10 @@ class TesterWindow(QMainWindow):
         # ── Métricas ──
         lbl_met = QLabel("Métricas Calculadas")
         lbl_met.setObjectName("header")
+        lbl_met.setAlignment(Qt.AlignmentFlag.AlignCenter)
         pdl.addWidget(lbl_met)
 
-        lbl_met_sub = QLabel("W proyectado sobre eje del movimiento (MacKenzie 1992)")
-        lbl_met_sub.setStyleSheet(
-            f"font-size:10px;color:{C['texto_ter']};"
-            f"font-family:'Segoe UI',sans-serif;"
-        )
-        lbl_met_sub.setWordWrap(True)
-        pdl.addWidget(lbl_met_sub)
-
-        # Grid 2×3 de tarjetas
+        # Grid 2×2 de tarjetas
         grid_m = QWidget()
         gml = QHBoxLayout(grid_m)
         gml.setContentsMargins(0, 0, 0, 0); 
@@ -941,58 +723,37 @@ class TesterWindow(QMainWindow):
         col1 = QVBoxLayout(); col1.setSpacing(8)
         col2 = QVBoxLayout(); col2.setSpacing(8)
 
-        self.m_A     = TarjetaMetrica("Distancia A",   "píxeles",  C['linea_A'])
-        self.m_Wrect = TarjetaMetrica("W rect",        "px (ref)", C['texto_sec'])
-        self.m_Wproj = TarjetaMetrica("W proyectado",  "píxeles",  C['naranja'])
-        self.m_ang   = TarjetaMetrica("Ángulo θ",      "grados",   C['ambar'])
-        self.m_ID    = TarjetaMetrica("Índice ID",     "bits",     C['azul'])
-        self.m_MT    = TarjetaMetrica("MT Teórico",    "ms",       C['verde'])
+        self.m_A     = TarjetaMetrica("DISTANCIA A", "píxeles", C['linea_A'])
+        self.m_Wmen  = TarjetaMetrica("ANCHO W",     "píxeles", C['naranja'])
+        self.m_ID    = TarjetaMetrica("INDICE ID",   "bits",    C['azul'])
+        self.m_MT    = TarjetaMetrica("TIEMPO DE MOVIMIENTO", "ms", C['verde'])
 
         col1.addWidget(self.m_A)
-        col1.addWidget(self.m_Wrect)
         col1.addWidget(self.m_ID)
-        col2.addWidget(self.m_Wproj)
-        col2.addWidget(self.m_ang)
+        col2.addWidget(self.m_Wmen)
         col2.addWidget(self.m_MT)
         gml.addLayout(col1); gml.addLayout(col2)
         pdl.addWidget(grid_m)
 
         # Separador
         sep = QFrame()
-        sep.setFrameShape(QFrame.Shape.HLine)
-        sep.setStyleSheet(f"background:{C['borde']};max-height:1px;")
+        sep.setFixedHeight(1)
+        sep.setStyleSheet(f"background:{C['borde']}; border:none;")
         pdl.addWidget(sep)
 
-        # ── Guardar tarea ──
-        lbl_guardar = QLabel("Guardar Tarea")
-        lbl_guardar.setObjectName("header")
-        pdl.addWidget(lbl_guardar)
-
-        lbl_nombre = QLabel("Nombre de la tarea")
+        # ── Guardar métricas de la tarea ──
+        lbl_nombre = QLabel("NOMBRE DE LA TAREA ACTUAL")
         lbl_nombre.setStyleSheet(
             f"font-size:11px;color:{C['texto_sec']};"
-            f"font-family:'Segoe UI',sans-serif;"
+            f"font-family:'Inter';"
         )
         pdl.addWidget(lbl_nombre)
         self.inp_nombre = QLineEdit()
         self.inp_nombre.setPlaceholderText("Ej: Botón Guardar - pantalla principal")
         pdl.addWidget(self.inp_nombre)
 
-        lbl_desc = QLabel("Descripción de la tarea *")
-        lbl_desc.setStyleSheet(
-            f"font-size:11px;color:{C['texto_sec']};"
-            f"font-family:'Segoe UI',sans-serif;"
-        )
-        pdl.addWidget(lbl_desc)
-        self.inp_descripcion = QLineEdit()
-        self.inp_descripcion.setPlaceholderText(
-            "Ej: Haz clic en el botón Guardar ubicado en la barra superior"
-        )
-        pdl.addWidget(self.inp_descripcion)
-
-        self.btn_guardar = QPushButton("Guardar Tarea")
+        self.btn_guardar = QPushButton("GUARDAR MÉTRICAS DE LA TAREA")
         self.btn_guardar.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:14px;")
-        self.btn_guardar.setEnabled(False)
         self.btn_guardar.clicked.connect(self._guardar_tarea)
         pdl.addWidget(self.btn_guardar)
 
@@ -1001,66 +762,28 @@ class TesterWindow(QMainWindow):
         self.banner_edicion.setStyleSheet(
             f"background:{C['azul_claro']};color:{C['azul']};padding:8px 12px;"
             f"border-radius:4px;font-weight:bold;font-size:12px;"
-            f"font-family:'Segoe UI',sans-serif;"
+            f"font-family:'Inter';"
         )
         self.banner_edicion.hide()
         pdl.addWidget(self.banner_edicion)
 
         # Separador
         sep2 = QFrame()
-        sep2.setFrameShape(QFrame.Shape.HLine)
-        sep2.setStyleSheet(f"background:{C['borde']};max-height:1px;")
+        sep2.setFixedHeight(1)
+        sep2.setStyleSheet(f"background:{C['borde']}; border:none;")
         pdl.addWidget(sep2)
 
-        # ── Tabla ──
-        lbl_tabla = QLabel("Tareas Configuradas")
+        # ── Tareas configuradas (lista de tarjetas) ──
+        lbl_tabla = QLabel("TAREAS CONFIGURADAS")
         lbl_tabla.setObjectName("header")
+        lbl_tabla.setAlignment(Qt.AlignmentFlag.AlignCenter)
         pdl.addWidget(lbl_tabla)
 
-        self.tabla = QTableWidget(0, 5)
-        self.tabla.setHorizontalHeaderLabels(["Nombre", "ID", "MT", "W", "A"])
-        self.tabla.horizontalHeader().setSectionResizeMode(
-            0, QHeaderView.ResizeMode.Stretch
-        )
-        for i in range(1, 5):
-            self.tabla.horizontalHeader().setSectionResizeMode(
-                i, QHeaderView.ResizeMode.ResizeToContents
-            )
-        self.tabla.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.tabla.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.tabla.setAlternatingRowColors(True)
-        self.tabla.verticalHeader().setVisible(False)
-        self.tabla.setShowGrid(False)
-        self.tabla.itemSelectionChanged.connect(self._on_seleccion_tabla)
-        self.tabla.setMinimumHeight(200)
-        pdl.addWidget(self.tabla)
-
-        # Botones de acción tabla
-        f_tab_acc = QHBoxLayout()
-        self.btn_editar = QPushButton("✎ Editar")
-        self.btn_editar.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:14px;")
-        self.btn_editar.setEnabled(False)
-        self.btn_editar.clicked.connect(self._editar_tarea)
-        f_tab_acc.addWidget(self.btn_editar)
-
-        self.btn_eliminar = QPushButton("✕ Eliminar")
-        self.btn_eliminar.setStyleSheet("background:#D32F2F;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:14px;")
-        self.btn_eliminar.setEnabled(False)
-        self.btn_eliminar.clicked.connect(self._eliminar_tarea)
-        f_tab_acc.addWidget(self.btn_eliminar)
-        pdl.addLayout(f_tab_acc)
-
-        self.btn_exportar = QPushButton("📄 EXPORTAR REPORTE CSV")
-        self.btn_exportar.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:14px;")
-        self.btn_exportar.setEnabled(False)
-        self.btn_exportar.clicked.connect(self._exportar_json)
-
-        self.btn_limpiar = QPushButton("Limpiar Datos")
-        self.btn_limpiar.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:14px;")
-        self.btn_limpiar.clicked.connect(self._limpiar_datos)
-
-        pdl.addWidget(self.btn_limpiar)
-        pdl.addWidget(self.btn_exportar)
+        self.lista_tareas_w = QWidget()
+        self.lista_tareas_lay = QVBoxLayout(self.lista_tareas_w)
+        self.lista_tareas_lay.setContentsMargins(0, 0, 0, 0)
+        self.lista_tareas_lay.setSpacing(8)
+        pdl.addWidget(self.lista_tareas_w)
 
         # Banner conjunto cargado
         self.banner_conjunto = QLabel("")
@@ -1072,44 +795,27 @@ class TesterWindow(QMainWindow):
         self.banner_conjunto.hide()
         pdl.addWidget(self.banner_conjunto)
 
-        # Fila MongoDB
-        f_mongo = QHBoxLayout()
-        self.btn_mongo = QPushButton("☁  Guardar en MongoDB")
-        self.btn_mongo.setStyleSheet(
-            "background:#1F6FEB;color:white;border-radius:6px;"
-            "padding:10px 20px;font-weight:bold;font-size:14px;"
+        # Espacio sobrante: contenido pegado arriba, VOLVER anclado abajo
+        pdl.addStretch(1)
+
+        # ── VOLVER AL INICIO (anclado al fondo del panel) ──
+        sep_volver = QFrame()
+        sep_volver.setFixedHeight(1)
+        sep_volver.setStyleSheet(f"background:{C['borde']}; border:none;")
+        pdl.addWidget(sep_volver)
+
+        self.btn_exportar = QPushButton("EXPORTAR A JSON Y GUARDAR")
+        self.btn_exportar.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:13px;")
+        self.btn_exportar.clicked.connect(self._exportar_y_guardar)
+        pdl.addWidget(self.btn_exportar)
+
+        self.btn_volver = QPushButton("← VOLVER AL INICIO")
+        self.btn_volver.setStyleSheet(
+            "background:#FFFFFF; color:#000000; border:2px solid #000000;"
+            "border-radius:6px; padding:10px 20px; font-size:13px; font-weight:700;"
         )
-        self.btn_mongo.setEnabled(False)
-        self.btn_mongo.clicked.connect(self._guardar_mongodb)
-        f_mongo.addWidget(self.btn_mongo)
-
-        self.btn_cargar_conjunto = QPushButton("📂  Cargar")
-        self.btn_cargar_conjunto.setStyleSheet(
-            "background:#1F6FEB;color:white;border-radius:6px;"
-            "padding:10px 16px;font-weight:bold;font-size:14px;"
-        )
-        self.btn_cargar_conjunto.setEnabled(False)
-        self.btn_cargar_conjunto.clicked.connect(self._cargar_conjunto_mongodb)
-        f_mongo.addWidget(self.btn_cargar_conjunto)
-        pdl.addLayout(f_mongo)
-
-        self.btn_eliminar_conjunto = QPushButton("🗑  Eliminar Conjunto Completo")
-        self.btn_eliminar_conjunto.setStyleSheet(
-            "background:#B71C1C;color:white;border-radius:6px;"
-            "padding:10px 20px;font-weight:bold;font-size:13px;"
-        )
-        self.btn_eliminar_conjunto.setEnabled(False)
-        self.btn_eliminar_conjunto.clicked.connect(self._eliminar_conjunto_mongodb)
-        pdl.addWidget(self.btn_eliminar_conjunto)
-
-
-
-    # ─────────────────────────────────────────────────────────
-    #  SYNC PASOS SIDEBAR
-    # ─────────────────────────────────────────────────────────
-    def _sync_pasos(self, activo):
-        if not hasattr(self, 'btn_obj'): return
-        pass
+        self.btn_volver.clicked.connect(self._volver_al_inicio)
+        pdl.addWidget(self.btn_volver)
 
     # ─────────────────────────────────────────────────────────
     #  CAPTURA / CARGA
@@ -1122,6 +828,10 @@ class TesterWindow(QMainWindow):
         px = QApplication.primaryScreen().grabWindow(0)
         px.setDevicePixelRatio(1.0)
         self.showMaximized(); self.activateWindow()
+        if px.isNull():
+            fitts_toast.mostrar_toast(
+                self, "NO SE PUDO TOMAR LA CAPTURA DE PANTALLA", exito=False)
+            return
         self._cargar_pixmap(px)
 
     def _cargar_imagen(self):
@@ -1135,6 +845,7 @@ class TesterWindow(QMainWindow):
                 self._cargar_pixmap(px)
 
     def _cargar_pixmap(self, pixmap):
+        self._restaurar_tarea_editando()
         self._pixmap_activo = pixmap
         self._editando_idx  = None
         self.canvas.cargar_imagen(pixmap)
@@ -1142,37 +853,39 @@ class TesterWindow(QMainWindow):
         self.btn_ini.setEnabled(True)
         self.config_actual = {}
         self._resetear_metricas()
-        self.btn_guardar.setEnabled(False)
         self.btn_guardar.setText("＋  Agregar Tarea")
         if hasattr(self, 'banner_edicion'):
             self.banner_edicion.hide()
-        self._pasos_done = {1}
-        self._sync_pasos(2)
 
     # ─────────────────────────────────────────────────────────
     #  MODOS CANVAS
     # ─────────────────────────────────────────────────────────
     def _modo_objetivo(self):
+        if not self._pixmap_activo or self._pixmap_activo.isNull():
+            fitts_toast.mostrar_toast(
+                self, "NO HAY UNA IMAGEN CARGADA AÚN", exito=False)
+            return
         self.canvas.activar_modo_objetivo()
-        self._set_btn_activo(self.btn_obj, True, C['objetivo'])
-        self._set_btn_activo(self.btn_ini, False, C['inicio_pt'])
+        self._set_btn_activo(self.btn_obj, True)
+        self._set_btn_activo(self.btn_ini, False)
 
     def _modo_inicio(self):
+        if not self._pixmap_activo or self._pixmap_activo.isNull():
+            fitts_toast.mostrar_toast(
+                self, "NO HAY UNA IMAGEN CARGADA AÚN", exito=False)
+            return
         self.canvas.activar_modo_inicio()
-        self._set_btn_activo(self.btn_ini, True, C['inicio_pt'])
-        self._set_btn_activo(self.btn_obj, False, C['objetivo'])
+        self._set_btn_activo(self.btn_ini, True)
+        self._set_btn_activo(self.btn_obj, False)
 
     def _limpiar_anotaciones(self):
         self.canvas.limpiar_anotaciones()
         self.config_actual = {}
         self._resetear_metricas()
-        self.btn_guardar.setEnabled(False)
-        self._set_btn_activo(self.btn_obj, False, C['objetivo'])
-        self._set_btn_activo(self.btn_ini, False, C['inicio_pt'])
-        self._pasos_done -= {2, 3}
-        self._sync_pasos(2 if self._pixmap_activo else 0)
+        self._set_btn_activo(self.btn_obj, False)
+        self._set_btn_activo(self.btn_ini, False)
 
-    def _set_btn_activo(self, btn, activo, color):
+    def _set_btn_activo(self, btn, activo):
         if activo:
             btn.setStyleSheet("background:#D32F2F;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:14px;")
         else:
@@ -1184,39 +897,33 @@ class TesterWindow(QMainWindow):
     def _on_config_lista(self, cfg):
         self.config_actual = cfg
         self.m_A.set(f"{cfg['A']:.1f}")
-        self.m_Wrect.set(str(cfg['W_rect']))
-        self.m_Wproj.set(f"{cfg['W']:.1f}")
-        self.m_ang.set(f"{cfg['angulo_deg']:.1f}")
+        self.m_Wmen.set(f"{cfg['W']:.1f}")
         self.m_ID.set(f"{cfg['ID']:.4f}")
         self.m_MT.set(f"{cfg['mt_teorico']:.2f}")
-        self.btn_guardar.setEnabled(True)
-        self._set_btn_activo(self.btn_obj, False, C['objetivo'])
-        self._set_btn_activo(self.btn_ini, False, C['inicio_pt'])
-        self._pasos_done |= {2, 3}
-        self._sync_pasos(0)
+        self._set_btn_activo(self.btn_obj, False)
+        self._set_btn_activo(self.btn_ini, False)
 
     def _resetear_metricas(self):
-        for m in [self.m_A, self.m_Wrect, self.m_Wproj,
-                  self.m_ang, self.m_ID, self.m_MT]:
+        for m in [self.m_A, self.m_Wmen, self.m_ID, self.m_MT]:
             m.reset()
 
     # ─────────────────────────────────────────────────────────
     #  GUARDAR / EDITAR
     # ─────────────────────────────────────────────────────────
     def _guardar_tarea(self):
-        if not self.config_actual or not self._pixmap_activo: return
-        nombre      = self.inp_nombre.text().strip()
-        descripcion = self.inp_descripcion.text().strip()
-        if not descripcion:
-            QMessageBox.warning(self, "Campo requerido",
-                "La descripción de la tarea es obligatoria.")
-            self.inp_descripcion.setFocus()
+        nombre = self.inp_nombre.text().strip()
+        if not nombre:
+            fitts_toast.mostrar_toast(
+                self, "POR FAVOR, DEFINE EL NOMBRE DE LA TAREA PARA GUARDAR SUS MÉTRICAS",
+                exito=False)
             return
-
-        tarea_nombre = nombre or (
-            self.tareas[self._editando_idx]["nombre"]
-            if self._editando_idx is not None else f"Tarea {len(self.tareas)+1}"
-        )
+        if not self.config_actual or not self._pixmap_activo or self._pixmap_activo.isNull():
+            fitts_toast.mostrar_toast(
+                self, "POR FAVOR, DEFINE UN OBJETIVO Y POSICIÓN INICIAL PARA GUARDAR",
+                exito=False)
+            return
+        descripcion = ""
+        tarea_nombre = nombre
         c = self.config_actual
         tarea = {
             "nombre":      tarea_nombre,
@@ -1235,8 +942,10 @@ class TesterWindow(QMainWindow):
 
         if self._editando_idx is not None:
             idx = self._editando_idx
-            self.tareas[idx]  = tarea
+            # La tarea en edición está fuera del listado: se reinserta ahí
+            self.tareas.insert(idx, tarea)
             self._pixmaps[idx] = self._pixmap_activo
+            self._tarea_editando = None
             self._editando_idx = None
             if hasattr(self, 'banner_edicion'):
                 self.banner_edicion.hide()
@@ -1246,29 +955,44 @@ class TesterWindow(QMainWindow):
             self.tareas.append(tarea)
             self._pixmaps[new_idx] = self._pixmap_activo
 
-        self._refrescar_tabla()
+        self._refrescar_lista_tareas()
         self.inp_nombre.clear()
-        self.inp_descripcion.clear()
-        self.btn_guardar.setEnabled(False)
-        if hasattr(self, 'btn_exportar'):
-            self.btn_exportar.setEnabled(True)
-        if hasattr(self, 'btn_mongo') and self.mongo_activo:
-            self.btn_mongo.setEnabled(True)
         self._limpiar_anotaciones()
-        self._pasos_done = set()
-        self._sync_pasos(0)
+        fitts_toast.mostrar_toast(self, "LA TAREA HA SIDO GUARDADA CON ÉXITO")
 
-    def _editar_tarea(self):
-        fila = self.tabla.currentRow()
-        if fila < 0: return
-        t = self.tareas[fila]
-        px = self._pixmaps.get(fila)
-        if px is None or px.isNull():
-            QMessageBox.warning(self, "Sin imagen",
-                "Esta tarea no tiene imagen cargada en memoria.")
+    def _restaurar_tarea_editando(self):
+        """Devuelve la tarea en edición a su lugar sin perder datos."""
+        if self._tarea_editando is None:
             return
+        idx, tarea, px = self._tarea_editando
+        self.tareas.insert(idx, tarea)
+        self._pixmaps[idx] = px
+        self._tarea_editando = None
+        self._editando_idx = None
+        if hasattr(self, 'banner_edicion'):
+            self.banner_edicion.hide()
+        self.btn_guardar.setText("＋  Agregar Tarea")
+        self._refrescar_lista_tareas()
+
+    def _editar_tarea(self, idx):
+        if idx < 0 or idx >= len(self.tareas): return
+        t = self.tareas[idx]
+        px = self._pixmaps.get(idx)
+        if px is None or px.isNull():
+            fitts_toast.mostrar_toast(
+                self, "ESTA TAREA NO TIENE IMAGEN CARGADA EN MEMORIA", exito=False)
+            return
+        if self._tarea_editando is not None:
+            self._restaurar_tarea_editando()
         px.setDevicePixelRatio(1.0)
-        self._editando_idx  = fila
+
+        # La tarea sale del listado TAREAS CONFIGURADAS mientras se edita
+        self._tarea_editando = (idx, dict(t), px)
+        self.tareas.pop(idx)
+        self._pixmaps.pop(idx)
+        self._refrescar_lista_tareas()
+
+        self._editando_idx  = idx
         self._pixmap_activo = px
         self.canvas.cargar_imagen(
             px,
@@ -1279,83 +1003,105 @@ class TesterWindow(QMainWindow):
         self.banner_edicion.setText(f"✎  Editando: «{t['nombre']}»")
         self.banner_edicion.show()
         self.btn_guardar.setText("💾  Guardar Cambios")
-        self.btn_guardar.setEnabled(True)
         self.inp_nombre.setText(t["nombre"])
-        self.inp_descripcion.setText(t.get("descripcion", ""))
-        self._pasos_done = {1, 2, 3}
-        self._sync_pasos(0)
         self.canvas._emitir_si_lista()
 
     # ─────────────────────────────────────────────────────────
-    #  TABLA
+    #  LISTA DE TAREAS CONFIGURADAS (tarjetas)
     # ─────────────────────────────────────────────────────────
-    def _refrescar_tabla(self):
-        self.tabla.setRowCount(0)
-        for t in self.tareas:
-            r = self.tabla.rowCount()
-            self.tabla.insertRow(r)
-            self.tabla.setRowHeight(r, 36)
-            datos = [
-                (t.get('nombre', f'Tarea {r+1}'), C['texto'], Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-                (f"{t['ID']:.2f}", C['texto'], Qt.AlignmentFlag.AlignCenter),
-                (f"{t['mt_teorico']:.2f}s", C['texto'], Qt.AlignmentFlag.AlignCenter),
-                (f"{t['W']:.0f}px", C['texto'], Qt.AlignmentFlag.AlignCenter),
-                (f"{t['A']:.1f}px", C['texto'], Qt.AlignmentFlag.AlignCenter),
-            ]
-            for col,(v, color, align) in enumerate(datos):
-                item = QTableWidgetItem(v)
-                item.setTextAlignment(align)
-                item.setForeground(QColor(color))
-                f = QFont("Segoe UI", 12 if col==0 else 11)
-                if col == 0: f.setWeight(QFont.Weight.Medium)
-                item.setFont(f)
-                self.tabla.setItem(r, col, item)
-
-    def _on_seleccion_tabla(self):
-        hay = self.tabla.currentRow() >= 0
-        if hasattr(self, 'btn_editar'):
-            self.btn_editar.setEnabled(hay)
-        if hasattr(self, 'btn_eliminar'):
-            self.btn_eliminar.setEnabled(hay)
-
-    def _eliminar_tarea(self):
-        fila = self.tabla.currentRow()
-        if fila < 0: return
-        resp = QMessageBox.question(
-            self, "Eliminar tarea",
-            f"¿Eliminar «{self.tareas[fila]['nombre']}»?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+    def _crear_tarjeta_tarea(self, idx, t):
+        """Tarjeta: cuadro con [nombre izq] ── [✎ editar ✕ eliminar der]."""
+        tarj = QFrame()
+        tarj.setObjectName("tarjeta_tarea")
+        tarj.setStyleSheet(
+            "QFrame#tarjeta_tarea {"
+            "  background:#FFFFFF; border:1px solid #CCCCCC; border-radius:6px;"
+            "}"
         )
-        if resp == QMessageBox.StandardButton.Yes:
-            self.tareas.pop(fila)
-            self._refrescar_tabla()
-            if not self.tareas and hasattr(self, 'btn_exportar'): self.btn_exportar.setEnabled(False)
-            if self._editando_idx == fila:
-                self._editando_idx = None
-                if hasattr(self, 'banner_edicion'):
-                    self.banner_edicion.hide()
-                self.btn_guardar.setText("＋  Agregar Tarea")
+        h = QHBoxLayout(tarj)
+        h.setContentsMargins(10, 4, 4, 4)
+        h.setSpacing(6)
+
+        lbl = QLabel(t.get("nombre", f"Tarea {idx+1}"))
+        lbl.setStyleSheet(
+            "color:#000000; font-size:12px; font-weight:600;"
+            "font-family:'Inter'; background:transparent; border:none;"
+        )
+        h.addWidget(lbl)
+
+        h.addStretch()
+
+        btn_ed = QPushButton("✎")
+        btn_ed.setToolTip("Editar tarea")
+        btn_ed.setStyleSheet(
+            "background:#212121; color:#FFFFFF; border:none; border-radius:4px;"
+            "padding:6px 10px; font-size:13px; font-weight:700;"
+        )
+        btn_ed.clicked.connect(lambda _=False, i=idx: self._editar_tarea(i))
+        h.addWidget(btn_ed)
+
+        btn_del = QPushButton("✕")
+        btn_del.setToolTip("Eliminar tarea")
+        btn_del.setStyleSheet(
+            "background:#D32F2F; color:#FFFFFF; border:none; border-radius:4px;"
+            "padding:6px 10px; font-size:13px; font-weight:700;"
+        )
+        btn_del.clicked.connect(lambda _=False, i=idx: self._eliminar_tarea(i))
+        h.addWidget(btn_del)
+        return tarj
+
+    def _refrescar_lista_tareas(self):
+        lay = self.lista_tareas_lay
+        while lay.count():
+            item = lay.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+        n = len(self.tareas)
+        if n == 0:
+            vacio = QLabel("Sin tareas configuradas")
+            vacio.setStyleSheet(
+                f"color:{C['texto_ter']};font-size:11px;"
+                f"font-family:'Inter';"
+            )
+            vacio.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lay.addWidget(vacio)
+            return
+        for i, t in enumerate(self.tareas):
+            lay.addWidget(self._crear_tarjeta_tarea(i, t))
+        lay.addStretch(1)
+
+    def _eliminar_tarea(self, idx):
+        if idx < 0 or idx >= len(self.tareas): return
+        from PyQt6.QtWidgets import QDialog
+        dlg = fitts_login.DialogoConfirmarEliminar(self.tareas[idx]['nombre'], self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        self.tareas.pop(idx)
+        self._pixmaps.pop(idx, None)
+        fitts_toast.mostrar_toast(self, "LA TAREA HA SIDO ELIMINADA CON ÉXITO")
+        self._refrescar_lista_tareas()
+        if self._editando_idx == idx:
+            self._editando_idx = None
+            self._tarea_editando = None
+            if hasattr(self, 'banner_edicion'):
+                self.banner_edicion.hide()
+            self.btn_guardar.setText("＋  Agregar Tarea")
 
     # ─────────────────────────────────────────────────────────
     #  EXPORTAR
     # ─────────────────────────────────────────────────────────
     def _exportar_json(self):
-        if not self.tareas: return
+        """Exporta el JSON local. Devuelve True si exportó, False si
+        canceló el diálogo o falló la escritura."""
+        if not self.tareas: return False
+        self._restaurar_tarea_editando()
         ruta, _ = QFileDialog.getSaveFileName(
             self, "Guardar JSON", "tareas_fitts.json", "JSON (*.json)"
         )
-        if not ruta: return
+        if not ruta: return False
         try:
-            with open(ruta, "w", encoding="utf-8") as f:
-                json.dump({
-                    "version":    "3.0",
-                    "creado":     datetime.now().isoformat(),
-                    "constantes": {"a": A_CONST, "b": B_CONST},
-                    "modelo_W":   "proyeccion_eje_movimiento",
-                    "tareas":     self.tareas,
-                }, f, ensure_ascii=False, indent=2)
-            # Guardar imágenes desde memoria al directorio de exportación
-            dir_j    = os.path.dirname(ruta)
+            dir_j = os.path.dirname(ruta)
             guardadas = 0
             tareas_export = []
             for i, t in enumerate(self.tareas):
@@ -1370,60 +1116,196 @@ class TesterWindow(QMainWindow):
                 tc.pop("imagen_b64", None)   # no incluir b64 en el JSON local
                 tareas_export.append(tc)
 
-            # Reescribir JSON con referencias de imagen correctas
             with open(ruta, "w", encoding="utf-8") as f:
                 json.dump({
                     "version":    "3.0",
                     "creado":     datetime.now().isoformat(),
                     "constantes": {"a": A_CONST, "b": B_CONST},
-                    "modelo_W":   "proyeccion_eje_movimiento",
+                    "modelo_W":   "smaller_of",
+                    "nombre_conjunto": self.nombre_prueba,
                     "tareas":     tareas_export,
                 }, f, ensure_ascii=False, indent=2)
 
-            QMessageBox.information(
-                self, "Exportado",
-                f"✓ Guardado en:\n{ruta}\n\n"
-                f"Imágenes exportadas: {guardadas}\n\n"
-                f"Comparte la carpeta completa con el dispositivo del usuario.",
-            )
+            fitts_toast.mostrar_toast(
+                self,
+                f"JSON EXPORTADO CORRECTAMENTE\n{os.path.basename(ruta)}\n"
+                f"Imágenes exportadas: {guardadas}")
+            return True
         except Exception as ex:
-            QMessageBox.warning(self, "Error al exportar", str(ex))
+            fitts_toast.mostrar_toast(
+                self, f"ERROR AL EXPORTAR:\n{ex}", exito=False)
+            return False
+
+    def _exportar_y_guardar(self):
+        """Paso 3 de la barra: exporta el JSON y, si la nube está activa,
+        pregunta si también guarda el conjunto en MongoDB."""
+        if not self.tareas or not self._pixmap_activo or self._pixmap_activo.isNull():
+            fitts_toast.mostrar_toast(
+                self, "PRIMERO CAPTURE O SUBA UNA IMAGEN Y DEFINA LAS TAREAS", exito=False)
+            return
+        self._restaurar_tarea_editando()
+        if not self._exportar_json():
+            return
+        if self.mongo_activo:
+            from PyQt6.QtWidgets import QDialog
+            dlg = fitts_login.DialogoExportarMongo(self)
+            if dlg.exec() == QDialog.DialogCode.Accepted:
+                self._guardar_mongodb()
 
 
     # ─────────────────────────────────────────────────────────
-    #  SESIÓN MONGODB
+    #  DIÁLOGO DE INICIO: ¿REGISTRAR O IMPORTAR?
+    # ─────────────────────────────────────────────────────────
+    def _mostrar_dialogo_inicio(self):
+        """Muestra el diálogo inicial del Tester al abrir la ventana.
+        Si la importación falla (canceló, JSON vacío o corrupto), vuelve a
+        preguntar REGISTRAR O IMPORTAR hasta que cargue algo o vuelva al inicio."""
+        from PyQt6.QtWidgets import QDialog
+        if not hasattr(fitts_login, "DialogInicioTester"):
+            self._iniciar_sesion()
+            return
+
+        while True:
+            dlg = fitts_login.DialogInicioTester(self)
+            resultado = dlg.exec()
+
+            if resultado == QDialog.DialogCode.Rejected or dlg.eleccion is None:
+                # ← volver al inicio: cierra el tester y reabre main
+                self._volver_al_inicio()
+                return
+
+            if dlg.eleccion == "importar":
+                if self._importar_json():
+                    break          # conjunto cargado → dashboard
+                continue           # canceló/falló → preguntar de nuevo
+
+            # "registrar" → flujo completo de registro de prueba
+            if not self._flujo_registrar_prueba():
+                return             # canceló el nombre → volvió al inicio
+            break
+
+        self._iniciar_sesion()
+
+    def _flujo_registrar_prueba(self):
+        """Ventana REGISTRAR PRUEBA (nombre) + aviso de pasos superiores.
+        Devuelve False si el usuario canceló (ya volvió al inicio)."""
+        from PyQt6.QtWidgets import QDialog
+        dlg = fitts_login.DialogoRegistrarPrueba(self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            self._volver_al_inicio()
+            return False
+        self.nombre_prueba  = dlg.nombre
+        self.usuario_actual = dlg.nombre
+        fitts_toast.mostrar_toast(
+            self,
+            "SIGA LOS PASOS DE LA PARTE SUPERIOR,\n"
+            "PARA PODER GUARDAR LAS MÉTRICAS DE CADA TAREA")
+        return True
+
+    def _importar_json(self):
+        """Abre un JSON exportado previamente y carga sus tareas en el tester.
+        Devuelve True si importó, False si canceló el archivo o el JSON está
+        vacío/corrupto."""
+        ruta, _ = QFileDialog.getOpenFileName(
+            self, "Importar conjunto JSON", "", "JSON (*.json)"
+        )
+        if not ruta:
+            return False
+        try:
+            with open(ruta, "r", encoding="utf-8") as f:
+                datos = json.load(f)
+        except Exception:
+            fitts_toast.mostrar_toast(
+                self, "IMPORTE UN JSON QUE NO ESTE VACIO O CORRUPTO", exito=False)
+            return False
+
+        tareas_raw = datos.get("tareas", [])
+        if not tareas_raw:
+            fitts_toast.mostrar_toast(
+                self, "IMPORTE UN JSON QUE NO ESTE VACIO O CORRUPTO", exito=False)
+            return False
+
+        self._restaurar_tarea_editando()
+        dir_json = os.path.dirname(ruta)
+        self.tareas.clear()
+        self._pixmaps.clear()
+
+        try:
+            for i, t in enumerate(tareas_raw):
+                self.tareas.append(t)
+                # Intentar cargar la imagen referenciada
+                px = QPixmap()
+                # 1) imagen embebida en base64
+                b64 = t.get("imagen_b64")
+                if b64:
+                    px.loadFromData(base64.b64decode(b64))
+                # 2) ruta relativa al JSON
+                if px.isNull():
+                    img_rel = t.get("imagen", "")
+                    if img_rel:
+                        px = QPixmap(os.path.join(dir_json, img_rel))
+                if not px.isNull():
+                    self._pixmaps[i] = px
+
+            self._refrescar_lista_tareas()
+
+            # Identidad del tester = nombre del conjunto importado
+            nombre_imp = datos.get("nombre_conjunto") or \
+                os.path.splitext(os.path.basename(ruta))[0]
+            self.nombre_prueba = nombre_imp
+            self.usuario_actual = nombre_imp
+
+            # Cargar la primera imagen en el canvas si existe
+            if 0 in self._pixmaps:
+                self._pixmap_activo = self._pixmaps[0]
+                self.canvas.cargar_imagen(self._pixmaps[0])
+                self.btn_obj.setEnabled(True)
+                self.btn_ini.setEnabled(True)
+
+            fitts_toast.mostrar_toast(
+                self,
+                f"SE IMPORTARON {len(self.tareas)} TAREA(S) DESDE EL JSON")
+            return True
+
+        except Exception as ex:
+            fitts_toast.mostrar_toast(
+                self, f"ERROR AL IMPORTAR:\n{ex}", exito=False)
+            return False
+
+    def _volver_al_inicio(self):
+        """Cierra el Tester y reabre la pantalla de bienvenida."""
+        self._salida_intencional = True
+        try:
+            from main import BienvenidaWindow, ESTILO as ESTILO_MAIN
+            QApplication.instance().setStyleSheet(ESTILO_MAIN)
+            self._bienvenida = BienvenidaWindow()
+            self._bienvenida.showMaximized()
+        except Exception:
+            pass
+        self.close()
+
+    # ─────────────────────────────────────────────────────────
+    #  CONEXIÓN MONGODB (sin inicio de sesión)
     # ─────────────────────────────────────────────────────────
     def _iniciar_sesion(self):
+        """Conecta MongoDB sin login: la identidad del tester es el
+        nombre del conjunto de prueba (creado_por = nombre del conjunto)."""
         if not MONGO_OK:
             return
-        from PyQt6.QtWidgets import QDialog
-        dlg = fitts_login.LoginDialog(self)
-        if dlg.exec() != QDialog.DialogCode.Accepted:
-            return
-        nombre = dlg.nombre
         try:
-            fitts_db.login_usuario(nombre)
-            self.usuario_actual = nombre
+            fitts_db.conectar()
             self.mongo_activo   = True
-            self.btn_mongo.setEnabled(len(self.tareas) > 0)
-            self.btn_cargar_conjunto.setEnabled(True)
-            self.lbl_usuario_t.setText(f"👤  {nombre}")
         except Exception as ex:
-            from PyQt6.QtWidgets import QMessageBox
-            QMessageBox.warning(
-                self, "MongoDB",
-                f"No se pudo conectar a MongoDB:\n{ex}\n\nModo local activado.",
-            )
+            fitts_toast.mostrar_toast(
+                self, f"NO SE PUDO CONECTAR A MONGODB:\n{ex} — MODO LOCAL ACTIVADO",
+                exito=False)
 
     def _guardar_mongodb(self):
         if not self.tareas or not self.mongo_activo:
             return
-        from PyQt6.QtWidgets import QDialog, QMessageBox
-        nombre_sugerido = self.conjunto_cargado_nom if self._mongo_modo else ""
-        dlg = fitts_login.GuardarConjuntoDialog(nombre_sugerido, parent=self)
-        if dlg.exec() != QDialog.DialogCode.Accepted:
-            return
-        nombre_conjunto = dlg.nombre
+        from PyQt6.QtWidgets import QDialog
+        nombre_conjunto = self.conjunto_cargado_nom if self._mongo_modo \
+            else (self.nombre_prueba or "Conjunto sin nombre")
         tareas_mongo = []
         sin_imagen   = []
         for i, t in enumerate(self.tareas):
@@ -1441,41 +1323,46 @@ class TesterWindow(QMainWindow):
                 sin_imagen.append(tc.get("nombre", "?"))
             tareas_mongo.append(tc)
         if sin_imagen:
-            QMessageBox.warning(
-                self, "Tareas sin imagen",
-                "Las siguientes tareas se guardarán SIN imagen:\n\n"
-                + "\n".join(f"  • {n}" for n in sin_imagen),
-            )
+            fitts_toast.mostrar_toast(
+                self,
+                "TAREAS SIN IMAGEN:\n" + ", ".join(sin_imagen),
+                exito=False)
         try:
             cid = self.conjunto_cargado_id if self._mongo_modo else None
-            fitts_db.guardar_conjunto(nombre_conjunto, tareas_mongo, self.usuario_actual, cid)
+            fitts_db.guardar_conjunto(nombre_conjunto, tareas_mongo, nombre_conjunto, cid)
+            self.usuario_actual       = nombre_conjunto
+            self.nombre_prueba        = nombre_conjunto
             self.conjunto_cargado_nom = nombre_conjunto
             if self._mongo_modo:
                 self._actualizar_banner_conjunto()
-            QMessageBox.information(
-                self, "Guardado",
-                f"✓ Conjunto «{nombre_conjunto}» {'actualizado' if cid else 'guardado'} en MongoDB.",
-            )
+
+            # Ventana de éxito: REGISTRO DE CONJUNTO EXITOSO → volver al inicio
+            dlg = fitts_login.DialogoRegistroExitoso(self)
+            dlg.exec()
+            self._volver_al_inicio()
         except Exception as ex:
-            QMessageBox.critical(self, "Error MongoDB", f"No se pudo guardar:\n{ex}")
+            fitts_toast.mostrar_toast(
+                self, f"NO SE PUDO GUARDAR EN MONGODB:\n{ex}", exito=False)
 
 
     # ─────────────────────────────────────────────────────────
     #  LIMPIAR DATOS
     # ─────────────────────────────────────────────────────────
     def _limpiar_datos(self):
+        # La tarea en edición también se descarta: limpiar = borrar todo
+        self._tarea_editando = None
+        self._editando_idx   = None
+        if hasattr(self, 'banner_edicion') and self.banner_edicion is not None:
+            self.banner_edicion.hide()
+        self.btn_guardar.setText("＋  Agregar Tarea")
         self.tareas = []
-        self.tabla.setRowCount(0)
+        self._refrescar_lista_tareas()
         self._mongo_modo            = False
         self.conjunto_cargado_id    = None
         self.conjunto_cargado_owner = None
         self.conjunto_cargado_nom   = ""
         self._pixmaps               = {}
         self.banner_conjunto.hide()
-        self.btn_eliminar_conjunto.setEnabled(False)
-        self.btn_mongo.setText("☁  Guardar en MongoDB")
-        self.btn_mongo.setEnabled(False)
-        self.btn_exportar.setEnabled(False)
 
     # ─────────────────────────────────────────────────────────
     #  CARGAR CONJUNTO DESDE MONGODB (para editar)
@@ -1483,15 +1370,16 @@ class TesterWindow(QMainWindow):
     def _cargar_conjunto_mongodb(self):
         if not MONGO_OK or not self.mongo_activo:
             return
-        from PyQt6.QtWidgets import QDialog, QMessageBox
+        from PyQt6.QtWidgets import QDialog
         try:
             conjuntos = fitts_db.listar_conjuntos()
         except Exception as ex:
-            QMessageBox.critical(self, "Error MongoDB", f"No se pudo conectar:\n{ex}")
+            fitts_toast.mostrar_toast(
+                self, f"NO SE PUDO CONECTAR A MONGODB:\n{ex}", exito=False)
             return
         if not conjuntos:
-            QMessageBox.information(self, "Sin datos",
-                "No hay conjuntos guardados en MongoDB.")
+            fitts_toast.mostrar_toast(
+                self, "NO HAY CONJUNTOS GUARDADOS EN MONGODB", exito=False)
             return
         dlg = fitts_login.SelectorConjuntoDialog(conjuntos, self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
@@ -1502,12 +1390,13 @@ class TesterWindow(QMainWindow):
         try:
             conjunto = fitts_db.obtener_conjunto(sel_id)
         except Exception as ex:
-            QMessageBox.critical(self, "Error MongoDB", f"No se pudo cargar:\n{ex}")
+            fitts_toast.mostrar_toast(
+                self, f"NO SE PUDO CARGAR EL CONJUNTO:\n{ex}", exito=False)
             return
 
+        self._restaurar_tarea_editando()
         self.tareas          = []
         self._pixmaps        = {}
-        self.tabla.setRowCount(0)
         self.conjunto_cargado_id    = sel_id
         self.conjunto_cargado_owner = conjunto.get("creado_por", "")
         self.conjunto_cargado_nom   = conjunto.get("nombre", "")
@@ -1526,15 +1415,8 @@ class TesterWindow(QMainWindow):
                 self._pixmaps[i] = None
             self.tareas.append(tc)
 
-        self._refrescar_tabla()
+        self._refrescar_lista_tareas()
         self._actualizar_banner_conjunto()
-        self.btn_mongo.setText("☁  Actualizar en MongoDB")
-        self.btn_mongo.setEnabled(True)
-        self.btn_exportar.setEnabled(bool(self.tareas))
-
-        # Solo el dueño puede eliminar el conjunto
-        es_dueno = (self.usuario_actual == self.conjunto_cargado_owner)
-        self.btn_eliminar_conjunto.setEnabled(es_dueno)
 
     def _actualizar_banner_conjunto(self):
         es_dueno = (self.usuario_actual == self.conjunto_cargado_owner)
@@ -1552,8 +1434,8 @@ class TesterWindow(QMainWindow):
         if not self.conjunto_cargado_id:
             return
         if self.usuario_actual != self.conjunto_cargado_owner:
-            QMessageBox.warning(self, "Sin permiso",
-                "Solo el propietario del conjunto puede eliminarlo.")
+            fitts_toast.mostrar_toast(
+                self, "SOLO EL PROPIETARIO DEL CONJUNTO PUEDE ELIMINARLO", exito=False)
             return
         from PyQt6.QtWidgets import QMessageBox
         resp = QMessageBox.question(
@@ -1566,11 +1448,12 @@ class TesterWindow(QMainWindow):
             return
         try:
             fitts_db.eliminar_conjunto(self.conjunto_cargado_id)
-            QMessageBox.information(self, "Eliminado",
-                f"✓ Conjunto «{self.conjunto_cargado_nom}» eliminado de MongoDB.")
+            fitts_toast.mostrar_toast(
+                self, "CONJUNTO «{self.conjunto_cargado_nom}» ELIMINADO DE MONGODB")
             self._limpiar_datos()
         except Exception as ex:
-            QMessageBox.critical(self, "Error MongoDB", f"No se pudo eliminar:\n{ex}")
+            fitts_toast.mostrar_toast(
+                self, f"NO SE PUDO ELIMINAR DE MONGODB:\n{ex}", exito=False)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -1581,17 +1464,14 @@ def main():
     app.setStyleSheet(ESTILO)
     w = TesterWindow()
     w.showMaximized()
+    w.arrancar()
     sys.exit(app.exec())
 
 
 if __name__ == "__main__":
     import traceback
     try:
-        app = QApplication(sys.argv)
-        app.setStyleSheet(ESTILO)
-        w = TesterWindow()
-        w.showMaximized()
-        sys.exit(app.exec())
-    except Exception as e:
+        main()
+    except Exception:
         traceback.print_exc()
         input("Presiona Enter para cerrar...")

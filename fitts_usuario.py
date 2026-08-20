@@ -17,20 +17,19 @@ import numpy as np
 from datetime import datetime
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QLabel, QPushButton, QFileDialog, QTableWidget, QTableWidgetItem,
-    QFrame, QGroupBox, QHeaderView, QMessageBox, QStackedWidget,
-    QSizePolicy, QSplitter, QListWidget, QListWidgetItem, QScrollArea
+    QLabel, QPushButton, QFileDialog,
+    QFrame, QSizePolicy, QSplitter, QListWidget
 )
-from PyQt6.QtCore import Qt, QRect, QPoint, QPointF, QSize, pyqtSignal, QTimer
+from PyQt6.QtCore import Qt, QRect, QPoint, QPointF, pyqtSignal, QTimer
 from PyQt6.QtGui import (
-    QPainter, QColor, QPen, QBrush, QFont, QPixmap,
-    QLinearGradient, QPolygonF, QCursor
+    QPainter, QColor, QPen, QFont, QPixmap, QCursor
 )
 
 # ── MongoDB (opcional) ─────────────────────────────────────────
 try:
     import db as fitts_db
     import fitts_login
+    import fitts_toast
     MONGO_OK = True
 except ImportError:
     MONGO_OK = False
@@ -51,7 +50,7 @@ C = dict(
 ESTILO = f"""
 QMainWindow, QWidget {{
     background-color: {C['fondo']}; color: {C['texto']};
-    font-family: 'Segoe UI', 'SF Pro Display', Arial, sans-serif; font-size: 13px;
+    font-family: 'Inter'; font-size: 13px;
 }}
 QLabel {{ color: {C['texto']}; }}
 QPushButton {{
@@ -131,6 +130,7 @@ class CanvasPrueba(QWidget):
         self.resultado       = None
         self._lock_mouse     = False
         self._lock_pos       = QPoint(0, 0)
+        self.clics           = []
         self.parpadeo        = True
         self._timer_p        = QTimer(self)
         self._timer_p.timeout.connect(self._tick_parpadeo)
@@ -147,6 +147,7 @@ class CanvasPrueba(QWidget):
         self.fase            = self.FASE_ESPERA
         self.resultado       = None
         self.trayectoria     = []
+        self.clics           = []
         self._lock_mouse     = False
         self._escalar()
         self.update()
@@ -161,6 +162,7 @@ class CanvasPrueba(QWidget):
         self.t_inicio     = time.perf_counter()
         self.trayectoria  = [QPointF(ix, iy)]
         self.tiempos_tray = [self.t_inicio]
+        self.clics        = []
         self._lock_mouse  = False
         self.resultado    = None
         self.fase         = self.FASE_MOVER
@@ -211,42 +213,48 @@ class CanvasPrueba(QWidget):
         po = self._a_original(p)
 
         if self.fase == self.FASE_MOVER:
-            t_fin     = time.perf_counter()
-            tiempo_ms = (t_fin - self.t_inicio) * 1000
-            self.trayectoria.append(po)
-            self.tiempos_tray.append(t_fin)
-
+            self.clics.append((po.x(), po.y()))
+            
             # ¿Está en el objetivo?
             ox = self.tarea["obj_x"]; oy = self.tarea["obj_y"]
             ow = self.tarea["obj_w"]; oh = self.tarea["obj_h"]
             exito = (ox <= po.x() <= ox+ow) and (oy <= po.y() <= oy+oh)
 
-            A  = self.tarea["A"]
-            W  = self.tarea["W"]
-            ID = calc_ID(A, W)
-            mt_t = calc_MT(A, W)
+            if exito:
+                t_fin     = time.perf_counter()
+                tiempo_ms = (t_fin - self.t_inicio) * 1000
+                self.trayectoria.append(po)
+                self.tiempos_tray.append(t_fin)
 
-            self.resultado = {
-                "nombre":     self.tarea["nombre"],
-                "exito":      exito,
-                "A":          A,
-                "W":          W,
-                "ID":         ID,
-                "mt_teorico": mt_t,
-                "mt_real":    tiempo_ms,
-                "delta":      tiempo_ms - mt_t,
-                "trayectoria": [(p.x(), p.y()) for p in self.trayectoria],
-                "clic_x":     po.x(),
-                "clic_y":     po.y(),
-                "heatmap":    None,
-            }
-            # Generar mapa de calor
-            hm_path = self._generar_heatmap()
-            if hm_path:
-                self.resultado["heatmap"] = hm_path
+                A  = self.tarea["A"]
+                W  = self.tarea["W"]
+                ID = calc_ID(A, W)
+                mt_t = calc_MT(A, W)
 
-            self.fase = self.FASE_FIN
-            self.prueba_completada.emit(self.resultado)
+                self.resultado = {
+                    "nombre":     self.tarea["nombre"],
+                    "exito":      exito,
+                    "A":          A,
+                    "W":          W,
+                    "ID":         ID,
+                    "mt_teorico": mt_t,
+                    "mt_real":    tiempo_ms,
+                    "delta":      tiempo_ms - mt_t,
+                    "trayectoria": [(p.x(), p.y()) for p in self.trayectoria],
+                    "clic_x":     po.x(),
+                    "clic_y":     po.y(),
+                    "clics_posiciones": self.clics,
+                    "cantidad_clics": len(self.clics),
+                    "heatmap":    None,
+                }
+                # Generar mapa de calor
+                hm_path = self._generar_heatmap()
+                if hm_path:
+                    self.resultado["heatmap"] = hm_path
+
+                self.fase = self.FASE_FIN
+                self.prueba_completada.emit(self.resultado)
+            
             self.update()
 
     # ── Generación de heatmap ───────────────────────────────────────
@@ -347,7 +355,7 @@ class CanvasPrueba(QWidget):
 
         if not self.pixmap_scaled or not self.tarea:
             p.setPen(QColor(C['texto_sec']))
-            p.setFont(QFont("Segoe UI", 13))
+            p.setFont(QFont("Inter", 13))
             p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter,
                        "Carga un archivo JSON para ver las tareas")
             return
@@ -423,7 +431,7 @@ class CanvasPrueba(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.drawRoundedRect(10, self.height()-44, self.width()-20, 34, 6, 6)
         p.setPen(QColor(color or C['texto']))
-        p.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+        p.setFont(QFont("Inter", 11, QFont.Weight.Bold))
         p.drawText(QRect(10, self.height()-44, self.width()-20, 34),
                    Qt.AlignmentFlag.AlignCenter, texto)
 
@@ -464,14 +472,44 @@ class UsuarioWindow(QMainWindow):
         self.pixmaps     = {}    # nombre_imagen -> QPixmap
         self.idx_actual  = -1
         self.resultados  = []
+        self.tareas_completadas = set()
         self.dir_json    = ""
         self.usuario_actual      = None
         self.mongo_activo        = False
         self.conjunto_actual_id  = None
         self.conjunto_actual_nom = ""
+        self._salida_intencional = False
 
         self._build_ui()
+
+    def arrancar(self):
+        """Corre la sesión inicial (login) FUERA del constructor: cancelar
+        el login vuelve al inicio sin que la pantalla re-aparezca."""
         self._iniciar_sesion()
+
+    def closeEvent(self, e):
+        """X de la ventana del Usuario → volver a la pantalla de inicio."""
+        if not getattr(self, "_salida_intencional", False):
+            try:
+                from main import BienvenidaWindow, ESTILO as ESTILO_MAIN
+                QApplication.instance().setStyleSheet(ESTILO_MAIN)
+                self._bienvenida = BienvenidaWindow()
+                self._bienvenida.showMaximized()
+            except Exception:
+                pass
+        e.accept()
+
+    def _volver_al_inicio(self):
+        """Cierra el Usuario y reabre la pantalla de bienvenida."""
+        self._salida_intencional = True
+        try:
+            from main import BienvenidaWindow, ESTILO as ESTILO_MAIN
+            QApplication.instance().setStyleSheet(ESTILO_MAIN)
+            self._bienvenida = BienvenidaWindow()
+            self._bienvenida.showMaximized()
+        except Exception:
+            pass
+        self.close()
 
     # ─────────────────────────────────────────────────────────
     def _build_ui(self):
@@ -492,8 +530,13 @@ class UsuarioWindow(QMainWindow):
         self.btn_cargar.setObjectName("azul")
         self.btn_cargar.clicked.connect(self._cargar_json)
 
-        # Botón generar reporte PDF (barra superior)
-        self.btn_pdf = QPushButton("📄  Generar Reporte PDF")
+        # Botones de reporte (barra superior, habilitados al terminar todas las tareas)
+        self.btn_csv = QPushButton("📊  GENERAR REPORTE CSV")
+        self.btn_csv.setObjectName("azul")
+        self.btn_csv.setEnabled(False)
+        self.btn_csv.clicked.connect(self._exportar_csv)
+
+        self.btn_pdf = QPushButton("📄  GENERAR REPORTE PDF")
         self.btn_pdf.setObjectName("azul")
         self.btn_pdf.setEnabled(False)
         self.btn_pdf.clicked.connect(self._generar_pdf)
@@ -516,6 +559,7 @@ class UsuarioWindow(QMainWindow):
         bl.addWidget(tit); bl.addWidget(sub); bl.addStretch()
         bl.addWidget(self.lbl_usuario_u)
         bl.addWidget(self.btn_toggle_tareas)
+        bl.addWidget(self.btn_csv)
         bl.addWidget(self.btn_pdf)
         bl.addWidget(self.btn_mongo_u)
         bl.addWidget(self.btn_cargar)
@@ -600,9 +644,11 @@ class UsuarioWindow(QMainWindow):
         self.tareas    = data.get("tareas", [])
         self.pixmaps   = {}
         self.resultados= []
+        self.tareas_completadas = set()
         self.idx_actual= -1
         self.lista_tareas.clear()
         self.btn_pdf.setEnabled(False)
+        self.btn_csv.setEnabled(False)
 
         for t in self.tareas:
             img_path = os.path.join(self.dir_json, t["imagen"])
@@ -677,21 +723,22 @@ class UsuarioWindow(QMainWindow):
         if siguiente < len(self.tareas):
             self.lista_tareas.setCurrentRow(siguiente)
         else:
-            QMessageBox.information(self, "Completado",
-                "✓ Has completado todas las tareas.\n\n"
-                f"Resultados registrados: {len(self.resultados)}")
+            fitts_toast.mostrar_toast(
+                self,
+                f"HAS COMPLETADO TODAS LAS TAREAS\nResultados registrados: {len(self.resultados)}")
 
     # ─────────────────────────────────────────────────────────
     #  RESULTADO
     # ─────────────────────────────────────────────────────────
     def _on_resultado(self, res: dict):
         self.resultados.append(res)
+        self.tareas_completadas.add(self.idx_actual)
+        self._actualizar_botones_reporte()
         self.m_mtr.set(f"{res['mt_real']:.0f}",
                        C['exito'] if res['exito'] else C['rojo'])
         dif = res['delta']
         self.m_dif.set(f"{dif:+.0f}",
                        C['exito'] if dif <= 0 else C['amarillo'])
-        self.btn_pdf.setEnabled(True)
         self.btn_repetir.setEnabled(True)
         self.btn_siguiente.setEnabled(True)
 
@@ -732,34 +779,32 @@ class UsuarioWindow(QMainWindow):
         from PyQt6.QtWidgets import QDialog
         dlg = fitts_login.LoginDialog(self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
+            self._volver_al_inicio()
             return
-        nombre = dlg.nombre
+        datos_usuario = dlg.datos_usuario
         try:
-            fitts_db.login_usuario(nombre)
-            self.usuario_actual = nombre
+            fitts_db.login_usuario(datos_usuario)
+            self.usuario_actual = f"{datos_usuario.get('nombre', '')} {datos_usuario.get('apellido', '')}".strip()
             self.mongo_activo   = True
-            self.lbl_usuario_u.setText(f"👤  {nombre}")
+            self.lbl_usuario_u.setText(f"👤  {self.usuario_actual}")
         except Exception as ex:
-            from PyQt6.QtWidgets import QMessageBox
-            QMessageBox.warning(
-                self, "MongoDB",
-                f"No se pudo conectar a MongoDB:\n{ex}\n\nModo local activado.",
-            )
+            fitts_toast.mostrar_toast(
+                self, f"NO SE PUDO CONECTAR A MONGODB:\n{ex} — MODO LOCAL ACTIVADO",
+                exito=False)
 
     def _cargar_mongodb(self):
         if not MONGO_OK:
             return
-        from PyQt6.QtWidgets import QDialog, QMessageBox
+        from PyQt6.QtWidgets import QDialog
         try:
             conjuntos = fitts_db.listar_conjuntos()
         except Exception as ex:
-            QMessageBox.critical(self, "Error MongoDB", f"No se pudo conectar:\n{ex}")
+            fitts_toast.mostrar_toast(
+                self, f"NO SE PUDO CONECTAR A MONGODB:\n{ex}", exito=False)
             return
         if not conjuntos:
-            QMessageBox.information(
-                self, "Sin datos",
-                "No hay conjuntos de prueba guardados en MongoDB.",
-            )
+            fitts_toast.mostrar_toast(
+                self, "NO HAY CONJUNTOS DE PRUEBA GUARDADOS EN MONGODB", exito=False)
             return
         dlg = fitts_login.SelectorConjuntoDialog(conjuntos, self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
@@ -770,17 +815,20 @@ class UsuarioWindow(QMainWindow):
         try:
             conjunto = fitts_db.obtener_conjunto(sel_id)
         except Exception as ex:
-            QMessageBox.critical(self, "Error MongoDB", f"No se pudo cargar:\n{ex}")
+            fitts_toast.mostrar_toast(
+                self, f"NO SE PUDO CARGAR EL CONJUNTO:\n{ex}", exito=False)
             return
 
         self.tareas     = []
         self.pixmaps    = {}
         self.resultados = []
+        self.tareas_completadas = set()
         self.idx_actual = -1
         self.conjunto_actual_id  = sel_id
         self.conjunto_actual_nom = conjunto.get("nombre", "")
         self.lista_tareas.clear()
         self.btn_pdf.setEnabled(False)
+        self.btn_csv.setEnabled(False)
 
         for t in conjunto.get("tareas", []):
             tc  = dict(t)
@@ -800,12 +848,63 @@ class UsuarioWindow(QMainWindow):
             self.lista_tareas.setCurrentRow(0)
 
     # ─────────────────────────────────────────────────────────
+    #  REPORTES (CSV / PDF)
+    # ─────────────────────────────────────────────────────────
+    def _actualizar_botones_reporte(self):
+        completas = bool(self.tareas) and len(self.tareas_completadas) >= len(self.tareas)
+        self.btn_csv.setEnabled(completas)
+        self.btn_pdf.setEnabled(completas)
+
+    def _reportes_listos(self):
+        if not (self.tareas and len(self.tareas_completadas) >= len(self.tareas)):
+            fitts_toast.mostrar_toast(
+                self, "COMPLETA TODAS LAS TAREAS ANTES DE GENERAR EL REPORTE",
+                exito=False)
+            return False
+        return True
+
+    def _exportar_csv(self):
+        if not self._reportes_listos():
+            return
+        ruta, _ = QFileDialog.getSaveFileName(
+            self, "Guardar Reporte CSV",
+            os.path.join(self.dir_json or os.path.expanduser("~"),
+                         f"Reporte_Fitts_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"),
+            "CSV (*.csv)"
+        )
+        if not ruta:
+            return
+        try:
+            import csv as csv_mod
+            encabezados = ["Tarea", "Resultado", "A (px)", "W (px)",
+                           "ID (bits)", "MT Teorico (ms)", "MT Real (ms)",
+                           "Delta (ms)", "Clics"]
+            with open(ruta, "w", encoding="utf-8-sig", newline="") as f:
+                writer = csv_mod.writer(f)
+                writer.writerow(encabezados)
+                for r in self.resultados:
+                    writer.writerow([
+                        r["nombre"],
+                        "Exito" if r["exito"] else "Fallo",
+                        f"{r['A']:.1f}",
+                        r["W"],
+                        f"{r['ID']:.3f}",
+                        f"{r['mt_teorico']:.1f}",
+                        f"{r['mt_real']:.1f}",
+                        f"{r['delta']:+.1f}",
+                        r.get("cantidad_clics", len(r.get("clics_posiciones", []))),
+                    ])
+            fitts_toast.mostrar_toast(
+                self, f"REPORTE CSV GUARDADO EN:\n{ruta}")
+        except Exception as ex:
+            fitts_toast.mostrar_toast(
+                self, f"NO SE PUDO GENERAR EL CSV:\n{ex}", exito=False)
+
+    # ─────────────────────────────────────────────────────────
     #  GENERAR REPORTE PDF
     # ─────────────────────────────────────────────────────────
     def _generar_pdf(self):
-        if not self.resultados:
-            QMessageBox.warning(self, "Sin datos",
-                "No hay resultados registrados para generar el reporte.")
+        if not self._reportes_listos():
             return
 
         ruta, _ = QFileDialog.getSaveFileName(
@@ -957,8 +1056,8 @@ class UsuarioWindow(QMainWindow):
 
             doc.build(elements)
 
-            QMessageBox.information(self, "Reporte generado",
-                f"✓ Reporte PDF guardado en:\n{ruta}")
+            fitts_toast.mostrar_toast(
+                self, f"REPORTE PDF GUARDADO EN:\n{ruta}")
 
             # Abrir el PDF automáticamente
             if sys.platform == 'win32':
@@ -969,12 +1068,14 @@ class UsuarioWindow(QMainWindow):
                 subprocess.Popen(['xdg-open', ruta])
 
         except ImportError:
-            QMessageBox.critical(self, "Dependencia faltante",
-                "Se requiere la librería 'reportlab' para generar PDFs.\n\n"
-                "Instálala con:\n  pip install reportlab")
+            fitts_toast.mostrar_toast(
+                self,
+                "SE REQUIERE LA LIBRERIA 'REPORTLAB' PARA GENERAR PDFs\n"
+                "Instálala con: pip install reportlab",
+                exito=False)
         except Exception as ex:
-            QMessageBox.critical(self, "Error",
-                f"No se pudo generar el PDF:\n{ex}")
+            fitts_toast.mostrar_toast(
+                self, f"NO SE PUDO GENERAR EL PDF:\n{ex}", exito=False)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -985,7 +1086,13 @@ def main():
     app.setStyleSheet(ESTILO)
     w = UsuarioWindow()
     w.show()
+    w.arrancar()
     sys.exit(app.exec())
 
 if __name__ == "__main__":
-    main()
+    import traceback
+    try:
+        main()
+    except Exception:
+        traceback.print_exc()
+        input("Presiona Enter para cerrar...")

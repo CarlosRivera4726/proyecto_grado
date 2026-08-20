@@ -8,8 +8,9 @@ Referencia: MacKenzie, I.S. (1992). Fitts' law as a research and
 design tool in human-computer interaction. Human-Computer Interaction.
 """
 import math
-
-A_CONST: float = 0      # intercepto (ms)
+##Teóricamente el valor para a debería ser idealmente 0 bits/s o también se puede tomar como ms/bit según en que unidad se quiere el tiempo de movimiento. Es idealmente 0 ya que una tarea sin dificultad no debería requerir tiempo. El rendimiento para un ratón convencional esta entre 3.7 bits/s y 4.9 bits/s por lo que si b es igual a 1 sobre el rendimiento podemos decir que el rango valido para b en ms/bit está entre 204 ms/bit y 270ms/bit [28].
+#R. W. Soukoreff y I. S. MacKenzie, «Towards a standard for pointing device evaluation, perspectives on 27 years of Fitts’ law research in HCI», International Journal of Human-Computer Studies. [En línea]. Avaible: https://doi.org/10.1016/j.ijhcs.2004.09.001 [Último acceso: 25-04-2026].
+A_CONST: float = 0      # intercepto (ms)$
 B_CONST: float = 237    # pendiente   (ms/bit)
 
 _CAMPOS_TAREA = {
@@ -24,10 +25,8 @@ def dist(x1: float, y1: float, x2: float, y2: float) -> float:
     return math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2)
 
 
-def w_proyectado(ow: float, oh: float,
-                 ix: float, iy: float,
-                 cx: float, cy: float) -> float:
-    """W como el menor entre ancho y alto (SMALLER OF model)."""
+def w_menor(ow: float, oh: float) -> float:
+    """W como el menor entre ancho y alto del objetivo (SMALLER OF)."""
     return min(ow, oh)
 
 

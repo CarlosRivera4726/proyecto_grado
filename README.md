@@ -25,7 +25,7 @@ ID = log₂(A/W + 1)      ← Formulación de Shannon
 | b | Pendiente del dispositivo (237 ms/bit) |
 | ID | Índice de Dificultad (bits) |
 | A | Distancia al objetivo (píxeles) |
-| W | Ancho efectivo del objetivo proyectado sobre el eje de movimiento |
+| W | Menor entre el ancho y el alto del objetivo (modelo SMALLER OF) |
 
 ---
 
@@ -45,9 +45,10 @@ ID = log₂(A/W + 1)      ← Formulación de Shannon
 
 ```
 proyecto_grado/
-├── fitts_login.py          # Pantalla de autenticación
-├── fitts_tester.py         # Módulo creador de conjuntos de tareas
-├── fitts_usuario.py        # Módulo ejecutor de pruebas
+├── main.py                # Pantalla de inicio (TESTER / USUARIO)
+├── fitts_login.py         # Pantalla de autenticación y diálogos
+├── fitts_tester.py        # Módulo creador de conjuntos de tareas
+├── fitts_usuario.py       # Módulo ejecutor de pruebas
 │
 ├── config/
 │   ├── __init__.py
@@ -65,6 +66,7 @@ proyecto_grado/
 │   ├── __init__.py
 │   └── fitts_tests.py      # Tests unitarios
 │
+├── tareas_fitts.json       # Ejemplo de conjunto exportado
 ├── .env                    # Credenciales (NO incluido en control de versiones)
 ├── .gitignore
 ├── requirements.txt
@@ -116,11 +118,8 @@ FITTS_DB_NAME=fitts_lab
 ## Ejecución
 
 ```bash
-# Iniciar la aplicación (desde la raíz del proyecto) si es usuario
-python fitts_usuario.py
-
-# Iniciar la aplicación (desde la raíz del proyecto) si es tester
-python fitts_tester.py
+# Iniciar la aplicación (desde la raíz del proyecto)
+python main.py
 
 # Ejecutar tests unitarios
 python -m pytest tests/

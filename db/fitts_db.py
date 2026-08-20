@@ -1,5 +1,5 @@
 from pymongo import MongoClient, DESCENDING, IndexModel, ASCENDING
-from datetime import datetime
+from datetime import datetime, timezone
 from bson import ObjectId
 
 try:
@@ -39,13 +39,18 @@ def _crear_indices(db):
     ])
 
 
-def login_usuario(nombre: str) -> dict:
+def login_usuario(datos: dict) -> dict:
     db = conectar()
-    ahora = datetime.utcnow()
+    ahora = datetime.now(timezone.utc)
+    nombre = datos.get("nombre", "")
+    
+    update_data = {k: v for k, v in datos.items() if k != "nombre"}
+    update_data["ultimo_acceso"] = ahora
+    
     return db.usuarios.find_one_and_update(
         {"nombre": nombre},
         {
-            "$set":         {"ultimo_acceso": ahora},
+            "$set":         update_data,
             "$setOnInsert": {"creado_en":     ahora},
         },
         upsert=True,
@@ -64,7 +69,7 @@ def guardar_conjunto(nombre: str, tareas: list, usuario: str,
             )
 
     db    = conectar()
-    ahora = datetime.utcnow()
+    ahora = datetime.now(timezone.utc)
     entrada = {"usuario": usuario, "fecha": ahora,
                "accion": "modificado" if conjunto_id else "creado"}
 
@@ -117,6 +122,6 @@ def guardar_resultado(conjunto_id: str, conjunto_nombre: str,
         "conjunto_id":     conjunto_id,
         "conjunto_nombre": conjunto_nombre,
         "usuario":         usuario,
-        "fecha":           datetime.utcnow(),
+        "fecha":           datetime.now(timezone.utc),
         "resultado":       resultado,
     })

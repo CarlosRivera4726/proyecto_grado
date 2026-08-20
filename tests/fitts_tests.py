@@ -6,12 +6,12 @@ Ejecutar desde la raíz del proyecto:
   o bien:
     python tests/fitts_tests.py
 """
-import sys, os, unittest, math
+import sys, os, unittest
 
 # Garantiza que la raíz del proyecto esté en el path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from model import A_CONST, B_CONST, dist, w_proyectado, calc_ID, calc_MT, validar_tarea
+from model import A_CONST, B_CONST, dist, w_menor, calc_ID, calc_MT, validar_tarea
 
 
 class TestDist(unittest.TestCase):
@@ -53,23 +53,22 @@ class TestCalcMT(unittest.TestCase):
         self.assertEqual(B_CONST, 237)
 
 
-class TestWProyectado(unittest.TestCase):
-    def test_movimiento_horizontal(self):
-        W = w_proyectado(40, 20, 0, 50, 100, 50)
-        self.assertAlmostEqual(W, 40.0)
+class TestWMenor(unittest.TestCase):
+    def test_ancho_mayor_que_alto(self):
+        W = w_menor(40, 20)
+        self.assertEqual(W, 20.0)
 
-    def test_movimiento_vertical(self):
-        W = w_proyectado(40, 20, 50, 0, 50, 100)
-        self.assertAlmostEqual(W, 20.0)
+    def test_ancho_menor_que_alto(self):
+        W = w_menor(20, 40)
+        self.assertEqual(W, 20.0)
 
-    def test_distancia_cero(self):
-        W = w_proyectado(40, 20, 50, 50, 50, 50)
-        self.assertEqual(W, 40)
+    def test_cuadrado(self):
+        W = w_menor(40, 40)
+        self.assertEqual(W, 40.0)
 
-    def test_diagonal_45(self):
-        W = w_proyectado(40, 40, 0, 0, 100, 100)
-        esperado = 40 * abs(math.cos(math.radians(45))) + 40 * abs(math.sin(math.radians(45)))
-        self.assertAlmostEqual(W, esperado, places=5)
+    def test_objetivo_de_la_monografia(self):
+        W = w_menor(228, 57)
+        self.assertEqual(W, 57.0)
 
 
 class TestValidarTarea(unittest.TestCase):

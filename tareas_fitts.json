@@ -5,7 +5,7 @@
     "a": 0,
     "b": 237
   },
-  "modelo_W": "proyeccion_eje_movimiento",
+  "modelo_W": "smaller_of",
   "tareas": [
     {
       "nombre": "Texto enviar para calificar",
@@ -19,11 +19,11 @@
       "ini_x": 1076,
       "ini_y": 458,
       "A": 289.31,
-      "W": 234.75,
+      "W": 57.0,
       "W_rect": 228,
       "angulo_deg": -163.22,
-      "ID": 1.1586,
-      "mt_teorico": 274.59
+      "ID": 2.6032,
+      "mt_teorico": 616.97
     }
   ]
 }
