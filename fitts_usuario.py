@@ -18,9 +18,9 @@ from datetime import datetime
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QFileDialog,
-    QFrame, QSizePolicy, QSplitter, QListWidget
+    QFrame, QSizePolicy, QListWidget
 )
-from PyQt6.QtCore import Qt, QRect, QPoint, QPointF, pyqtSignal, QTimer
+from PyQt6.QtCore import Qt, QRect, QPoint, QPointF, pyqtSignal, QTimer, QSize
 from PyQt6.QtGui import (
     QPainter, QColor, QPen, QFont, QPixmap, QCursor
 )
@@ -34,7 +34,7 @@ try:
 except ImportError:
     MONGO_OK = False
 
-from fitts_icono import icono_fitts
+from fitts_icono import icono_fitts, icono_flecha_atras
 
 from model import A_CONST, B_CONST, dist, calc_ID, calc_MT
 
@@ -42,11 +42,11 @@ from model import A_CONST, B_CONST, dist, calc_ID, calc_MT
 #  PALETA / ESTILOS
 # ─────────────────────────────────────────────────────────────
 C = dict(
-    fondo="#0D1117", panel="#161B22", card="#1C2128", borde="#30363D",
-    azul="#1F6FEB", azul_h="#388BFD", verde="#238636", verde_h="#2EA043",
-    rojo="#DA3633", amarillo="#E3B341", texto="#E6EDF3", texto_sec="#8B949E",
-    objetivo="#F78166", inicio="#58A6FF", exito="#3FB950",
-    tray_inicio="#58A6FF", tray_fin="#3FB950", tray_fallo="#DA3633",
+    fondo="#D9D9D9", panel="#D9D9D9", card="#FFFFFF", borde="#000000",
+    azul="#000000", azul_h="#333333", verde="#004E21", verde_h="#003616",
+    rojo="#830000", amarillo="#000000", texto="#000000", texto_sec="#4E4E4E",
+    objetivo="#000000", inicio="#000000", exito="#004E21",
+    tray_inicio="#000000", tray_fin="#004E21", tray_fallo="#830000",
 )
 
 ESTILO = f"""
@@ -54,28 +54,31 @@ QMainWindow, QWidget {{
     background-color: {C['fondo']}; color: {C['texto']};
     font-family: 'Inter'; font-size: 13px;
 }}
-QLabel {{ color: {C['texto']}; }}
+QLabel {{ color: {C['texto']}; background: transparent; }}
 QPushButton {{
-    border-radius: 6px; padding: 8px 18px;
-    font-size: 13px; font-weight: 600; border: none;
+    border-radius: 8px; padding: 10px 20px;
+    font-size: 13px; font-weight: 700;
+    border: 3px solid {C['borde']}; background: #000000; color: white;
 }}
+QPushButton:hover {{ background: #333333; }}
 QPushButton#azul  {{ background: {C['azul']};  color: white; }}
 QPushButton#azul:hover  {{ background: {C['azul_h']}; }}
 QPushButton#verde {{ background: {C['verde']}; color: white; }}
 QPushButton#verde:hover {{ background: {C['verde_h']}; }}
 QPushButton#rojo  {{ background: {C['rojo']};  color: white; }}
-QPushButton#gris  {{ background: {C['card']};  color: {C['texto']}; border: 1px solid {C['borde']}; }}
-QPushButton#gris:hover {{ background: {C['borde']}; }}
-QPushButton:disabled {{ opacity: 0.4; }}
+QPushButton#rojo:hover {{ background: #A00000; }}
+QPushButton#gris  {{ background: {C['card']};  color: {C['texto']}; }}
+QPushButton#gris:hover {{ background: #E0E0E0; }}
+QPushButton:disabled {{ background: #D9D9D9; color: #B3B3B3; border: 3px solid #B3B3B3; }}
 QTableWidget {{
-    background: {C['panel']}; border: 1px solid {C['borde']};
+    background: {C['card']}; border: 3px solid {C['borde']};
     border-radius: 8px; gridline-color: {C['borde']};
 }}
 QTableWidget::item {{ padding: 6px; }}
-QTableWidget::item:selected {{ background: {C['azul']}; }}
+QTableWidget::item:selected {{ background: {C['azul']}; color: white; }}
 QHeaderView::section {{
-    background: {C['card']}; color: {C['texto_sec']};
-    padding: 8px; border: none; border-bottom: 1px solid {C['borde']};
+    background: {C['card']}; color: {C['texto']};
+    padding: 8px; border: none; border-bottom: 3px solid {C['borde']};
     font-weight: 700; font-size: 11px;
 }}
 QGroupBox {{
@@ -85,17 +88,17 @@ QGroupBox {{
 }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 6px; }}
 QListWidget {{
-    background: {C['panel']}; border: 1px solid {C['borde']};
+    background: {C['card']}; border: 3px solid {C['borde']};
     border-radius: 8px; color: {C['texto']};
 }}
-QListWidget::item {{ padding: 10px 14px; border-bottom: 1px solid {C['borde']}; }}
+QListWidget::item {{ padding: 10px 14px; border-bottom: 2px solid {C['fondo']}; }}
 QListWidget::item:selected {{ background: {C['azul']}; color: white; }}
-QListWidget::item:hover {{ background: {C['card']}; }}
+QListWidget::item:hover {{ background: #F0F0F0; }}
 QScrollBar:vertical {{
-    background: {C['panel']}; width: 8px; border-radius: 4px;
+    background: {C['fondo']}; width: 10px; border-radius: 5px;
 }}
 QScrollBar::handle:vertical {{
-    background: {C['borde']}; border-radius: 4px; min-height: 30px;
+    background: {C['borde']}; border-radius: 5px; min-height: 30px;
 }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 """
@@ -133,10 +136,18 @@ class CanvasPrueba(QWidget):
         self._lock_mouse     = False
         self._lock_pos       = QPoint(0, 0)
         self.clics           = []
+        self._visual_off     = True
         self.parpadeo        = True
         self._timer_p        = QTimer(self)
         self._timer_p.timeout.connect(self._tick_parpadeo)
         self._timer_p.start(500)
+        self._timer_timeout  = QTimer(self)
+        self._timer_timeout.setSingleShot(True)
+        self._timer_timeout.timeout.connect(self._on_timeout)
+
+    def _on_timeout(self):
+        if self.fase == self.FASE_MOVER:
+            self._finalizar_tarea(exito=False, timeout=True)
 
     def _tick_parpadeo(self):
         self.parpadeo = not self.parpadeo
@@ -168,6 +179,7 @@ class CanvasPrueba(QWidget):
         self._lock_mouse  = False
         self.resultado    = None
         self.fase         = self.FASE_MOVER
+        self._timer_timeout.start(60000)
         self.update()
 
     def _escalar(self):
@@ -196,6 +208,36 @@ class CanvasPrueba(QWidget):
     def _a_widget(self, x, y):
         off = self._offset()
         return QPoint(int(x*self.escala+off.x()), int(y*self.escala+off.y()))
+
+    def _finalizar_tarea(self, exito=False, timeout=False):
+        if not self.tarea:
+            return
+        t_fin = time.perf_counter()
+        tiempo_ms = (t_fin - self.t_inicio) * 1000 if self.t_inicio else 0
+        A = self.tarea.get("A", 0)
+        W = self.tarea.get("W", 0)
+        ID = calc_ID(A, W)
+        mt_t = calc_MT(A, W)
+        self.resultado = {
+            "nombre": self.tarea.get("nombre", ""),
+            "exito": exito,
+            "timeout": timeout,
+            "A": A,
+            "W": W,
+            "ID": ID,
+            "mt_teorico": mt_t,
+            "mt_real": tiempo_ms,
+            "delta": tiempo_ms - mt_t,
+            "trayectoria": [(p.x(), p.y()) for p in self.trayectoria],
+            "clic_x": 0,
+            "clic_y": 0,
+            "clics_posiciones": self.clics,
+            "cantidad_clics": len(self.clics),
+            "heatmap": None,
+        }
+        self.fase = self.FASE_FIN
+        self._timer_timeout.stop()
+        self.prueba_completada.emit(self.resultado)
 
     # ── Eventos mouse ────────────────────────────────────────
     def mouseMoveEvent(self, e):
@@ -365,6 +407,9 @@ class CanvasPrueba(QWidget):
         off = self._offset()
         p.drawPixmap(off, self.pixmap_scaled)
 
+        if self._visual_off:
+            return
+
         t = self.tarea
 
         # Objetivo — solo visible al finalizar (feedback post-tarea)
@@ -429,8 +474,8 @@ class CanvasPrueba(QWidget):
             p.drawLine(mw.x(), mw.y()-10, mw.x(), mw.y()+10)
 
     def _instruccion(self, p, texto, color=None):
-        p.setBrush(QColor(0,0,0,170))
-        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#FFFFFF"))
+        p.setPen(QPen(QColor(C['borde']), 2))
         p.drawRoundedRect(10, self.height()-44, self.width()-20, 34, 6, 6)
         p.setPen(QColor(color or C['texto']))
         p.setFont(QFont("Inter", 11, QFont.Weight.Bold))
@@ -486,9 +531,28 @@ class UsuarioWindow(QMainWindow):
         self._build_ui()
 
     def arrancar(self):
-        """Corre la sesión inicial (login) FUERA del constructor: cancelar
-        el login vuelve al inicio sin que la pantalla re-aparezca."""
-        self._iniciar_sesion()
+        """Flujo inicial FUERA del constructor: abre el diálogo CARGAR DATOS;
+        cancelar vuelve al inicio sin re-renderizar la pantalla."""
+        self._abrir_carga_datos()
+
+    def _abrir_carga_datos(self):
+        """Diálogo CARGAR DATOS (JSON / MongoDB). Cancelar → volver al inicio."""
+        from PyQt6.QtWidgets import QDialog
+        dlg = fitts_login.DialogoCargarDatos(self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            self._volver_al_inicio()
+            return
+        dlg2 = fitts_login.DialogoRegistroUsuario(self)
+        if dlg2.exec() != QDialog.DialogCode.Accepted:
+            self._volver_al_inicio()
+            return
+        self.usuario_actual = dlg2.datos_usuario
+        fitts_toast.mostrar_toast(self, "REGISTRO ÉXITOSO", exito=True)
+
+        info = fitts_login.DialogoInfoTiempo(self)
+        if info.exec() != QDialog.DialogCode.Accepted:
+            self._volver_al_inicio()
+            return
 
     def closeEvent(self, e):
         """X de la ventana del Usuario → volver a la pantalla de inicio."""
@@ -524,56 +588,62 @@ class UsuarioWindow(QMainWindow):
         # Barra superior
         barra = QWidget()
         barra.setFixedHeight(54)
-        barra.setStyleSheet(f"background:{C['panel']};border-bottom:1px solid {C['borde']};")
+        barra.setStyleSheet(f"background:{C['panel']};border-bottom:3px solid {C['borde']};")
         bl = QHBoxLayout(barra); bl.setContentsMargins(20,0,20,0)
         ico = QLabel()
         ico.setPixmap(icono_fitts().pixmap(38, 38))
         tit = QLabel("Módulo Usuario"); tit.setStyleSheet(f"font-size:16px;font-weight:700;color:{C['texto']};")
+
+        self.btn_volver_inicio = QPushButton(" VOLVER AL INICIO")
+        self.btn_volver_inicio.setIcon(icono_flecha_atras(color="#000000"))
+        self.btn_volver_inicio.setIconSize(QSize(18, 18))
+        self.btn_volver_inicio.setObjectName("gris")
+        self.btn_volver_inicio.clicked.connect(self._volver_al_inicio)
+
+        # ── Widgets de flujos antiguos (ocultos hasta definir el nuevo flujo) ──
         self.btn_cargar = QPushButton("📂  Cargar JSON de Tareas")
         self.btn_cargar.setObjectName("azul")
         self.btn_cargar.clicked.connect(self._cargar_json)
+        self.btn_cargar.setVisible(False)
 
-        # Botones de reporte (barra superior, habilitados al terminar todas las tareas)
+        # Botones de reporte (habilitados al terminar todas las tareas)
         self.btn_csv = QPushButton("📊  GENERAR REPORTE CSV")
         self.btn_csv.setObjectName("azul")
         self.btn_csv.setEnabled(False)
         self.btn_csv.clicked.connect(self._exportar_csv)
+        self.btn_csv.setVisible(False)
 
         self.btn_pdf = QPushButton("📄  GENERAR REPORTE PDF")
         self.btn_pdf.setObjectName("azul")
         self.btn_pdf.setEnabled(False)
         self.btn_pdf.clicked.connect(self._generar_pdf)
+        self.btn_pdf.setVisible(False)
 
         # Botón toggle panel Tareas
         self.btn_toggle_tareas = QPushButton("📋  Ocultar Tareas")
         self.btn_toggle_tareas.setObjectName("gris")
         self.btn_toggle_tareas.clicked.connect(self._toggle_tareas)
+        self.btn_toggle_tareas.setVisible(False)
 
         self.btn_mongo_u = QPushButton("☁  Cargar desde MongoDB")
         self.btn_mongo_u.setObjectName("azul")
         self.btn_mongo_u.clicked.connect(self._cargar_mongodb)
+        self.btn_mongo_u.setVisible(False)
 
         self.lbl_usuario_u = QLabel("")
         self.lbl_usuario_u.setStyleSheet(
             f"color:{C['texto_sec']};font-size:12px;"
         )
+        self.lbl_usuario_u.setVisible(False)
 
         bl.addWidget(ico); bl.addSpacing(8)
         bl.addWidget(tit); bl.addStretch()
-        bl.addWidget(self.lbl_usuario_u)
-        bl.addWidget(self.btn_toggle_tareas)
         bl.addWidget(self.btn_csv)
         bl.addWidget(self.btn_pdf)
-        bl.addWidget(self.btn_mongo_u)
-        bl.addWidget(self.btn_cargar)
+        bl.addWidget(self.btn_volver_inicio)
         root.addWidget(barra)
 
-        # Splitter
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.setStyleSheet(f"QSplitter::handle{{background:{C['borde']};width:2px;}}")
-        root.addWidget(splitter)
-
-        # ── Izquierda: canvas + controles ──
+        # ── Área central: canvas + controles ──
         izq = QWidget(); izq.setMinimumWidth(500)
         izq_lay = QVBoxLayout(izq)
         izq_lay.setContentsMargins(16,16,8,16); izq_lay.setSpacing(10)
@@ -593,8 +663,9 @@ class UsuarioWindow(QMainWindow):
         self.canvas.prueba_completada.connect(self._on_resultado)
         izq_lay.addWidget(self.canvas, 1)
 
-        # Controles inferiores
+        # Controles inferiores (centrados)
         fila_ctrl = QHBoxLayout()
+        fila_ctrl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.btn_iniciar = QPushButton("▶  Iniciar Prueba")
         self.btn_iniciar.setObjectName("verde")
         self.btn_iniciar.setEnabled(False)
@@ -609,42 +680,40 @@ class UsuarioWindow(QMainWindow):
         self.btn_siguiente.clicked.connect(self._siguiente_tarea)
         fila_ctrl.addWidget(self.btn_iniciar)
         fila_ctrl.addWidget(self.btn_repetir)
-        fila_ctrl.addStretch()
         fila_ctrl.addWidget(self.btn_siguiente)
         izq_lay.addLayout(fila_ctrl)
 
-        splitter.addWidget(izq)
+        root.addWidget(izq)
 
-        # ── Derecha: lista de tareas ──
+        # ── Lista de tareas (solo lógica, sin panel visual) ──
         self.panel_tareas = QWidget()
-        self.panel_tareas.setMinimumWidth(320)
-        self.panel_tareas.setMaximumWidth(420)
-        der_lay = QVBoxLayout(self.panel_tareas)
-        der_lay.setContentsMargins(8,16,16,16); der_lay.setSpacing(14)
-
-        lbl_t = QLabel("Tareas"); lbl_t.setStyleSheet("font-size:14px;font-weight:700;")
-        der_lay.addWidget(lbl_t)
-
         self.lista_tareas = QListWidget()
         self.lista_tareas.currentRowChanged.connect(self._seleccionar_tarea)
-        der_lay.addWidget(self.lista_tareas, 1)
-
-        splitter.addWidget(self.panel_tareas)
-        splitter.setSizes([820, 360])
 
     # ─────────────────────────────────────────────────────────
     #  CARGA DE JSON
     # ─────────────────────────────────────────────────────────
     def _cargar_json(self):
+        """Carga un conjunto desde JSON local.
+        True → cargado, False → fallo (toast ya mostrado), None → canceló."""
         ruta, _ = QFileDialog.getOpenFileName(
             self, "Abrir JSON de tareas", "", "JSON (*.json)"
         )
-        if not ruta: return
+        if not ruta: return None
         self.dir_json = os.path.dirname(ruta)
-        with open(ruta, encoding="utf-8") as f:
-            data = json.load(f)
+        try:
+            with open(ruta, encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception:
+            fitts_toast.mostrar_toast(
+                self, "IMPORTE UN JSON QUE NO ESTE VACIO O CORRUPTO", exito=False)
+            return False
 
         self.tareas    = data.get("tareas", [])
+        if not self.tareas:
+            fitts_toast.mostrar_toast(
+                self, "IMPORTE UN JSON QUE NO ESTE VACIO O CORRUPTO", exito=False)
+            return False
         self.pixmaps   = {}
         self.resultados= []
         self.tareas_completadas = set()
@@ -661,6 +730,7 @@ class UsuarioWindow(QMainWindow):
 
         if self.tareas:
             self.lista_tareas.setCurrentRow(0)
+        return True
 
     # ─────────────────────────────────────────────────────────
     #  NAVEGACIÓN DE TAREAS
@@ -700,18 +770,23 @@ class UsuarioWindow(QMainWindow):
         self.btn_siguiente.setEnabled(False)
 
         tarea = self.tareas[self.idx_actual]
-        descripcion = tarea.get("descripcion", "")
-        nombre      = tarea.get("nombre", "")
+        # Mover mouse a posición inicial
+        ix, iy = tarea["ini_x"], tarea["ini_y"]
+        iw = self.canvas._a_widget(ix, iy)
+        QCursor.setPos(self.canvas.mapToGlobal(iw))
 
-        try:
-            from fitts_login import DescripcionCountdownDialog
-            from PyQt6.QtWidgets import QDialog
-            dlg = DescripcionCountdownDialog(nombre, descripcion, parent=self)
-            if dlg.exec() != QDialog.DialogCode.Accepted:
-                self.btn_iniciar.setEnabled(True)
-                return
-        except ImportError:
-            pass
+        # Mostrar contador de 3 segundos
+        from fitts_login import DescripcionCountdownDialog
+        from PyQt6.QtWidgets import QDialog
+        dlg = DescripcionCountdownDialog(
+            tarea.get("nombre", ""),
+            tarea.get("descripcion", ""),
+            segundos=3,
+            parent=self
+        )
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            self.btn_iniciar.setEnabled(True)
+            return
 
         self.canvas.iniciar_directo()
 
@@ -726,9 +801,13 @@ class UsuarioWindow(QMainWindow):
         if siguiente < len(self.tareas):
             self.lista_tareas.setCurrentRow(siguiente)
         else:
-            fitts_toast.mostrar_toast(
-                self,
-                f"HAS COMPLETADO TODAS LAS TAREAS\nResultados registrados: {len(self.resultados)}")
+            from PyQt6.QtWidgets import QDialog
+            dlg = fitts_login.DialogoFinalizado(self)
+            if dlg.exec() == QDialog.DialogCode.Accepted:
+                self.btn_csv.setVisible(True)
+                self.btn_pdf.setVisible(True)
+                self.btn_csv.setEnabled(True)
+                self.btn_pdf.setEnabled(True)
 
     # ─────────────────────────────────────────────────────────
     #  RESULTADO
@@ -744,6 +823,10 @@ class UsuarioWindow(QMainWindow):
                        C['exito'] if dif <= 0 else C['amarillo'])
         self.btn_repetir.setEnabled(True)
         self.btn_siguiente.setEnabled(True)
+        if res.get("timeout"):
+            from PyQt6.QtWidgets import QDialog
+            dlg = fitts_login.DialogoTiempoAgotado(self)
+            dlg.exec()
 
 
         # Guardar resultado en MongoDB si hay sesión activa
@@ -796,31 +879,32 @@ class UsuarioWindow(QMainWindow):
                 exito=False)
 
     def _cargar_mongodb(self):
+        """Carga un conjunto desde MongoDB.
+        True → cargado, False → fallo (toast ya mostrado), None → canceló."""
         if not MONGO_OK:
-            return
+            fitts_toast.mostrar_toast(self, "MONGODB NO DISPONIBLE", exito=False)
+            return False
         from PyQt6.QtWidgets import QDialog
         try:
             conjuntos = fitts_db.listar_conjuntos()
-        except Exception as ex:
-            fitts_toast.mostrar_toast(
-                self, f"NO SE PUDO CONECTAR A MONGODB:\n{ex}", exito=False)
-            return
+        except Exception:
+            fitts_toast.mostrar_toast(self, "MONGODB NO DISPONIBLE", exito=False)
+            return False
         if not conjuntos:
             fitts_toast.mostrar_toast(
                 self, "NO HAY CONJUNTOS DE PRUEBA GUARDADOS EN MONGODB", exito=False)
-            return
+            return False
         dlg = fitts_login.SelectorConjuntoDialog(conjuntos, self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
-            return
+            return None
         sel_id = dlg.conjunto_id_seleccionado
         if not sel_id:
-            return
+            return None
         try:
             conjunto = fitts_db.obtener_conjunto(sel_id)
-        except Exception as ex:
-            fitts_toast.mostrar_toast(
-                self, f"NO SE PUDO CARGAR EL CONJUNTO:\n{ex}", exito=False)
-            return
+        except Exception:
+            fitts_toast.mostrar_toast(self, "MONGODB NO DISPONIBLE", exito=False)
+            return False
 
         self.tareas     = []
         self.pixmaps    = {}
@@ -849,6 +933,7 @@ class UsuarioWindow(QMainWindow):
 
         if self.tareas:
             self.lista_tareas.setCurrentRow(0)
+        return True
 
     # ─────────────────────────────────────────────────────────
     #  REPORTES (CSV / PDF)
@@ -879,23 +964,44 @@ class UsuarioWindow(QMainWindow):
             return
         try:
             import csv as csv_mod
-            encabezados = ["Tarea", "Resultado", "A (px)", "W (px)",
-                           "ID (bits)", "MT Teorico (ms)", "MT Real (ms)",
-                           "Delta (ms)", "Clics"]
             with open(ruta, "w", encoding="utf-8-sig", newline="") as f:
                 writer = csv_mod.writer(f)
-                writer.writerow(encabezados)
-                for r in self.resultados:
+                # Metadatos
+                writer.writerow(["Prueba", self.conjunto_actual_nom or ""])
+                writer.writerow(["Usuario", self.usuario_actual or ""])
+                writer.writerow([])
+                # Cabecera métricas de prueba por tarea
+                writer.writerow(["Tarea","Inicio_X","Inicio_Y","Obj_X","Obj_Y","Obj_W","Obj_H","A (px)","W (px)","ID (bits)"])
+                for i, t in enumerate(self.tareas):
+                    A = t.get("A", "")
+                    W = t.get("W", "")
+                    ID = t.get("ID", "")
                     writer.writerow([
-                        r["nombre"],
-                        "Exito" if r["exito"] else "Fallo",
-                        f"{r['A']:.1f}",
-                        r["W"],
-                        f"{r['ID']:.3f}",
-                        f"{r['mt_teorico']:.1f}",
-                        f"{r['mt_real']:.1f}",
-                        f"{r['delta']:+.1f}",
-                        r.get("cantidad_clics", len(r.get("clics_posiciones", []))),
+                        t.get("nombre",""),
+                        t.get("ini_x",""),
+                        t.get("ini_y",""),
+                        t.get("obj_x",""),
+                        t.get("obj_y",""),
+                        t.get("obj_w",""),
+                        t.get("obj_h",""),
+                        A, W, ID
+                    ])
+                writer.writerow([])
+                # Resultados
+                writer.writerow(["Tarea","Exito","Cantidad_Clics","Trayectoria_X","Trayectoria_Y","MT_Real (ms)","MT_Teorico (ms)","Delta (ms)"])
+                for r in self.resultados:
+                    tray = r.get("trayectoria", [])
+                    xs = ";".join(str(p[0]) for p in tray)
+                    ys = ";".join(str(p[1]) for p in tray)
+                    writer.writerow([
+                        r.get("nombre",""),
+                        "Exito" if r.get("exito") else "Fallo",
+                        r.get("cantidad_clics", ""),
+                        xs,
+                        ys,
+                        f"{r.get('mt_real',0):.1f}",
+                        f"{r.get('mt_teorico',0):.1f}",
+                        f"{r.get('delta',0):+.1f}"
                     ])
             fitts_toast.mostrar_toast(
                 self, f"REPORTE CSV GUARDADO EN:\n{ruta}")

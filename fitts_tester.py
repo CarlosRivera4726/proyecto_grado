@@ -21,13 +21,13 @@ from PyQt6.QtWidgets import (
     QFrame, QMessageBox, QLineEdit,
     QSizePolicy, QScrollArea
 )
-from PyQt6.QtCore import Qt, QRect, QPoint, pyqtSignal, QTimer, QBuffer, QByteArray, QIODevice
+from PyQt6.QtCore import Qt, QRect, QPoint, pyqtSignal, QTimer, QBuffer, QByteArray, QIODevice, QSize
 from PyQt6.QtGui import (
     QPainter, QColor, QPen, QFont, QPixmap, QLinearGradient
 )
 
 import fitts_toast
-from fitts_icono import icono_fitts
+from fitts_icono import icono_fitts, icono_flecha_atras
 
 # ── MongoDB (opcional) ─────────────────────────────────────────
 try:
@@ -837,7 +837,9 @@ class TesterWindow(QMainWindow):
         self.btn_exportar.clicked.connect(self._exportar_y_guardar)
         pdl.addWidget(self.btn_exportar)
 
-        self.btn_volver = QPushButton("← VOLVER AL INICIO")
+        self.btn_volver = QPushButton(" VOLVER AL INICIO")
+        self.btn_volver.setIcon(icono_flecha_atras(color="#000000"))
+        self.btn_volver.setIconSize(QSize(18, 18))
         self.btn_volver.setStyleSheet(
             "background:#FFFFFF; color:#000000; border:2px solid #000000;"
             "border-radius:6px; padding:10px 20px; font-size:13px; font-weight:700;"

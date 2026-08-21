@@ -50,3 +50,34 @@ def icono_fitts(size: int = 256) -> QIcon:
 
     p.end()
     return QIcon(px)
+
+
+def icono_flecha_atras(color: str = "#FFFFFF", size: int = 64) -> QIcon:
+    """Flecha de retroceso (volver) renderizada con QPainter."""
+    px = QPixmap(size, size)
+    px.fill(Qt.GlobalColor.transparent)
+
+    p = QPainter(px)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+    pen = QPen(QColor(color))
+    pen.setWidth(max(2, round(size * 0.14)))
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+
+    cy = size / 2
+    x_punta = size * 0.10
+    x_fin   = size * 0.60
+
+    # Vástago (línea larga)
+    p.drawLine(round(x_punta), round(cy), round(x_fin), round(cy))
+
+    # Punta (chevron)
+    p.drawLine(round(x_punta), round(cy),
+               round(size * 0.30), round(cy - size * 0.22))
+    p.drawLine(round(x_punta), round(cy),
+               round(size * 0.30), round(cy + size * 0.22))
+
+    p.end()
+    return QIcon(px)

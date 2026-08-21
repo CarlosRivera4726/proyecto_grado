@@ -1,13 +1,15 @@
 from datetime import datetime
+import re
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel,
     QLineEdit, QPushButton, QListWidget, QListWidgetItem,
     QSpinBox, QComboBox, QDateEdit, QFormLayout
 )
-from PyQt6.QtCore import Qt, QTimer, QDate
+from PyQt6.QtCore import Qt, QTimer, QDate, QSize
 from PyQt6.QtGui import QFont
 
 import fitts_toast
+from fitts_icono import icono_flecha_atras
 
 _ESTILO = """
 QDialog {
@@ -61,10 +63,12 @@ QListWidget::item:hover { background: #F0F0F0; color: #000000; }
 
 
 def _fila_back(lay, on_click):
-    """Fila superior con botón ← (superior izquierda, separado de bordes)."""
+    """Fila superior con botón volver (icono ←, superior izquierda)."""
     top = QHBoxLayout()
     top.setContentsMargins(0, 0, 0, 0)
-    btn = QPushButton("←")
+    btn = QPushButton()
+    btn.setIcon(icono_flecha_atras())
+    btn.setIconSize(QSize(26, 26))
     btn.setObjectName("btn_back")
     btn.setToolTip("Volver")
     btn.setFixedSize(42, 42)
@@ -152,7 +156,7 @@ class LoginDialog(QDialog):
         nombre = self.inp_nombre.text().strip()
         if not nombre:
             fitts_toast.mostrar_toast(
-                self, "DEBE INGRESAR EL NOMBRE DEL USUARIO PARA CONTINUAR", exito=False)
+                self.parent() or self, "DEBE INGRESAR EL NOMBRE DEL USUARIO PARA CONTINUAR", exito=False)
             self.inp_nombre.setStyleSheet(self.inp_nombre.styleSheet() + "border-color:#DA3633;")
             return
         
@@ -224,10 +228,119 @@ class SelectorConjuntoDialog(QDialog):
         item = self.lista.currentItem()
         if not item:
             fitts_toast.mostrar_toast(
-                self, "SELECCIONA UN CONJUNTO PARA CONTINUAR", exito=False)
+                self.parent() or self, "SELECCIONA UN CONJUNTO PARA CONTINUAR", exito=False)
             return
         self.conjunto_id_seleccionado = item.data(Qt.ItemDataRole.UserRole)
         self.accept()
+
+
+class DialogoInfoTiempo(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Información")
+        self.setFixedSize(500, 300)
+        self.setStyleSheet(_ESTILO)
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint)
+        self._build()
+
+    def _build(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 16, 28, 28)
+        lay.setSpacing(12)
+        _fila_back(lay, self.reject)
+
+        lbl_nom = QLabel("INFORMACIÓN DE TIEMPO")
+        lbl_nom.setStyleSheet("font-size:16px; font-weight:700;")
+        lay.addWidget(lbl_nom)
+
+        lbl_msg = QLabel(
+            "Cuando inicies una tarea, habrá un contador de 3 segundos antes de iniciar, si te demoras más de 1 minuto realizando la tarea la aplicación detendrá la prueba automáticamente, si esto pasa puedes repetir la tarea o ir a la siguiente"
+        )
+        lbl_msg.setWordWrap(True)
+        lbl_msg.setStyleSheet(
+            "font-size:13px; color:#000000; padding:12px; background:#FFFFFF; border:3px solid #000000; border-radius:8px;"
+        )
+        lay.addWidget(lbl_msg)
+
+        lay.addStretch()
+        fila = QHBoxLayout()
+        fila.addStretch()
+        btn_atras = QPushButton("◀ Atrás")
+        btn_aceptar = QPushButton("Aceptar →")
+        btn_atras.clicked.connect(self.reject)
+        btn_aceptar.clicked.connect(self.accept)
+        fila.addWidget(btn_atras)
+        fila.addWidget(btn_aceptar)
+        lay.addLayout(fila)
+
+
+class DialogoTiempoAgotado(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Tiempo agotado")
+        self.setFixedSize(460, 260)
+        self.setStyleSheet(_ESTILO)
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint)
+        self._build()
+
+    def _build(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 16, 28, 28)
+        lay.setSpacing(12)
+        _fila_back(lay, self.reject)
+
+        lbl_nom = QLabel("TIEMPO MÁXIMO")
+        lbl_nom.setStyleSheet("font-size:16px; font-weight:700;")
+        lay.addWidget(lbl_nom)
+
+        lbl_msg = QLabel("Se ha terminado el tiempo máximo para completar la tarea")
+        lbl_msg.setWordWrap(True)
+        lbl_msg.setStyleSheet(
+            "font-size:13px; color:#000000; padding:12px; background:#FFFFFF; border:3px solid #000000; border-radius:8px;"
+        )
+        lay.addWidget(lbl_msg)
+
+        lay.addStretch()
+        fila = QHBoxLayout()
+        fila.addStretch()
+        btn_ok = QPushButton("Aceptar")
+        btn_ok.clicked.connect(self.accept)
+        fila.addWidget(btn_ok)
+        lay.addLayout(fila)
+
+
+class DialogoFinalizado(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Finalizado")
+        self.setFixedSize(500, 300)
+        self.setStyleSheet(_ESTILO)
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint)
+        self._build()
+
+    def _build(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 16, 28, 28)
+        lay.setSpacing(12)
+        _fila_back(lay, self.reject)
+
+        lbl_main = QLabel("¡HAZ FINALIZADO CON ÉXITO TODAS LAS TAREAS!")
+        lbl_main.setStyleSheet("font-size:18px; font-weight:800;")
+        lbl_main.setWordWrap(True)
+        lay.addWidget(lbl_main)
+
+        lbl_sub = QLabel("POR FAVOR INDICALE A LA PERSONA ENCARGADA QUE HAZ FINALIZADO.")
+        lbl_sub.setStyleSheet("font-size:12px; color:#000000;")
+        lbl_sub.setWordWrap(True)
+        lay.addWidget(lbl_sub)
+
+        lay.addStretch()
+        fila = QHBoxLayout()
+        fila.addStretch()
+        btn_sig = QPushButton("SIGUIENTE →")
+        btn_sig.clicked.connect(self.accept)
+        fila.addWidget(btn_sig)
+        lay.addLayout(fila)
 
 
 class DescripcionCountdownDialog(QDialog):
@@ -243,49 +356,24 @@ class DescripcionCountdownDialog(QDialog):
         self._timer.timeout.connect(self._tick)
         self._build(tarea_nombre, descripcion)
 
+    def showEvent(self, e):
+        super().showEvent(e)
+        # Auto-iniciar cuenta regresiva al mostrar
+        QTimer.singleShot(0, self._iniciar_cuenta)
+
     def _build(self, nombre, descripcion):
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(32, 16, 32, 28)
-        lay.setSpacing(12)
-        _fila_back(lay, self.reject)
-
-        lbl_nombre = QLabel(nombre)
-        lbl_nombre.setStyleSheet("font-size:16px;font-weight:700;")
-        lay.addWidget(lbl_nombre)
-
-        lbl_sub = QLabel("DESCRIPCIÓN DE LA TAREA")
-        lbl_sub.setStyleSheet("font-size:10px;font-weight:700;letter-spacing:1px;font-family:'Inter';")
-        lay.addWidget(lbl_sub)
-
-        lbl_desc = QLabel(descripcion or "Sin descripción.")
-        lbl_desc.setWordWrap(True)
-        lbl_desc.setStyleSheet(
-            "font-size:13px;color:#000000;"
-            "padding:10px 14px;background:#FFFFFF;"
-            "border-radius:8px;border:3px solid #000000;"
-        )
-        lay.addWidget(lbl_desc)
-
-        lay.addStretch()
-
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
         self.lbl_countdown = QLabel("")
         self.lbl_countdown.setStyleSheet(
-            "font-size:52px;font-weight:700;color:#1F6FEB;"
+            "font-size:120px;font-weight:800;color:#1F6FEB;background:#D9D9D9;"
         )
         self.lbl_countdown.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_countdown.hide()
         lay.addWidget(self.lbl_countdown)
-
-        fila = QHBoxLayout()
-        self.btn_continuar = QPushButton("Entendido — Continuar →")
-        self.btn_continuar.clicked.connect(self._iniciar_cuenta)
-        fila.addStretch()
-        fila.addWidget(self.btn_continuar)
-        lay.addLayout(fila)
 
     def _iniciar_cuenta(self):
         self._restantes = self._segundos_total
-        self.btn_continuar.hide()
         self.lbl_countdown.setText(str(self._restantes))
         self.lbl_countdown.show()
         self._timer.start(1000)
@@ -415,9 +503,98 @@ class DialogoRegistrarPrueba(QDialog):
         nombre = self.inp.text().strip()
         if not nombre:
             fitts_toast.mostrar_toast(
-                self, "DEBE INGRESAR UN NOMBRE PRUEBA PARA PODER CONTINUAR", exito=False)
+                self.parent() or self, "DEBE INGRESAR UN NOMBRE PRUEBA PARA PODER CONTINUAR", exito=False)
             return
         self.nombre = nombre
+        self.accept()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  DIÁLOGO CARGAR DATOS — INICIO DEL FLUJO USUARIO
+# ─────────────────────────────────────────────────────────────────────────────
+class DialogoCargarDatos(QDialog):
+    """Primera pantalla del flujo usuario: CARGAR DATOS desde JSON o MongoDB.
+    ← → reject (volver al inicio). SIGUIENTE → accept (exige datos cargados)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Cargar Datos")
+        self.setFixedSize(560, 340)
+        self.setStyleSheet(_ESTILO)
+        self.setWindowFlags(
+            Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
+        )
+        self._build()
+
+    def _build(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 16, 28, 24)
+        lay.setSpacing(14)
+        _fila_back(lay, self.reject)
+
+        lbl = QLabel("CARGAR DATOS")
+        lbl.setStyleSheet("font-size:16px;font-weight:800;letter-spacing:1px;")
+        lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(lbl)
+
+        cent = QVBoxLayout()
+        cent.setSpacing(14)
+        cent.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        btn_json = QPushButton("CARGAR CONJUNTO DESDE JSON")
+        btn_json.setFixedWidth(340)
+        btn_json.clicked.connect(self._cargar_json)
+        cent.addWidget(btn_json)
+
+        btn_mongo = QPushButton("SELECCIONAR CONJUNTO DESDE MONGO DB")
+        btn_mongo.setFixedWidth(340)
+        btn_mongo.clicked.connect(self._cargar_mongo)
+        cent.addWidget(btn_mongo)
+
+        lay.addLayout(cent, 1)
+
+        fila = QHBoxLayout()
+        fila.addStretch()
+        self.btn_siguiente = QPushButton("SIGUIENTE →")
+        self.btn_siguiente.clicked.connect(self._siguiente)
+        fila.addWidget(self.btn_siguiente)
+        lay.addLayout(fila)
+
+    def _cargar_json(self):
+        parent = self.parent()
+        if not hasattr(parent, "_cargar_json"):
+            return
+        destino = parent or self
+        resultado = parent._cargar_json()
+        if resultado is True:
+            fitts_toast.mostrar_toast(
+                destino, "DATOS CARGADOS CON ÉXITO DESDE JSON")
+        elif resultado is None and not parent.tareas:
+            fitts_toast.mostrar_toast(
+                destino, "NO SE CARGARON DATOS", exito=False)
+
+    def _cargar_mongo(self):
+        parent = self.parent()
+        if not hasattr(parent, "_cargar_mongodb"):
+            return
+        destino = parent or self
+        resultado = parent._cargar_mongodb()
+        if resultado is True:
+            fitts_toast.mostrar_toast(
+                destino, "DATOS CARGADOS CON ÉXITO DESDE MONGODB")
+        elif resultado is None and not parent.tareas:
+            fitts_toast.mostrar_toast(
+                destino, "NO SE CARGARON DATOS", exito=False)
+
+    def _siguiente(self):
+        parent = self.parent()
+        destino = parent or self
+        if not parent or not parent.tareas:
+            fitts_toast.mostrar_toast(
+                destino,
+                "PRIMERO DEBES CARGAR UN CONJUNTO DESDE JSON O MONGODB",
+                exito=False)
+            return
         self.accept()
 
 
@@ -445,18 +622,15 @@ class DialogInicioTester(QDialog):
         font-weight: 800;
         background: transparent;
     }
-    QPushButton#btn_back {
+    QPushButton {
         background-color: #000000;
         color: #FFFFFF;
         border: 3px solid #000000;
         border-radius: 8px;
-        padding: 6px 14px;
         font-size: 13px;
         font-weight: 700;
-        max-width: 42px;
-        min-width: 42px;
     }
-    QPushButton#btn_back:hover { background-color: #333333; }
+    QPushButton:hover { background-color: #333333; }
     QPushButton#btn_importar, QPushButton#btn_registrar {
         background-color: #FFFFFF;
         color: #000000;
@@ -490,14 +664,7 @@ class DialogInicioTester(QDialog):
         lay.setSpacing(16)
 
         # Fila superior: botón volver + (vacío)
-        top = QHBoxLayout()
-        btn_back = QPushButton("←")
-        btn_back.setObjectName("btn_back")
-        btn_back.setToolTip("Volver al inicio")
-        btn_back.clicked.connect(self.reject)
-        top.addWidget(btn_back)
-        top.addStretch()
-        lay.addLayout(top)
+        _fila_back(lay, self.reject)
 
         # Pregunta central
         lbl = QLabel("¿DESEAS REGISTRAR O\nIMPORTAR UN CONJUNTO YA EXISTENTE?")
@@ -661,3 +828,233 @@ class DialogoRegistroExitoso(QDialog):
         btn_volver.clicked.connect(self.accept)
         fila.addWidget(btn_volver)
         lay.addLayout(fila)
+
+
+class DialogoDatosAdicionales(QDialog):
+    """Formulario de datos de prueba: SITIO WEB, NAVEGADOR, FECHA.
+    - ATRÁS vuelve al Formulario de Registro
+    - SIGUIENTE acepta y devuelve datos"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Formulario de Registro - Datos Prueba")
+        self.setFixedSize(500, 380)
+        self.setStyleSheet(_ESTILO)
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint)
+        self.datos = {}
+        self._build()
+
+    def closeEvent(self, e):
+        self.done(QDialog.DialogCode.Rejected)
+        e.accept()
+
+    def _build(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 16, 28, 24)
+        lay.setSpacing(12)
+        _fila_back(lay, self.reject)
+
+        titulo = QLabel("DATOS PRUEBA")
+        titulo.setStyleSheet("font-size:18px;font-weight:800;")
+        titulo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(titulo)
+
+        sub = QLabel("INFORMACIÓN DE LA PRUEBA")
+        sub.setStyleSheet("font-size:12px;font-weight:600;")
+        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(sub)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        self.inp_sitio = QLineEdit()
+        self.inp_sitio.setPlaceholderText("https://ejemplo.com")
+
+        self.cmb_navegador = QComboBox()
+        self.cmb_navegador.addItems(["Chrome","Firefox","Edge","Safari","Opera","Brave"])
+
+        self.date_eval = QDateEdit()
+        self.date_eval.setCalendarPopup(True)
+        self.date_eval.setDate(QDate.currentDate())
+
+        form.addRow("SITIO WEB A MEDIR", self.inp_sitio)
+        form.addRow("NAVEGADOR USADO", self.cmb_navegador)
+        form.addRow("FECHA DE EVALUACIÓN", self.date_eval)
+
+        lay.addLayout(form)
+        lay.addStretch()
+
+        fila = QHBoxLayout()
+        fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        btn_atras = QPushButton("ATRÁS")
+        btn_atras.setFixedWidth(140)
+        btn_atras.clicked.connect(self.reject)
+
+        btn_sig = QPushButton("SIGUIENTE")
+        btn_sig.setFixedWidth(140)
+        btn_sig.clicked.connect(self._validar)
+
+        fila.addWidget(btn_atras)
+        fila.addSpacing(20)
+        fila.addWidget(btn_sig)
+        lay.addLayout(fila)
+
+    def _validar(self):
+        ventana_modulo = self.parent() or self
+        sitio = self.inp_sitio.text().strip()
+        if not sitio:
+            fitts_toast.mostrar_toast(ventana_modulo, "COMPLETA EL CAMPO SITIO WEB A MEDIR", exito=False)
+            return
+        patron = r'^https://.+\.com$'
+        if not re.match(patron, sitio):
+            fitts_toast.mostrar_toast(ventana_modulo, "FORMATO DE SITIO WEB INVALIDO, DEBE INICIAR CON https:// Y TERMINAR CON .com", exito=False)
+            return
+        navegador = self.cmb_navegador.currentText()
+        self.datos = {
+            "sitio_web": sitio,
+            "navegador_usado": navegador,
+            "fecha_evaluacion": self.date_eval.date().toString("yyyy-MM-dd"),
+        }
+        self.accept()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  DIÁLOGO FORMULARIO DE REGISTRO — "FORMULARIO DE REGISTRO"
+# ─────────────────────────────────────────────────────────────────────────────
+class DialogoFormularioRegistro(QDialog):
+    """Formulario de registro con NOMBRES, APELLIDOS, EDAD.
+    - ATRÁS vuelve al DialogoRegistroUsuario
+    - SIGUIENTE acepta y devuelve datos"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Formulario de Registro")
+        self.setFixedSize(460, 360)
+        self.setStyleSheet(_ESTILO)
+        self.setWindowFlags(
+            Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
+        )
+        self.datos = {}
+        self._build()
+
+    def closeEvent(self, e):
+        self.done(QDialog.DialogCode.Rejected)
+        e.accept()
+
+    def _build(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 16, 28, 24)
+        lay.setSpacing(12)
+        _fila_back(lay, self.reject)
+
+        titulo = QLabel("FORMULARIO DE REGISTRO")
+        titulo.setStyleSheet("font-size:18px;font-weight:800;")
+        titulo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(titulo)
+
+        sub = QLabel("DATOS PERSONALES")
+        sub.setStyleSheet("font-size:12px;font-weight:600;")
+        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(sub)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        self.inp_nombres = QLineEdit()
+        self.inp_apellidos = QLineEdit()
+        self.inp_edad = QSpinBox()
+        self.inp_edad.setRange(0, 120)
+        self.inp_edad.setValue(20)
+
+        form.addRow("NOMBRES", self.inp_nombres)
+        form.addRow("APELLIDOS", self.inp_apellidos)
+        form.addRow("EDAD", self.inp_edad)
+
+        lay.addLayout(form)
+        lay.addStretch()
+
+        fila = QHBoxLayout()
+        fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        btn_atras = QPushButton("ATRÁS")
+        btn_atras.setFixedWidth(140)
+        btn_atras.clicked.connect(self.reject)
+
+        btn_sig = QPushButton("SIGUIENTE")
+        btn_sig.setFixedWidth(140)
+        btn_sig.clicked.connect(self._validar)
+
+        fila.addWidget(btn_atras)
+        fila.addSpacing(20)
+        fila.addWidget(btn_sig)
+        lay.addLayout(fila)
+
+    def _validar(self):
+        ventana_modulo = self.parent() or self
+        if not self.inp_nombres.text().strip():
+            fitts_toast.mostrar_toast(ventana_modulo, "COMPLETA EL CAMPO NOMBRES", exito=False)
+            return
+        if not self.inp_apellidos.text().strip():
+            fitts_toast.mostrar_toast(ventana_modulo, "COMPLETA EL CAMPO APELLIDOS", exito=False)
+            return
+
+        self.datos = {
+            "nombres": self.inp_nombres.text().strip(),
+            "apellidos": self.inp_apellidos.text().strip(),
+            "edad": self.inp_edad.value(),
+        }
+
+        dlg = DialogoDatosAdicionales(self.parent() or self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.datos.update(dlg.datos)
+            self.accept()
+
+
+
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  DIÁLOGO REGISTRO DE USUARIO — "REGISTRE UN USUARIO"
+# ─────────────────────────────────────────────────────────────────────────────
+class DialogoRegistroUsuario(QDialog):
+    """Ventana que aparece tras pulsar SIGUIENTE en CARGAR DATOS.
+    Muestra el texto 'REGISTRE UN USUARIO' y un botón 'REGISTRAR USUARIO'
+    que abre el formulario de registro."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Registrar Usuario")
+        self.setFixedSize(420, 240)
+        self.setStyleSheet(_ESTILO)
+        self.setWindowFlags(
+            Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
+        )
+        self.datos_usuario = None
+        self._build()
+
+    def _build(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 16, 28, 24)
+        lay.setSpacing(12)
+        _fila_back(lay, self.reject)
+
+        lbl = QLabel("REGISTRE UN USUARIO")
+        lbl.setStyleSheet("font-size:16px;font-weight:800;letter-spacing:1px;")
+        lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(lbl)
+
+        lay.addStretch()
+
+        fila = QHBoxLayout()
+        fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        btn = QPushButton("REGISTRAR USUARIO")
+        btn.setFixedWidth(200)
+        btn.clicked.connect(self._abrir_formulario)
+        fila.addWidget(btn)
+        lay.addLayout(fila)
+
+    def _abrir_formulario(self):
+        # pasar la ventana del módulo como padre del formulario para que los toast aparezcan ahí
+        dlg = DialogoFormularioRegistro(self.parent())
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.datos_usuario = dlg.datos
+            self.accept()
