@@ -20,3 +20,4 @@ heatmap_*.png
 
 # claude
 .claude
+.agents/
