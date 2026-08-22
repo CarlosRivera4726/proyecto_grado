@@ -21,9 +21,9 @@ from PyQt6.QtWidgets import QApplication, QDialog, QFrame, QFileDialog
 from PyQt6.QtCore import Qt, QPoint, QPointF, QRect, QBuffer, QByteArray, QIODevice
 from PyQt6.QtGui import QPixmap
 
-import fitts_tester
-import fitts_login
-from fitts_tester import TesterWindow, ESTILO
+import view.fitts_tester_view as fitts_tester_view
+import view.fitts_login_view as fitts_login_view
+from view.fitts_tester_view import TesterWindow, ESTILO
 from model import calc_ID
 
 
@@ -79,7 +79,7 @@ class TesterFlujoTests(unittest.TestCase):
         # Los toasts se capturan (nunca se muestran) en todos los tests.
         self.toast_msgs = []
         self._toast_patch = patch.object(
-            fitts_tester.fitts_toast, "mostrar_toast",
+            fitts_tester_view.fitts_toast, "mostrar_toast",
             side_effect=lambda *a, **k:
                 self.toast_msgs.append((a[1], k.get("exito", True))))
         self._toast_patch.start()
@@ -123,19 +123,19 @@ class TesterFlujoTests(unittest.TestCase):
 
     def _confirmar_eliminar(self, aceptar=True):
         return patch.object(
-            fitts_login.DialogoConfirmarEliminar, "exec",
+            fitts_login_view.DialogoConfirmarEliminar, "exec",
             return_value=(QDialog.DialogCode.Accepted if aceptar
                           else QDialog.DialogCode.Rejected))
 
     def _exportar_mongo(self, aceptar=True):
         return patch.object(
-            fitts_login.DialogoExportarMongo, "exec",
+            fitts_login_view.DialogoExportarMongo, "exec",
             return_value=(QDialog.DialogCode.Accepted if aceptar
                           else QDialog.DialogCode.Rejected))
 
     def _registro_exitoso(self, aceptar=True):
         return patch.object(
-            fitts_login.DialogoRegistroExitoso, "exec",
+            fitts_login_view.DialogoRegistroExitoso, "exec",
             return_value=(QDialog.DialogCode.Accepted if aceptar
                           else QDialog.DialogCode.Rejected))
 
@@ -294,7 +294,7 @@ class TestExitoExportarImportar(TesterFlujoTests):
     def test_exportar_json_completo(self):
         self._configurar_flujo("Tarea Única")
         out = Path(tempfile.mkdtemp()) / "salida.json"
-        with patch.object(fitts_tester.QFileDialog, "getSaveFileName",
+        with patch.object(fitts_tester_view.QFileDialog, "getSaveFileName",
                           return_value=(str(out), "JSON (*.json)")):
             ok = self.w._exportar_json()
         self.assertTrue(ok)
@@ -313,7 +313,7 @@ class TestExitoExportarImportar(TesterFlujoTests):
 
     def test_exportar_sin_tareas_no_abre_dialogo(self):
         llamadas = []
-        with patch.object(fitts_tester.QFileDialog, "getSaveFileName",
+        with patch.object(fitts_tester_view.QFileDialog, "getSaveFileName",
                           side_effect=lambda *a, **k: llamadas.append(1)):
             ok = self.w._exportar_json()
         self.assertEqual(llamadas, [])
@@ -328,7 +328,7 @@ class TestExitoExportarImportar(TesterFlujoTests):
             "ID": 1.5, "mt_teorico": 300.0,
         }])
         ruta = self._json_temp(datos)
-        with patch.object(fitts_tester.QFileDialog, "getOpenFileName",
+        with patch.object(fitts_tester_view.QFileDialog, "getOpenFileName",
                           return_value=(ruta, "JSON (*.json)")):
             ok = self.w._importar_json()
         self.assertTrue(ok)
@@ -351,7 +351,7 @@ class TestExitoExportarImportar(TesterFlujoTests):
         }])
         datos.pop("nombre_conjunto")
         ruta = self._json_temp(datos)
-        with patch.object(fitts_tester.QFileDialog, "getOpenFileName",
+        with patch.object(fitts_tester_view.QFileDialog, "getOpenFileName",
                           return_value=(ruta, "JSON (*.json)")):
             ok = self.w._importar_json()
         self.assertTrue(ok)
@@ -359,7 +359,7 @@ class TestExitoExportarImportar(TesterFlujoTests):
 
     def test_importar_seleccion_cancelada_no_borra_nada(self):
         self._configurar_flujo("Local")
-        with patch.object(fitts_tester.QFileDialog, "getOpenFileName",
+        with patch.object(fitts_tester_view.QFileDialog, "getOpenFileName",
                           return_value=("", "JSON (*.json)")):
             ok = self.w._importar_json()
         self.assertFalse(ok)
@@ -375,7 +375,7 @@ class TestExitoMongoDB(TesterFlujoTests):
         llamadas = []
         def fake_guardar(nombre, tareas, creado_por, conjunto_id):
             llamadas.append((nombre, tareas, creado_por, conjunto_id))
-        with patch("fitts_tester.fitts_db.guardar_conjunto",
+        with patch("viewmodel.fitts_tester_vm.fitts_db.guardar_conjunto",
                    side_effect=fake_guardar):
             with self._registro_exitoso(True):
                 with patch.object(self.w, "_volver_al_inicio") as v_inicio:
@@ -399,7 +399,7 @@ class TestExitoMongoDB(TesterFlujoTests):
         self.w.conjunto_cargado_nom = "Conj Car"
         self.w.nombre_prueba = "Otro Nombre"
         llamadas = []
-        with patch("fitts_tester.fitts_db.guardar_conjunto",
+        with patch("viewmodel.fitts_tester_vm.fitts_db.guardar_conjunto",
                    side_effect=lambda *a, **k: llamadas.append(a)):
             with self._registro_exitoso(True):
                 with patch.object(self.w, "_volver_al_inicio"):
@@ -410,7 +410,7 @@ class TestExitoMongoDB(TesterFlujoTests):
 
     def test_iniciar_sesion_conecta_mongo(self):
         self.w.mongo_activo = False
-        with patch("fitts_tester.fitts_db.conectar"):
+        with patch("viewmodel.fitts_tester_vm.fitts_db.conectar"):
             self.w._iniciar_sesion()
         self.assertTrue(self.w.mongo_activo)
 
@@ -559,7 +559,7 @@ class TestErrorImportarExportar(TesterFlujoTests):
     def test_importar_json_vacio_avisa(self):
         ruta = self._json_temp({"tareas": []})
         toasts = self._toasts()
-        with patch.object(fitts_tester.QFileDialog, "getOpenFileName",
+        with patch.object(fitts_tester_view.QFileDialog, "getOpenFileName",
                           return_value=(ruta, "JSON (*.json)")):
             ok = self.w._importar_json()
         self.assertFalse(ok)
@@ -572,7 +572,7 @@ class TestErrorImportarExportar(TesterFlujoTests):
         f = d / "roto.json"
         f.write_text("{esto no es json", encoding="utf-8")
         toasts = self._toasts()
-        with patch.object(fitts_tester.QFileDialog, "getOpenFileName",
+        with patch.object(fitts_tester_view.QFileDialog, "getOpenFileName",
                           return_value=(str(f), "JSON (*.json)")):
             ok = self.w._importar_json()
         self.assertFalse(ok)
@@ -590,7 +590,7 @@ class TestErrorImportarExportar(TesterFlujoTests):
             "ID": 1.0, "mt_teorico": 200.0,
         }], con_b64=False)
         ruta = self._json_temp(datos)
-        with patch.object(fitts_tester.QFileDialog, "getOpenFileName",
+        with patch.object(fitts_tester_view.QFileDialog, "getOpenFileName",
                           return_value=(ruta, "JSON (*.json)")):
             ok = self.w._importar_json()
         self.assertTrue(ok)
@@ -606,7 +606,7 @@ class TestErrorImportarExportar(TesterFlujoTests):
         self._configurar_flujo("A")
         ruta = str(Path(tempfile.mkdtemp()) / "no_existe" / "salida.json")
         toasts = self._toasts()
-        with patch.object(fitts_tester.QFileDialog, "getSaveFileName",
+        with patch.object(fitts_tester_view.QFileDialog, "getSaveFileName",
                           return_value=(ruta, "JSON (*.json)")):
             ok = self.w._exportar_json()
         self.assertFalse(ok)
@@ -624,10 +624,10 @@ class TestErrorImportarExportar(TesterFlujoTests):
         self.w.mongo_activo = True
         out = Path(tempfile.mkdtemp()) / "salida.json"
         llamadas = []
-        with patch.object(fitts_tester.QFileDialog, "getSaveFileName",
+        with patch.object(fitts_tester_view.QFileDialog, "getSaveFileName",
                           return_value=(str(out), "JSON (*.json)")):
             with self._exportar_mongo(False):
-                with patch("fitts_tester.fitts_db.guardar_conjunto",
+                with patch("viewmodel.fitts_tester_vm.fitts_db.guardar_conjunto",
                            side_effect=lambda *a, **k: llamadas.append(1)):
                     self.w._exportar_y_guardar()
         self.assertEqual(llamadas, [])              # no se guardó en nube
@@ -639,12 +639,12 @@ class TestErrorImportarExportar(TesterFlujoTests):
         self.w.nombre_prueba = "Mi Prueba"
         out = Path(tempfile.mkdtemp()) / "salida.json"
         guardado = []
-        with patch.object(fitts_tester.QFileDialog, "getSaveFileName",
+        with patch.object(fitts_tester_view.QFileDialog, "getSaveFileName",
                           return_value=(str(out), "JSON (*.json)")):
             with self._exportar_mongo(True):
                 with self._registro_exitoso(True):
                     with patch.object(self.w, "_volver_al_inicio"):
-                        with patch("fitts_tester.fitts_db.guardar_conjunto",
+                        with patch("viewmodel.fitts_tester_vm.fitts_db.guardar_conjunto",
                                    side_effect=lambda *a, **k: guardado.append(a)):
                             self.w._exportar_y_guardar()
         self.assertEqual(len(guardado), 1)
@@ -655,9 +655,9 @@ class TestErrorImportarExportar(TesterFlujoTests):
         self._configurar_flujo("A")
         self.w.mongo_activo = True
         dialogos = []
-        with patch.object(fitts_tester.QFileDialog, "getSaveFileName",
+        with patch.object(fitts_tester_view.QFileDialog, "getSaveFileName",
                           return_value=("", "JSON (*.json)")):
-            with patch.object(fitts_login.DialogoExportarMongo, "exec",
+            with patch.object(fitts_login_view.DialogoExportarMongo, "exec",
                               side_effect=lambda *a, **k: dialogos.append(1)):
                 self.w._exportar_y_guardar()
         self.assertEqual(dialogos, [])
@@ -668,7 +668,7 @@ class TestErrorMongoDB(TesterFlujoTests):
     def test_guardar_mongodb_sin_tareas_no_hace_nada(self):
         self.w.mongo_activo = True
         guardados = []
-        with patch("fitts_tester.fitts_db.guardar_conjunto",
+        with patch("viewmodel.fitts_tester_vm.fitts_db.guardar_conjunto",
                    side_effect=lambda *a, **k: guardados.append(1)):
             self.w._guardar_mongodb()
         self.assertEqual(guardados, [])
@@ -677,7 +677,7 @@ class TestErrorMongoDB(TesterFlujoTests):
         self._configurar_flujo("A")
         self.w.mongo_activo = False
         guardados = []
-        with patch("fitts_tester.fitts_db.guardar_conjunto",
+        with patch("viewmodel.fitts_tester_vm.fitts_db.guardar_conjunto",
                    side_effect=lambda *a, **k: guardados.append(1)):
             self.w._guardar_mongodb()
         self.assertEqual(guardados, [])
@@ -686,7 +686,7 @@ class TestErrorMongoDB(TesterFlujoTests):
         self._configurar_flujo("A")
         self.w.mongo_activo = True
         toasts = self._toasts()
-        with patch("fitts_tester.fitts_db.guardar_conjunto",
+        with patch("viewmodel.fitts_tester_vm.fitts_db.guardar_conjunto",
                    side_effect=RuntimeError("sin servidor")):
             self.w._guardar_mongodb()
         self.assertTrue(any("NO SE PUDO GUARDAR" in m and exito is False
@@ -695,7 +695,7 @@ class TestErrorMongoDB(TesterFlujoTests):
     def test_iniciar_sesion_error_conexion_no_activa_nube(self):
         self.w.mongo_activo = False
         toasts = self._toasts()
-        with patch("fitts_tester.fitts_db.conectar",
+        with patch("viewmodel.fitts_tester_vm.fitts_db.conectar",
                    side_effect=RuntimeError("no mongo")):
             self.w._iniciar_sesion()
         self.assertFalse(self.w.mongo_activo)
@@ -708,7 +708,7 @@ class TestErrorMongoDB(TesterFlujoTests):
         self.w._pixmaps = {}
         self.w.mongo_activo = True
         toasts = self._toasts()
-        with patch("fitts_tester.fitts_db.guardar_conjunto"):
+        with patch("viewmodel.fitts_tester_vm.fitts_db.guardar_conjunto"):
             with self._registro_exitoso(True):
                 with patch.object(self.w, "_volver_al_inicio"):
                     self.w._guardar_mongodb()
@@ -720,7 +720,7 @@ class TestErrorMongoDB(TesterFlujoTests):
         self.w.mongo_activo = True
         self.w.nombre_prueba = ""
         guardados = []
-        with patch("fitts_tester.fitts_db.guardar_conjunto",
+        with patch("viewmodel.fitts_tester_vm.fitts_db.guardar_conjunto",
                    side_effect=lambda *a, **k: guardados.append(a)):
             with self._registro_exitoso(True):
                 with patch.object(self.w, "_volver_al_inicio"):
@@ -732,7 +732,7 @@ class TestErrorRegistro(TesterFlujoTests):
 
     def test_flujo_registrar_cancelado_vuelve_al_inicio(self):
         self.w._salida_intencional = False
-        with patch.object(fitts_login.DialogoRegistrarPrueba, "exec",
+        with patch.object(fitts_login_view.DialogoRegistrarPrueba, "exec",
                           return_value=QDialog.DialogCode.Rejected):
             self.w._flujo_registrar_prueba()
         self.assertTrue(self.w._salida_intencional)  # → _volver_al_inicio

@@ -44,3 +44,34 @@ def calc_MT(A: float, W: float) -> float:
 def validar_tarea(t: dict) -> list[str]:
     """Devuelve lista de campos faltantes. Lista vacía = tarea válida."""
     return sorted(_CAMPOS_TAREA - t.keys())
+
+
+class FittsModel:
+    """Clase envoltorio del modelo matemático de Fitts para inyección de dependencias."""
+    A_CONST = A_CONST
+    B_CONST = B_CONST
+
+    @staticmethod
+    def dist(x1: float, y1: float, x2: float, y2: float) -> float:
+        return dist(x1, y1, x2, y2)
+
+    @staticmethod
+    def w_menor(ow: float, oh: float) -> float:
+        return w_menor(ow, oh)
+
+    @staticmethod
+    def calc_ID(A: float, W: float) -> float:
+        return calc_ID(A, W)
+
+    @staticmethod
+    def calc_MT(A: float, W: float) -> float:
+        return calc_MT(A, W)
+
+    @staticmethod
+    def validar_tarea(t: dict) -> list[str]:
+        return validar_tarea(t)
+
+    @staticmethod
+    def validar_usuario(usuario: str) -> bool:
+        return bool(usuario and str(usuario).strip())
+

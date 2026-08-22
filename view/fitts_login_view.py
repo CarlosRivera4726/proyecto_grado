@@ -1,15 +1,69 @@
 from datetime import datetime
 from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel,
+    QWidget, QDialog, QVBoxLayout, QHBoxLayout, QLabel,
     QLineEdit, QPushButton, QListWidget, QListWidgetItem,
-    QSpinBox, QComboBox, QDateEdit, QFormLayout
+    QSpinBox, QComboBox, QDateEdit, QFormLayout, QFrame,
+    QGraphicsDropShadowEffect
 )
-from PyQt6.QtCore import Qt, QTimer, QDate
-from PyQt6.QtGui import QFont
+from PyQt6.QtCore import Qt, QTimer, QDate, pyqtSignal
+from PyQt6.QtGui import QFont, QCursor, QColor
 
-import fitts_toast
+import view.fitts_toast as fitts_toast
+from view.fitts_icono import icono_fitts
+
+ESTILO_BIENVENIDA = """
+/* Ventana raíz */
+QWidget#root {
+    background-color: #1C1C1C;
+}
+
+/* Panel central gris */
+QFrame#panel_central {
+    background-color: #D9D9D9;
+    border: 2px solid #555555;
+    border-radius: 4px;
+}
+
+/* Caja del logo (cuadrado blanco con borde negro) */
+QFrame#logo_box {
+    background-color: #FFFFFF;
+    border: 3px solid #000000;
+    border-radius: 4px;
+}
+
+/* Tarjetas TESTER / USUARIO */
+QFrame#card {
+    background-color: #FFFFFF;
+    border: 2.5px solid #000000;
+    border-radius: 6px;
+}
+QFrame#card:hover {
+    background-color: #F0F0F0;
+}
+
+/* Etiqueta dentro de la tarjeta */
+QLabel#card_label {
+    color: #000000;
+    font-family: 'Inter';
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    background: transparent;
+}
+
+/* Texto "FITTS" dentro de la píldora */
+QLabel#fitts_label {
+    color: #FFFFFF;
+    font-family: 'Inter';
+    font-size: 22px;
+    font-weight: 900;
+    letter-spacing: 3px;
+    background: transparent;
+}
+"""
 
 _ESTILO = """
+
 QDialog {
     background: #D9D9D9;
     color: #000000;
@@ -661,3 +715,119 @@ class DialogoRegistroExitoso(QDialog):
         btn_volver.clicked.connect(self.accept)
         fila.addWidget(btn_volver)
         lay.addLayout(fila)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  WIDGET: Tarjeta clickeable de selección de Rol
+# ─────────────────────────────────────────────────────────────────────────────
+class RoleCard(QFrame):
+    clicked = pyqtSignal()
+
+    def __init__(self, texto: str, parent=None):
+        super().__init__(parent)
+        self.setObjectName("card")
+        self.setFixedSize(160, 130)
+        self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+
+        lay = QVBoxLayout(self)
+        lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        lbl = QLabel(texto)
+        lbl.setObjectName("card_label")
+        lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(lbl)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
+
+    def enterEvent(self, event):
+        fx = QGraphicsDropShadowEffect(self)
+        fx.setBlurRadius(18)
+        fx.setOffset(0, 6)
+        fx.setColor(QColor(0, 0, 0, 70))
+        self.setGraphicsEffect(fx)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.setGraphicsEffect(None)
+        super().leaveEvent(event)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  VISTA PRINCIPAL: FittsLoginView / Pantalla de Bienvenida
+# ─────────────────────────────────────────────────────────────────────────────
+class FittsLoginView(QWidget):
+    """
+    Vista pura para la pantalla de inicio y selección de rol (Tester / Usuario).
+    Solo construye maquetación visual y emite señales de interacción.
+    """
+    tester_solicitado = pyqtSignal()
+    usuario_solicitado = pyqtSignal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("root")
+        self.setStyleSheet(ESTILO_BIENVENIDA)
+        self._build_ui()
+
+    def _build_ui(self):
+        root_lay = QVBoxLayout(self)
+        root_lay.setContentsMargins(0, 0, 0, 0)
+
+        # Panel central gris
+        panel = QFrame()
+        panel.setObjectName("panel_central")
+
+        panel_lay = QVBoxLayout(panel)
+        panel_lay.setContentsMargins(0, 48, 0, 48)
+        panel_lay.setSpacing(36)
+        panel_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        # Logo FITTS
+        logo_box = QFrame()
+        logo_box.setObjectName("logo_box")
+        logo_box.setFixedSize(120, 100)
+
+        logo_lay = QVBoxLayout(logo_box)
+        logo_lay.setContentsMargins(0, 0, 0, 0)
+        logo_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        pill = QFrame(logo_box)
+        pill.setFixedSize(88, 42)
+        pill.setStyleSheet(
+            "background-color: #000000; border-radius: 14px; border: none;"
+        )
+
+        pill_lay = QVBoxLayout(pill)
+        pill_lay.setContentsMargins(0, 0, 0, 0)
+        pill_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        lbl_fitts = QLabel("FITTS")
+        lbl_fitts.setObjectName("fitts_label")
+        lbl_fitts.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        pill_lay.addWidget(lbl_fitts)
+
+        logo_lay.addWidget(pill)
+        panel_lay.addWidget(logo_box, alignment=Qt.AlignmentFlag.AlignHCenter)
+
+        # Fila de tarjetas de rol
+        fila = QHBoxLayout()
+        fila.setSpacing(30)
+        fila.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+
+        self.card_tester = RoleCard("TESTER")
+        self.card_tester.clicked.connect(self.tester_solicitado.emit)
+        fila.addWidget(self.card_tester)
+
+        self.card_usuario = RoleCard("USUARIO")
+        self.card_usuario.clicked.connect(self.usuario_solicitado.emit)
+        fila.addWidget(self.card_usuario)
+
+        panel_lay.addLayout(fila)
+        root_lay.addWidget(panel)
+
+
+BienvenidaWindow = FittsLoginView
+
