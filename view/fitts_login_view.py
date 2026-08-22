@@ -14,44 +14,52 @@ from view.fitts_icono import icono_fitts
 ESTILO_BIENVENIDA = """
 /* Ventana raíz */
 QWidget#root {
-    background-color: #1C1C1C;
+    background-color: #0A0E17;
 }
 
-/* Panel central gris */
+/* Panel central moderno */
 QFrame#panel_central {
-    background-color: #D9D9D9;
-    border: 2px solid #555555;
-    border-radius: 4px;
+    background-color: #111827;
+    border: 1px solid #1F2937;
+    border-radius: 16px;
 }
 
-/* Caja del logo (cuadrado blanco con borde negro) */
+/* Caja del logo */
 QFrame#logo_box {
-    background-color: #FFFFFF;
-    border: 3px solid #000000;
-    border-radius: 4px;
+    background-color: #1E293B;
+    border: 1.5px solid #334155;
+    border-radius: 12px;
 }
 
 /* Tarjetas TESTER / USUARIO */
 QFrame#card {
-    background-color: #FFFFFF;
-    border: 2.5px solid #000000;
-    border-radius: 6px;
+    background-color: #1E293B;
+    border: 1.5px solid #334155;
+    border-radius: 12px;
 }
 QFrame#card:hover {
-    background-color: #F0F0F0;
+    background-color: #253349;
+    border-color: #3B82F6;
 }
 
 /* Etiqueta dentro de la tarjeta */
 QLabel#card_label {
-    color: #000000;
+    color: #F8FAFC;
     font-family: 'Inter';
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 700;
-    letter-spacing: 2px;
+    letter-spacing: 1.5px;
+    background: transparent;
+}
+QLabel#card_sublabel {
+    color: #94A3B8;
+    font-family: 'Inter';
+    font-size: 11px;
+    font-weight: 500;
     background: transparent;
 }
 
-/* Texto "FITTS" dentro de la píldora */
+/* Texto "FITTS" */
 QLabel#fitts_label {
     color: #FFFFFF;
     font-family: 'Inter';
@@ -60,58 +68,119 @@ QLabel#fitts_label {
     letter-spacing: 3px;
     background: transparent;
 }
+QLabel#hero_sub {
+    color: #94A3B8;
+    font-family: 'Inter';
+    font-size: 13px;
+    font-weight: 500;
+    background: transparent;
+}
 """
 
 _ESTILO = """
-
 QDialog {
-    background: #D9D9D9;
-    color: #000000;
+    background-color: #111827;
+    color: #F8FAFC;
     font-family: 'Inter';
+    border: 1px solid #1F2937;
+    border-radius: 12px;
 }
-QLabel { color: #000000; background: transparent; }
+QLabel {
+    color: #F8FAFC;
+    background: transparent;
+    font-size: 13px;
+}
 QLineEdit, QSpinBox, QComboBox, QDateEdit {
-    background: #FFFFFF;
-    border: 3px solid #000000;
+    background-color: #1E293B;
+    border: 1.5px solid #334155;
     border-radius: 8px;
-    color: #000000;
-    padding: 10px 14px;
+    color: #F8FAFC;
+    padding: 9px 12px;
+    font-size: 13px;
+    font-weight: 500;
+}
+QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QDateEdit:focus {
+    border-color: #3B82F6;
+    background-color: #0F172A;
+}
+QComboBox::drop-down {
+    border: none;
+    padding-right: 8px;
+}
+QComboBox QAbstractItemView {
+    background-color: #1E293B;
+    color: #F8FAFC;
+    selection-background-color: #2563EB;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 4px;
+}
+QPushButton {
+    border-radius: 8px;
+    padding: 9px 18px;
+    font-size: 13px;
+    font-weight: 600;
+    border: none;
+    background-color: #2563EB;
+    color: #FFFFFF;
+}
+QPushButton:hover {
+    background-color: #3B82F6;
+}
+QPushButton:pressed {
+    background-color: #1D4ED8;
+}
+QPushButton#sec {
+    background-color: #1E293B;
+    color: #E2E8F0;
+    border: 1px solid #475569;
+}
+QPushButton#sec:hover {
+    background-color: #334155;
+    color: #FFFFFF;
+}
+QPushButton#btn_back {
+    background-color: #1E293B;
+    color: #94A3B8;
+    border: 1px solid #334155;
+    border-radius: 8px;
     font-size: 14px;
+    font-weight: 700;
+    padding: 6px 12px;
+}
+QPushButton#btn_back:hover {
+    background-color: #334155;
+    color: #F8FAFC;
+    border-color: #3B82F6;
+}
+QPushButton#btn_eliminar {
+    background-color: #DC2626;
+    color: #FFFFFF;
+    border: none;
+}
+QPushButton#btn_eliminar:hover {
+    background-color: #EF4444;
+}
+QListWidget {
+    background-color: #1E293B;
+    border: 1.5px solid #334155;
+    border-radius: 8px;
+    color: #F8FAFC;
+}
+QListWidget::item {
+    padding: 10px 14px;
+    border-bottom: 1px solid #334155;
+}
+QListWidget::item:selected {
+    background-color: #2563EB;
+    color: #FFFFFF;
     font-weight: 600;
 }
-QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QDateEdit:focus { border-color: #004E21; }
-QComboBox::drop-down { border: none; }
-QPushButton {
-    border-radius: 8px; padding: 10px 20px;
-    font-size: 13px; font-weight: 700; border: 3px solid #000000;
-    background: #000000; color: #FFFFFF;
+QListWidget::item:hover {
+    background-color: #334155;
 }
-QPushButton:hover { background: #333333; }
-QPushButton#sec { background: #FFFFFF; color: #000000; }
-QPushButton#sec:hover { background: #E0E0E0; }
-QPushButton#btn_back {
-    background-color: #000000;
-    color: #FFFFFF;
-    border: 3px solid #000000;
-    border-radius: 8px;
-    font-size: 15px;
-    font-weight: 700;
-}
-QPushButton#btn_back:hover { background-color: #333333; }
-QPushButton#btn_eliminar {
-    background-color: #830000;
-    color: #FFFFFF;
-    border: 3px solid #830000;
-}
-QPushButton#btn_eliminar:hover { background-color: #A00000; }
-QListWidget {
-    background: #FFFFFF; border: 3px solid #000000;
-    border-radius: 8px; color: #000000;
-}
-QListWidget::item { padding: 12px 16px; border-bottom: 2px solid #D9D9D9; }
-QListWidget::item:selected { background: #000000; color: #FFFFFF; }
-QListWidget::item:hover { background: #F0F0F0; color: #000000; }
 """
+
 
 
 def _fila_back(lay, on_click):
@@ -723,19 +792,34 @@ class DialogoRegistroExitoso(QDialog):
 class RoleCard(QFrame):
     clicked = pyqtSignal()
 
-    def __init__(self, texto: str, parent=None):
+    def __init__(self, texto: str, subtitulo: str = "", icono: str = "", parent=None):
         super().__init__(parent)
         self.setObjectName("card")
-        self.setFixedSize(160, 130)
+        self.setFixedSize(200, 150)
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
 
         lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 18, 16, 18)
+        lay.setSpacing(6)
         lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        if icono:
+            ico_lbl = QLabel(icono)
+            ico_lbl.setStyleSheet("font-size: 28px; background: transparent;")
+            ico_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lay.addWidget(ico_lbl)
 
         lbl = QLabel(texto)
         lbl.setObjectName("card_label")
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(lbl)
+
+        if subtitulo:
+            sub = QLabel(subtitulo)
+            sub.setObjectName("card_sublabel")
+            sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            sub.setWordWrap(True)
+            lay.addWidget(sub)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -744,9 +828,9 @@ class RoleCard(QFrame):
 
     def enterEvent(self, event):
         fx = QGraphicsDropShadowEffect(self)
-        fx.setBlurRadius(18)
+        fx.setBlurRadius(24)
         fx.setOffset(0, 6)
-        fx.setColor(QColor(0, 0, 0, 70))
+        fx.setColor(QColor(59, 130, 246, 90))
         self.setGraphicsEffect(fx)
         super().enterEvent(event)
 
@@ -774,30 +858,32 @@ class FittsLoginView(QWidget):
 
     def _build_ui(self):
         root_lay = QVBoxLayout(self)
-        root_lay.setContentsMargins(0, 0, 0, 0)
+        root_lay.setContentsMargins(40, 40, 40, 40)
+        root_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        # Panel central gris
+        # Panel central moderno
         panel = QFrame()
         panel.setObjectName("panel_central")
+        panel.setMaximumWidth(680)
 
         panel_lay = QVBoxLayout(panel)
-        panel_lay.setContentsMargins(0, 48, 0, 48)
-        panel_lay.setSpacing(36)
+        panel_lay.setContentsMargins(40, 44, 40, 44)
+        panel_lay.setSpacing(24)
         panel_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         # Logo FITTS
         logo_box = QFrame()
         logo_box.setObjectName("logo_box")
-        logo_box.setFixedSize(120, 100)
+        logo_box.setFixedSize(110, 90)
 
         logo_lay = QVBoxLayout(logo_box)
         logo_lay.setContentsMargins(0, 0, 0, 0)
         logo_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         pill = QFrame(logo_box)
-        pill.setFixedSize(88, 42)
+        pill.setFixedSize(86, 40)
         pill.setStyleSheet(
-            "background-color: #000000; border-radius: 14px; border: none;"
+            "background-color: #2563EB; border-radius: 12px; border: none;"
         )
 
         pill_lay = QVBoxLayout(pill)
@@ -812,22 +898,51 @@ class FittsLoginView(QWidget):
         logo_lay.addWidget(pill)
         panel_lay.addWidget(logo_box, alignment=Qt.AlignmentFlag.AlignHCenter)
 
+        # Título y subtítulo
+        tit_box = QVBoxLayout()
+        tit_box.setSpacing(4)
+        tit_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        lbl_tit = QLabel("FITTS LAB")
+        lbl_tit.setStyleSheet(
+            "font-size: 22px; font-weight: 800; color: #F8FAFC; letter-spacing: 2px;"
+        )
+        lbl_tit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        tit_box.addWidget(lbl_tit)
+
+        lbl_sub = QLabel("Plataforma de Investigación y Evaluación de la Ley de Fitts")
+        lbl_sub.setObjectName("hero_sub")
+        lbl_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        tit_box.addWidget(lbl_sub)
+
+        panel_lay.addLayout(tit_box)
+        panel_lay.addSpacing(10)
+
         # Fila de tarjetas de rol
         fila = QHBoxLayout()
-        fila.setSpacing(30)
+        fila.setSpacing(24)
         fila.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
-        self.card_tester = RoleCard("TESTER")
+        self.card_tester = RoleCard(
+            "TESTER",
+            "Diseño y calibración de tareas",
+            "⚙️"
+        )
         self.card_tester.clicked.connect(self.tester_solicitado.emit)
         fila.addWidget(self.card_tester)
 
-        self.card_usuario = RoleCard("USUARIO")
+        self.card_usuario = RoleCard(
+            "USUARIO",
+            "Evaluación y métricas en tiempo real",
+            "🎯"
+        )
         self.card_usuario.clicked.connect(self.usuario_solicitado.emit)
         fila.addWidget(self.card_usuario)
 
         panel_lay.addLayout(fila)
-        root_lay.addWidget(panel)
+        root_lay.addWidget(panel, alignment=Qt.AlignmentFlag.AlignCenter)
 
 
 BienvenidaWindow = FittsLoginView
+
 

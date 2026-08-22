@@ -27,11 +27,11 @@ from model.fitts_model import calc_ID, calc_MT
 #  PALETA / ESTILOS
 # ─────────────────────────────────────────────────────────────
 C = dict(
-    fondo="#0D1117", panel="#161B22", card="#1C2128", borde="#30363D",
-    azul="#1F6FEB", azul_h="#388BFD", verde="#238636", verde_h="#2EA043",
-    rojo="#DA3633", amarillo="#E3B341", texto="#E6EDF3", texto_sec="#8B949E",
-    objetivo="#F78166", inicio="#58A6FF", exito="#3FB950",
-    tray_inicio="#58A6FF", tray_fin="#3FB950", tray_fallo="#DA3633",
+    fondo="#0A0E17", panel="#111827", card="#1E293B", borde="#334155",
+    azul="#2563EB", azul_h="#3B82F6", verde="#10B981", verde_h="#059669",
+    rojo="#EF4444", amarillo="#F59E0B", texto="#F8FAFC", texto_sec="#94A3B8",
+    objetivo="#F87171", inicio="#60A5FA", exito="#34D399",
+    tray_inicio="#60A5FA", tray_fin="#34D399", tray_fallo="#F87171",
 )
 
 ESTILO = f"""
@@ -39,9 +39,9 @@ QMainWindow, QWidget {{
     background-color: {C['fondo']}; color: {C['texto']};
     font-family: 'Inter'; font-size: 13px;
 }}
-QLabel {{ color: {C['texto']}; }}
+QLabel {{ color: {C['texto']}; background: transparent; }}
 QPushButton {{
-    border-radius: 6px; padding: 8px 18px;
+    border-radius: 7px; padding: 8px 18px;
     font-size: 13px; font-weight: 600; border: none;
 }}
 QPushButton#azul  {{ background: {C['azul']};  color: white; }}
@@ -49,19 +49,20 @@ QPushButton#azul:hover  {{ background: {C['azul_h']}; }}
 QPushButton#verde {{ background: {C['verde']}; color: white; }}
 QPushButton#verde:hover {{ background: {C['verde_h']}; }}
 QPushButton#rojo  {{ background: {C['rojo']};  color: white; }}
+QPushButton#rojo:hover  {{ background: #DC2626; }}
 QPushButton#gris  {{ background: {C['card']};  color: {C['texto']}; border: 1px solid {C['borde']}; }}
-QPushButton#gris:hover {{ background: {C['borde']}; }}
-QPushButton:disabled {{ opacity: 0.4; }}
+QPushButton#gris:hover {{ background: #334155; color: {C['texto']}; }}
+QPushButton:disabled {{ background: {C['card']}; color: {C['texto_sec']}; opacity: 0.6; }}
 QTableWidget {{
     background: {C['panel']}; border: 1px solid {C['borde']};
     border-radius: 8px; gridline-color: {C['borde']};
 }}
-QTableWidget::item {{ padding: 6px; }}
-QTableWidget::item:selected {{ background: {C['azul']}; }}
+QTableWidget::item {{ padding: 6px; color: {C['texto']}; }}
+QTableWidget::item:selected {{ background: {C['azul']}; color: white; }}
 QHeaderView::section {{
-    background: {C['card']}; color: {C['texto_sec']};
-    padding: 8px; border: none; border-bottom: 1px solid {C['borde']};
-    font-weight: 700; font-size: 11px;
+    background: #0F172A; color: {C['texto_sec']};
+    padding: 8px 10px; border: none; border-bottom: 1px solid {C['borde']};
+    font-weight: 700; font-size: 11px; letter-spacing: 0.5px;
 }}
 QGroupBox {{
     border: 1px solid {C['borde']}; border-radius: 8px;
@@ -70,12 +71,12 @@ QGroupBox {{
 }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 6px; }}
 QListWidget {{
-    background: {C['panel']}; border: 1px solid {C['borde']};
+    background: {C['card']}; border: 1px solid {C['borde']};
     border-radius: 8px; color: {C['texto']};
 }}
 QListWidget::item {{ padding: 10px 14px; border-bottom: 1px solid {C['borde']}; }}
-QListWidget::item:selected {{ background: {C['azul']}; color: white; }}
-QListWidget::item:hover {{ background: {C['card']}; }}
+QListWidget::item:selected {{ background: {C['azul']}; color: white; font-weight: 600; }}
+QListWidget::item:hover {{ background: #334155; }}
 QScrollBar:vertical {{
     background: {C['panel']}; width: 8px; border-radius: 4px;
 }}
@@ -84,6 +85,7 @@ QScrollBar::handle:vertical {{
 }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 """
+
 
 
 # ─────────────────────────────────────────────────────────────
@@ -412,14 +414,17 @@ class CanvasPrueba(QWidget):
 class Metrica(QFrame):
     def __init__(self, titulo, unidad, color, parent=None):
         super().__init__(parent)
-        self.setStyleSheet(f"QFrame{{background:{C['card']};border:1px solid {C['borde']};border-radius:10px;}}")
+        self.setStyleSheet(
+            f"QFrame{{background:{C['card']};border:1px solid {C['borde']};"
+            f"border-left:3px solid {color};border-radius:8px;}}"
+        )
         lay = QVBoxLayout(self)
         lay.setSpacing(2)
-        lay.setContentsMargins(12, 10, 12, 10)
+        lay.setContentsMargins(14, 10, 12, 10)
         t = QLabel(titulo.upper())
-        t.setStyleSheet(f"color:{C['texto_sec']};font-size:10px;font-weight:700;letter-spacing:0.8px;border:none;background:transparent;")
+        t.setStyleSheet(f"color:{C['texto_sec']};font-size:9px;font-weight:700;letter-spacing:1.2px;border:none;background:transparent;")
         self.val = QLabel("—")
-        self.val.setStyleSheet(f"color:{color};font-size:20px;font-weight:700;border:none;background:transparent;")
+        self.val.setStyleSheet(f"color:{color};font-size:18px;font-weight:700;border:none;background:transparent;")
         u = QLabel(unidad)
         u.setStyleSheet(f"color:{C['texto_sec']};font-size:10px;border:none;background:transparent;")
         lay.addWidget(t)
@@ -429,7 +434,8 @@ class Metrica(QFrame):
     def set(self, v, color=None):
         self.val.setText(str(v))
         if color:
-            self.val.setStyleSheet(f"color:{color};font-size:20px;font-weight:700;border:none;background:transparent;")
+            self.val.setStyleSheet(f"color:{color};font-size:18px;font-weight:700;border:none;background:transparent;")
+
 
 
 # ─────────────────────────────────────────────────────────────

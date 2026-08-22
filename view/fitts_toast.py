@@ -70,22 +70,39 @@ def _mostrar_ahora(ventana, mensaje: str, exito: bool):
     toast.setObjectName("_toast_flotante")
     toast.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
-    fondo = "#004F21" if exito else "#830000"
+    if exito:
+        fondo = "#064E3B"
+        borde_color = "#10B981"
+        texto_color = "#ECFDF5"
+        icono = "✓  "
+    else:
+        fondo = "#7F1D1D"
+        borde_color = "#EF4444"
+        texto_color = "#FEF2F2"
+        icono = "⚠  "
+
+    if not mensaje.startswith("✓") and not mensaje.startswith("⚠") and not mensaje.startswith("✗"):
+        toast.setText(f"{icono}{mensaje}")
+
     toast.setStyleSheet(
-        f"background-color:{fondo};color:#FFFFFF;"
-        "border-radius:8px;padding:14px 16px;"
+        f"background-color: {fondo};"
+        f"color: {texto_color};"
+        f"border: 1.5px solid {borde_color};"
+        "border-radius: 10px;"
+        "padding: 12px 18px;"
     )
     fuente = QFont("Inter", 11)
     fuente.setBold(True)
     toast.setFont(fuente)
     toast.setWordWrap(True)
-    toast.setMaximumWidth(480)
+    toast.setMaximumWidth(500)
     toast.adjustSize()
 
-    borde = 12
-    toast.move(ventana.width() - toast.width() - borde, 100)
+    borde = 16
+    toast.move(ventana.width() - toast.width() - borde, 80)
     toast.show()
     toast.raise_()
+
 
     anim_ini = QPropertyAnimation(toast, b"opacity", toast)
     anim_ini.setDuration(1400)
