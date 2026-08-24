@@ -18,59 +18,64 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QColor, QCursor
 
 from fitts_icono import icono_fitts
+from config.theme import (
+    OSCURO, FONDO, CARD, BORDE, TEXTO, PRIMARIO,
+    FUENTE, qss_btn_secundario,
+)
 
 # ─────────────────────────────────────────────────────────────────────────────
 #  ESTILO QSS
 # ─────────────────────────────────────────────────────────────────────────────
-ESTILO = """
-/* Ventana raíz */
-QWidget#root {
-    background-color: #1C1C1C;
-}
+ESTILO = f"""
+/* Ventana raíz (exterior oscuro del laboratorio) */
+QWidget#root {{
+    background-color: {OSCURO};
+}}
 
-/* Panel central gris */
-QFrame#panel_central {
-    background-color: #D9D9D9;
-    border: 2px solid #555555;
-    border-radius: 4px;
-}
+/* Panel central claro */
+QFrame#panel_central {{
+    background-color: {FONDO};
+    border: 1px solid {BORDE};
+    border-radius: 10px;
+}}
 
-/* Caja del logo (cuadrado blanco con borde negro) */
-QFrame#logo_box {
-    background-color: #FFFFFF;
-    border: 3px solid #000000;
-    border-radius: 4px;
-}
+/* Caja del logo (blanco con borde suave) */
+QFrame#logo_box {{
+    background-color: {CARD};
+    border: 1px solid {BORDE};
+    border-radius: 8px;
+}}
 
 /* Tarjetas TESTER / USUARIO */
-QFrame#card {
-    background-color: #FFFFFF;
-    border: 2.5px solid #000000;
+QFrame#card {{
+    background-color: {CARD};
+    border: 1px solid {BORDE};
     border-radius: 6px;
-}
-QFrame#card:hover {
-    background-color: #F0F0F0;
-}
+}}
+QFrame#card:hover {{
+    border-color: {PRIMARIO};
+    background-color: #F4F8FC;
+}}
 
 /* Etiqueta dentro de la tarjeta */
-QLabel#card_label {
-    color: #000000;
-    font-family: 'Inter';
+QLabel#card_label {{
+    color: {TEXTO};
+    font-family: {FUENTE};
     font-size: 14px;
     font-weight: 700;
     letter-spacing: 2px;
     background: transparent;
-}
+}}
 
 /* Texto "FITTS" dentro de la píldora */
-QLabel#fitts_label {
+QLabel#fitts_label {{
     color: #FFFFFF;
-    font-family: 'Inter';
+    font-family: {FUENTE};
     font-size: 22px;
     font-weight: 900;
     letter-spacing: 3px;
     background: transparent;
-}
+}}
 """
 
 
@@ -152,7 +157,7 @@ class BienvenidaWindow(QWidget):
         pill = QFrame(logo_box)
         pill.setFixedSize(88, 42)
         pill.setStyleSheet(
-            "background-color: #000000; border-radius: 14px; border: none;"
+            f"background-color: {PRIMARIO}; border-radius: 14px; border: none;"
         )
 
         pill_lay = QVBoxLayout(pill)

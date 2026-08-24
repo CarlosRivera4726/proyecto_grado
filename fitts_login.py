@@ -3,80 +3,69 @@ import re
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel,
     QLineEdit, QPushButton, QListWidget, QListWidgetItem,
-    QSpinBox, QComboBox, QDateEdit, QFormLayout
+    QSpinBox, QComboBox, QDateEdit, QFormLayout, QSizePolicy
 )
 from PyQt6.QtCore import Qt, QTimer, QDate, QSize
-from PyQt6.QtGui import QFont
+from PyQt6.QtGui import QFont, QCursor
 
 import fitts_toast
-from fitts_icono import icono_flecha_atras
+from fitts_icono import icono_volver, icono_avanzar
+from config.theme import (
+    ESTILO_DIALOGO, PRIMARIO, FONDO, ERROR, EXITO, TEXTO,
+    qss_titulo, qss_subtitulo, qss_mensaje_card,
+)
 
-_ESTILO = """
-QDialog {
-    background: #D9D9D9;
-    color: #000000;
-    font-family: 'Inter';
-}
-QLabel { color: #000000; background: transparent; }
-QLineEdit, QSpinBox, QComboBox, QDateEdit {
-    background: #FFFFFF;
-    border: 3px solid #000000;
-    border-radius: 8px;
-    color: #000000;
-    padding: 10px 14px;
-    font-size: 14px;
-    font-weight: 600;
-}
-QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QDateEdit:focus { border-color: #004E21; }
-QComboBox::drop-down { border: none; }
-QPushButton {
-    border-radius: 8px; padding: 10px 20px;
-    font-size: 13px; font-weight: 700; border: 3px solid #000000;
-    background: #000000; color: #FFFFFF;
-}
-QPushButton:hover { background: #333333; }
-QPushButton#sec { background: #FFFFFF; color: #000000; }
-QPushButton#sec:hover { background: #E0E0E0; }
-QPushButton#btn_back {
-    background-color: #000000;
-    color: #FFFFFF;
-    border: 3px solid #000000;
-    border-radius: 8px;
-    font-size: 15px;
-    font-weight: 700;
-}
-QPushButton#btn_back:hover { background-color: #333333; }
-QPushButton#btn_eliminar {
-    background-color: #830000;
-    color: #FFFFFF;
-    border: 3px solid #830000;
-}
-QPushButton#btn_eliminar:hover { background-color: #A00000; }
-QListWidget {
-    background: #FFFFFF; border: 3px solid #000000;
-    border-radius: 8px; color: #000000;
-}
-QListWidget::item { padding: 12px 16px; border-bottom: 2px solid #D9D9D9; }
-QListWidget::item:selected { background: #000000; color: #FFFFFF; }
-QListWidget::item:hover { background: #F0F0F0; color: #000000; }
-"""
+_ESTILO = ESTILO_DIALOGO
+
+
+class BotonVolver(QPushButton):
+    """Botón de retroceso estándar: icono lineal centrado, 40x40,
+    transparente con hover claro e icono primario al pasar el cursor."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("btn_back")
+        self.setToolTip("Volver")
+        self.setFixedSize(40, 40)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self._ico = icono_volver("#111827")
+        self._ico_h = icono_volver(PRIMARIO)
+        self.setIcon(self._ico)
+        self.setIconSize(QSize(20, 20))
+
+    def enterEvent(self, e):
+        self.setIcon(self._ico_h)
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self.setIcon(self._ico)
+        super().leaveEvent(e)
 
 
 def _fila_back(lay, on_click):
-    """Fila superior con botón volver (icono ←, superior izquierda)."""
+    """Fila superior con botón volver estándar (izquierda, 40x40)."""
     top = QHBoxLayout()
     top.setContentsMargins(0, 0, 0, 0)
-    btn = QPushButton()
-    btn.setIcon(icono_flecha_atras())
-    btn.setIconSize(QSize(26, 26))
-    btn.setObjectName("btn_back")
-    btn.setToolTip("Volver")
-    btn.setFixedSize(42, 42)
+    btn = BotonVolver()
     btn.clicked.connect(on_click)
     top.addWidget(btn, alignment=Qt.AlignmentFlag.AlignLeft)
     top.addStretch()
     lay.addLayout(top)
     return btn
+
+
+def _icono_avanzar():
+    """Icono de avance (suffix) a color de texto, 16x16."""
+    return icono_avanzar(TEXTO, 40)
+
+
+def _suffix_avanzar(btn):
+    """Añade flecha de avance como sufijo (texto izq, icono der)."""
+    btn.setIcon(_icono_avanzar())
+    btn.setIconSize(QSize(16, 16))
+    btn.iconPosition = Qt.Edge.RightEdge
+
 
 
 class LoginDialog(QDialog):
@@ -96,11 +85,11 @@ class LoginDialog(QDialog):
         _fila_back(lay, self.reject)
 
         lbl_t = QLabel("Iniciar Sesión")
-        lbl_t.setStyleSheet("font-size:18px;font-weight:700;")
+        lbl_t.setStyleSheet(qss_titulo())
         lay.addWidget(lbl_t)
 
-        lbl_s = QLabel("Ingresa tus datos para continuar.")
-        lbl_s.setStyleSheet("font-size:12px; font-family: 'Inter';")
+        # ── Botones ──
+        btn_cancelar = QPushButton("Cancelar")
         lbl_s.setWordWrap(True)
         lay.addWidget(lbl_s)
 
@@ -141,11 +130,16 @@ class LoginDialog(QDialog):
         
         lay.addLayout(form_lay)
 
+        lbl_s = QLabel("Ingresa tus datos para continuar.")
+        lbl_s.setStyleSheet(qss_subtitulo())
+        lay.addWidget(lbl_s)
+
         fila = QHBoxLayout()
         btn_cancelar = QPushButton("Cancelar")
         btn_cancelar.setObjectName("sec")
         btn_cancelar.clicked.connect(self.reject)
-        btn_entrar = QPushButton("Entrar →")
+        btn_entrar = QPushButton("Entrar")
+        _suffix_avanzar(btn_entrar)
         btn_entrar.clicked.connect(self._aceptar)
         fila.addWidget(btn_cancelar)
         fila.addStretch()
@@ -157,7 +151,7 @@ class LoginDialog(QDialog):
         if not nombre:
             fitts_toast.mostrar_toast(
                 self.parent() or self, "DEBE INGRESAR EL NOMBRE DEL USUARIO PARA CONTINUAR", exito=False)
-            self.inp_nombre.setStyleSheet(self.inp_nombre.styleSheet() + "border-color:#DA3633;")
+            self.inp_nombre.setStyleSheet(self.inp_nombre.styleSheet() + f"border-color:{ERROR};")
             return
         
         self.datos_usuario = {
@@ -190,7 +184,7 @@ class SelectorConjuntoDialog(QDialog):
         _fila_back(lay, self.reject)
 
         lbl = QLabel("Selecciona el conjunto de tareas a ejecutar:")
-        lbl.setStyleSheet("font-size:14px;font-weight:700;")
+        lbl.setStyleSheet(qss_titulo())
         lay.addWidget(lbl)
 
         self.lista = QListWidget()
@@ -217,7 +211,8 @@ class SelectorConjuntoDialog(QDialog):
         btn_cancelar = QPushButton("Cancelar")
         btn_cancelar.setObjectName("sec")
         btn_cancelar.clicked.connect(self.reject)
-        btn_sel = QPushButton("Cargar Conjunto →")
+        btn_sel = QPushButton("Cargar conjunto")
+        _suffix_avanzar(btn_sel)
         btn_sel.clicked.connect(self._aceptar)
         fila.addWidget(btn_cancelar)
         fila.addStretch()
@@ -249,27 +244,23 @@ class DialogoInfoTiempo(QDialog):
         lay.setSpacing(12)
         _fila_back(lay, self.reject)
 
-        lbl_nom = QLabel("INFORMACIÓN DE TIEMPO")
-        lbl_nom.setStyleSheet("font-size:16px; font-weight:700;")
+        lbl_nom = QLabel("Información de tiempo")
+        lbl_nom.setStyleSheet(qss_titulo())
         lay.addWidget(lbl_nom)
 
         lbl_msg = QLabel(
             "Cuando inicies una tarea, habrá un contador de 3 segundos antes de iniciar, si te demoras más de 1 minuto realizando la tarea la aplicación detendrá la prueba automáticamente, si esto pasa puedes repetir la tarea o ir a la siguiente"
         )
         lbl_msg.setWordWrap(True)
-        lbl_msg.setStyleSheet(
-            "font-size:13px; color:#000000; padding:12px; background:#FFFFFF; border:3px solid #000000; border-radius:8px;"
-        )
+        lbl_msg.setStyleSheet(qss_mensaje_card())
         lay.addWidget(lbl_msg)
 
         lay.addStretch()
         fila = QHBoxLayout()
         fila.addStretch()
-        btn_atras = QPushButton("◀ Atrás")
-        btn_aceptar = QPushButton("Aceptar →")
-        btn_atras.clicked.connect(self.reject)
+        btn_aceptar = QPushButton("Aceptar")
+        _suffix_avanzar(btn_aceptar)
         btn_aceptar.clicked.connect(self.accept)
-        fila.addWidget(btn_atras)
         fila.addWidget(btn_aceptar)
         lay.addLayout(fila)
 
@@ -289,15 +280,13 @@ class DialogoTiempoAgotado(QDialog):
         lay.setSpacing(12)
         _fila_back(lay, self.reject)
 
-        lbl_nom = QLabel("TIEMPO MÁXIMO")
-        lbl_nom.setStyleSheet("font-size:16px; font-weight:700;")
+        lbl_nom = QLabel("Tiempo máximo")
+        lbl_nom.setStyleSheet(qss_titulo())
         lay.addWidget(lbl_nom)
 
         lbl_msg = QLabel("Se ha terminado el tiempo máximo para completar la tarea")
         lbl_msg.setWordWrap(True)
-        lbl_msg.setStyleSheet(
-            "font-size:13px; color:#000000; padding:12px; background:#FFFFFF; border:3px solid #000000; border-radius:8px;"
-        )
+        lbl_msg.setStyleSheet(qss_mensaje_card())
         lay.addWidget(lbl_msg)
 
         lay.addStretch()
@@ -324,20 +313,21 @@ class DialogoFinalizado(QDialog):
         lay.setSpacing(12)
         _fila_back(lay, self.reject)
 
-        lbl_main = QLabel("¡HAZ FINALIZADO CON ÉXITO TODAS LAS TAREAS!")
-        lbl_main.setStyleSheet("font-size:18px; font-weight:800;")
+        lbl_main = QLabel("¡Has finalizado con éxito todas las tareas!")
+        lbl_main.setStyleSheet("font-size:18px; font-weight:800; color:#111827;")
         lbl_main.setWordWrap(True)
         lay.addWidget(lbl_main)
 
-        lbl_sub = QLabel("POR FAVOR INDICALE A LA PERSONA ENCARGADA QUE HAZ FINALIZADO.")
-        lbl_sub.setStyleSheet("font-size:12px; color:#000000;")
+        lbl_sub = QLabel("Por favor indícale a la persona encargada que has finalizado.")
+        lbl_sub.setStyleSheet(qss_subtitulo())
         lbl_sub.setWordWrap(True)
         lay.addWidget(lbl_sub)
 
         lay.addStretch()
         fila = QHBoxLayout()
         fila.addStretch()
-        btn_sig = QPushButton("SIGUIENTE →")
+        btn_sig = QPushButton("Siguiente")
+        _suffix_avanzar(btn_sig)
         btn_sig.clicked.connect(self.accept)
         fila.addWidget(btn_sig)
         lay.addLayout(fila)
@@ -367,7 +357,7 @@ class DescripcionCountdownDialog(QDialog):
         lay.setSpacing(0)
         self.lbl_countdown = QLabel("")
         self.lbl_countdown.setStyleSheet(
-            "font-size:120px;font-weight:800;color:#1F6FEB;background:#D9D9D9;"
+            f"font-size:120px;font-weight:800;color:{PRIMARIO};background:{FONDO};"
         )
         self.lbl_countdown.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(self.lbl_countdown)
@@ -393,65 +383,7 @@ class DialogoRegistrarPrueba(QDialog):
     antes de usar el dashboard. Resultado via self.nombre ("" si canceló).
     """
 
-    _ESTILO_MODAL = """
-    QDialog {
-        background-color: #D9D9D9;
-        font-family: 'Inter';
-    }
-    QLabel#titulo {
-        color: #000000;
-        font-size: 14px;
-        font-weight: 800;
-        background: transparent;
-    }
-    QLabel#sub {
-        color: #000000;
-        font-size: 11px;
-        font-weight: 500;
-    }
-    QLineEdit {
-        background-color: #FFFFFF;
-        color: #000000;
-        border: 2.5px solid #000000;
-        border-radius: 8px;
-        padding: 8px 12px;
-        font-size: 13px;
-        font-weight: 600;
-    }
-    QPushButton#btn_siguiente {
-        background-color: #000000;
-        color: #FFFFFF;
-        border: 3px solid #000000;
-        border-radius: 8px;
-        padding: 8px 22px;
-        font-size: 13px;
-        font-weight: 700;
-        letter-spacing: 1px;
-    }
-    QPushButton#btn_siguiente:hover { background-color: #333333; }
-    QPushButton#btn_cancelar {
-        background-color: #FFFFFF;
-        color: #000000;
-        border: 2.5px solid #000000;
-        border-radius: 8px;
-        padding: 8px 22px;
-        font-size: 13px;
-        font-weight: 700;
-    }
-    QPushButton#btn_cancelar:hover {
-        background-color: #000000;
-        color: #FFFFFF;
-    }
-    QPushButton#btn_back {
-        background-color: #000000;
-        color: #FFFFFF;
-        border: 3px solid #000000;
-        border-radius: 8px;
-        font-size: 15px;
-        font-weight: 700;
-    }
-    QPushButton#btn_back:hover { background-color: #333333; }
-    """
+    _ESTILO_MODAL = ESTILO_DIALOGO
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -470,13 +402,13 @@ class DialogoRegistrarPrueba(QDialog):
         lay.setSpacing(12)
         _fila_back(lay, self.reject)
 
-        lbl = QLabel("REGISTRAR PRUEBA")
-        lbl.setObjectName("titulo")
+        lbl = QLabel("Registrar prueba")
+        lbl.setStyleSheet(qss_titulo())
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(lbl)
 
         sub = QLabel("Ingresa el nombre de la prueba: este nombre identificará\nlas métricas guardadas en MongoDB.")
-        sub.setObjectName("sub")
+        sub.setStyleSheet(qss_subtitulo())
         sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(sub)
 
@@ -489,7 +421,8 @@ class DialogoRegistrarPrueba(QDialog):
         btn_cancelar = QPushButton("Cancelar")
         btn_cancelar.setObjectName("btn_cancelar")
         btn_cancelar.clicked.connect(self.reject)
-        btn_sig = QPushButton("Siguiente →")
+        btn_sig = QPushButton("Siguiente")
+        _suffix_avanzar(btn_sig)
         btn_sig.setObjectName("btn_siguiente")
         btn_sig.clicked.connect(self._siguiente)
         fila.addWidget(btn_cancelar)
@@ -532,8 +465,8 @@ class DialogoCargarDatos(QDialog):
         lay.setSpacing(14)
         _fila_back(lay, self.reject)
 
-        lbl = QLabel("CARGAR DATOS")
-        lbl.setStyleSheet("font-size:16px;font-weight:800;letter-spacing:1px;")
+        lbl = QLabel("Cargar datos")
+        lbl.setStyleSheet(qss_titulo())
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(lbl)
 
@@ -541,12 +474,12 @@ class DialogoCargarDatos(QDialog):
         cent.setSpacing(14)
         cent.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        btn_json = QPushButton("CARGAR CONJUNTO DESDE JSON")
+        btn_json = QPushButton("Cargar conjunto desde JSON")
         btn_json.setFixedWidth(340)
         btn_json.clicked.connect(self._cargar_json)
         cent.addWidget(btn_json)
 
-        btn_mongo = QPushButton("SELECCIONAR CONJUNTO DESDE MONGO DB")
+        btn_mongo = QPushButton("Seleccionar conjunto desde MongoDB")
         btn_mongo.setFixedWidth(340)
         btn_mongo.clicked.connect(self._cargar_mongo)
         cent.addWidget(btn_mongo)
@@ -555,7 +488,8 @@ class DialogoCargarDatos(QDialog):
 
         fila = QHBoxLayout()
         fila.addStretch()
-        self.btn_siguiente = QPushButton("SIGUIENTE →")
+        self.btn_siguiente = QPushButton("Siguiente")
+        _suffix_avanzar(self.btn_siguiente)
         self.btn_siguiente.clicked.connect(self._siguiente)
         fila.addWidget(self.btn_siguiente)
         lay.addLayout(fila)
@@ -610,42 +544,8 @@ class DialogInicioTester(QDialog):
       None        → cerró sin elegir (volver al inicio)
     """
 
-    # Estilo propio del diálogo (sigue paleta del proyecto)
-    _ESTILO_MODAL = """
-    QDialog {
-        background-color: #D9D9D9;
-        font-family: 'Inter';
-    }
-    QLabel#titulo {
-        color: #000000;
-        font-size: 14px;
-        font-weight: 800;
-        background: transparent;
-    }
-    QPushButton {
-        background-color: #000000;
-        color: #FFFFFF;
-        border: 3px solid #000000;
-        border-radius: 8px;
-        font-size: 13px;
-        font-weight: 700;
-    }
-    QPushButton:hover { background-color: #333333; }
-    QPushButton#btn_importar, QPushButton#btn_registrar {
-        background-color: #FFFFFF;
-        color: #000000;
-        border: 2.5px solid #000000;
-        border-radius: 8px;
-        padding: 10px 24px;
-        font-size: 13px;
-        font-weight: 700;
-        letter-spacing: 1px;
-    }
-    QPushButton#btn_importar:hover, QPushButton#btn_registrar:hover {
-        background-color: #000000;
-        color: #FFFFFF;
-    }
-    """
+    # Estilo propio del diálogo (usa el tema centralizado)
+    _ESTILO_MODAL = ESTILO_DIALOGO
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -667,8 +567,8 @@ class DialogInicioTester(QDialog):
         _fila_back(lay, self.reject)
 
         # Pregunta central
-        lbl = QLabel("¿DESEAS REGISTRAR O\nIMPORTAR UN CONJUNTO YA EXISTENTE?")
-        lbl.setObjectName("titulo")
+        lbl = QLabel("¿Deseas registrar o\nimportar un conjunto ya existente?")
+        lbl.setStyleSheet(qss_titulo())
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lbl.setWordWrap(True)
         lay.addWidget(lbl)
@@ -678,13 +578,13 @@ class DialogInicioTester(QDialog):
         fila_btn.setSpacing(20)
         fila_btn.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        btn_importar = QPushButton("IMPORTAR")
-        btn_importar.setObjectName("btn_importar")
+        btn_importar = QPushButton("Importar")
+        btn_importar.setObjectName("sec")
         btn_importar.setFixedWidth(140)
         btn_importar.clicked.connect(self._elegir_importar)
 
-        btn_registrar = QPushButton("REGISTRAR")
-        btn_registrar.setObjectName("btn_registrar")
+        btn_registrar = QPushButton("Registrar")
+        btn_registrar.setObjectName("sec")
         btn_registrar.setFixedWidth(140)
         btn_registrar.clicked.connect(self._elegir_registrar)
 
@@ -723,8 +623,8 @@ class DialogoConfirmarEliminar(QDialog):
         lay.setSpacing(12)
         _fila_back(lay, self.reject)
 
-        lbl = QLabel(f"¿ESTÁS SEGURO DE ELIMINAR LA TAREA - {nombre_tarea}?")
-        lbl.setStyleSheet("font-size:14px;font-weight:800;letter-spacing:0.5px;")
+        lbl = QLabel(f"¿Estás seguro de eliminar la tarea - {nombre_tarea}?")
+        lbl.setStyleSheet(qss_titulo())
         lbl.setWordWrap(True)
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(lbl)
@@ -733,9 +633,10 @@ class DialogoConfirmarEliminar(QDialog):
 
         fila = QHBoxLayout()
         fila.setAlignment(Qt.AlignmentFlag.AlignRight)
-        btn_volver = QPushButton("VOLVER")
+        btn_volver = QPushButton("Volver")
+        btn_volver.setObjectName("sec")
         btn_volver.clicked.connect(self.reject)
-        btn_eliminar = QPushButton("ELIMINAR")
+        btn_eliminar = QPushButton("Eliminar")
         btn_eliminar.setObjectName("btn_eliminar")
         btn_eliminar.clicked.connect(self.accept)
         fila.addWidget(btn_volver)
@@ -767,8 +668,8 @@ class DialogoExportarMongo(QDialog):
         lay.setSpacing(12)
         _fila_back(lay, self.reject)
 
-        lbl = QLabel("¿GUARDAR TAMBIEN CONJUNTO EN MongoDB?")
-        lbl.setStyleSheet("font-size:14px;font-weight:800;letter-spacing:0.5px;")
+        lbl = QLabel("¿Guardar también conjunto en MongoDB?")
+        lbl.setStyleSheet(qss_titulo())
         lbl.setWordWrap(True)
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(lbl)
@@ -777,9 +678,10 @@ class DialogoExportarMongo(QDialog):
 
         fila = QHBoxLayout()
         fila.setAlignment(Qt.AlignmentFlag.AlignRight)
-        btn_volver = QPushButton("VOLVER")
+        btn_volver = QPushButton("Volver")
+        btn_volver.setObjectName("sec")
         btn_volver.clicked.connect(self.reject)
-        btn_si = QPushButton("SI")
+        btn_si = QPushButton("Sí")
         btn_si.clicked.connect(self.accept)
         fila.addWidget(btn_volver)
         fila.addSpacing(10)
@@ -810,13 +712,13 @@ class DialogoRegistroExitoso(QDialog):
         lay.setSpacing(12)
         _fila_back(lay, self.accept)
 
-        lbl = QLabel("REGISTRO DE CONJUNTO EXITOSO")
-        lbl.setStyleSheet("font-size:15px;font-weight:800;color:#004F21;letter-spacing:0.5px;")
+        lbl = QLabel("Registro de conjunto exitoso")
+        lbl.setStyleSheet("font-size:15px;font-weight:800;color:#0F7B3F;letter-spacing:0.5px;")
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(lbl)
 
-        sub = QLabel("¿DESEAS VOLVER AL INICIO?")
-        sub.setStyleSheet("font-size:12px;font-weight:600;")
+        sub = QLabel("¿Deseas volver al inicio?")
+        sub.setStyleSheet(qss_subtitulo())
         sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(sub)
 
@@ -824,7 +726,7 @@ class DialogoRegistroExitoso(QDialog):
 
         fila = QHBoxLayout()
         fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        btn_volver = QPushButton("VOLVER AL INICIO")
+        btn_volver = QPushButton("Volver al inicio")
         btn_volver.clicked.connect(self.accept)
         fila.addWidget(btn_volver)
         lay.addLayout(fila)
@@ -854,13 +756,13 @@ class DialogoDatosAdicionales(QDialog):
         lay.setSpacing(12)
         _fila_back(lay, self.reject)
 
-        titulo = QLabel("DATOS PRUEBA")
-        titulo.setStyleSheet("font-size:18px;font-weight:800;")
+        titulo = QLabel("Datos prueba")
+        titulo.setStyleSheet("font-size:18px;font-weight:800; color:#111827;")
         titulo.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(titulo)
 
-        sub = QLabel("INFORMACIÓN DE LA PRUEBA")
-        sub.setStyleSheet("font-size:12px;font-weight:600;")
+        sub = QLabel("Información de la prueba")
+        sub.setStyleSheet(qss_subtitulo())
         sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(sub)
 
@@ -886,11 +788,13 @@ class DialogoDatosAdicionales(QDialog):
 
         fila = QHBoxLayout()
         fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        btn_atras = QPushButton("ATRÁS")
+        btn_atras = QPushButton("Cancelar")
+        btn_atras.setObjectName("sec")
         btn_atras.setFixedWidth(140)
         btn_atras.clicked.connect(self.reject)
 
-        btn_sig = QPushButton("SIGUIENTE")
+        btn_sig = QPushButton("Siguiente")
+        _suffix_avanzar(btn_sig)
         btn_sig.setFixedWidth(140)
         btn_sig.clicked.connect(self._validar)
 
@@ -947,13 +851,13 @@ class DialogoFormularioRegistro(QDialog):
         lay.setSpacing(12)
         _fila_back(lay, self.reject)
 
-        titulo = QLabel("FORMULARIO DE REGISTRO")
-        titulo.setStyleSheet("font-size:18px;font-weight:800;")
+        titulo = QLabel("Formulario de registro")
+        titulo.setStyleSheet("font-size:18px;font-weight:800; color:#111827;")
         titulo.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(titulo)
 
-        sub = QLabel("DATOS PERSONALES")
-        sub.setStyleSheet("font-size:12px;font-weight:600;")
+        sub = QLabel("Datos personales")
+        sub.setStyleSheet(qss_subtitulo())
         sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(sub)
 
@@ -975,11 +879,13 @@ class DialogoFormularioRegistro(QDialog):
 
         fila = QHBoxLayout()
         fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        btn_atras = QPushButton("ATRÁS")
+        btn_atras = QPushButton("Cancelar")
+        btn_atras.setObjectName("sec")
         btn_atras.setFixedWidth(140)
         btn_atras.clicked.connect(self.reject)
 
-        btn_sig = QPushButton("SIGUIENTE")
+        btn_sig = QPushButton("Siguiente")
+        _suffix_avanzar(btn_sig)
         btn_sig.setFixedWidth(140)
         btn_sig.clicked.connect(self._validar)
 
@@ -1037,8 +943,8 @@ class DialogoRegistroUsuario(QDialog):
         lay.setSpacing(12)
         _fila_back(lay, self.reject)
 
-        lbl = QLabel("REGISTRE UN USUARIO")
-        lbl.setStyleSheet("font-size:16px;font-weight:800;letter-spacing:1px;")
+        lbl = QLabel("Registre un usuario")
+        lbl.setStyleSheet("font-size:16px;font-weight:800; color:#111827; letter-spacing:0.5px;")
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(lbl)
 
@@ -1046,7 +952,7 @@ class DialogoRegistroUsuario(QDialog):
 
         fila = QHBoxLayout()
         fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        btn = QPushButton("REGISTRAR USUARIO")
+        btn = QPushButton("Registrar usuario")
         btn.setFixedWidth(200)
         btn.clicked.connect(self._abrir_formulario)
         fila.addWidget(btn)

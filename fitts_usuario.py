@@ -34,74 +34,17 @@ try:
 except ImportError:
     MONGO_OK = False
 
-from fitts_icono import icono_fitts, icono_flecha_atras
+from fitts_icono import icono_fitts, icono_volver, icono_avanzar
+from config.theme import (
+    C, ESTILO_APP, qss_btn_primario, qss_btn_secundario, qss_btn_mini, qss_card,
+)
 
 from model import A_CONST, B_CONST, dist, calc_ID, calc_MT
 
 # ─────────────────────────────────────────────────────────────
-#  PALETA / ESTILOS
+#  ESTILOS QSS — tema centralizado (config/theme.py)
 # ─────────────────────────────────────────────────────────────
-C = dict(
-    fondo="#D9D9D9", panel="#D9D9D9", card="#FFFFFF", borde="#000000",
-    azul="#000000", azul_h="#333333", verde="#004E21", verde_h="#003616",
-    rojo="#830000", amarillo="#000000", texto="#000000", texto_sec="#4E4E4E",
-    objetivo="#000000", inicio="#000000", exito="#004E21",
-    tray_inicio="#000000", tray_fin="#004E21", tray_fallo="#830000",
-)
-
-ESTILO = f"""
-QMainWindow, QWidget {{
-    background-color: {C['fondo']}; color: {C['texto']};
-    font-family: 'Inter'; font-size: 13px;
-}}
-QLabel {{ color: {C['texto']}; background: transparent; }}
-QPushButton {{
-    border-radius: 8px; padding: 10px 20px;
-    font-size: 13px; font-weight: 700;
-    border: 3px solid {C['borde']}; background: #000000; color: white;
-}}
-QPushButton:hover {{ background: #333333; }}
-QPushButton#azul  {{ background: {C['azul']};  color: white; }}
-QPushButton#azul:hover  {{ background: {C['azul_h']}; }}
-QPushButton#verde {{ background: {C['verde']}; color: white; }}
-QPushButton#verde:hover {{ background: {C['verde_h']}; }}
-QPushButton#rojo  {{ background: {C['rojo']};  color: white; }}
-QPushButton#rojo:hover {{ background: #A00000; }}
-QPushButton#gris  {{ background: {C['card']};  color: {C['texto']}; }}
-QPushButton#gris:hover {{ background: #E0E0E0; }}
-QPushButton:disabled {{ background: #D9D9D9; color: #B3B3B3; border: 3px solid #B3B3B3; }}
-QTableWidget {{
-    background: {C['card']}; border: 3px solid {C['borde']};
-    border-radius: 8px; gridline-color: {C['borde']};
-}}
-QTableWidget::item {{ padding: 6px; }}
-QTableWidget::item:selected {{ background: {C['azul']}; color: white; }}
-QHeaderView::section {{
-    background: {C['card']}; color: {C['texto']};
-    padding: 8px; border: none; border-bottom: 3px solid {C['borde']};
-    font-weight: 700; font-size: 11px;
-}}
-QGroupBox {{
-    border: 1px solid {C['borde']}; border-radius: 8px;
-    margin-top: 10px; padding-top: 8px;
-    color: {C['texto_sec']}; font-weight: 700; font-size: 11px;
-}}
-QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 6px; }}
-QListWidget {{
-    background: {C['card']}; border: 3px solid {C['borde']};
-    border-radius: 8px; color: {C['texto']};
-}}
-QListWidget::item {{ padding: 10px 14px; border-bottom: 2px solid {C['fondo']}; }}
-QListWidget::item:selected {{ background: {C['azul']}; color: white; }}
-QListWidget::item:hover {{ background: #F0F0F0; }}
-QScrollBar:vertical {{
-    background: {C['fondo']}; width: 10px; border-radius: 5px;
-}}
-QScrollBar::handle:vertical {{
-    background: {C['borde']}; border-radius: 5px; min-height: 30px;
-}}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
-"""
+ESTILO = ESTILO_APP
 
 # ─────────────────────────────────────────────────────────────
 #  CANVAS DE PRUEBA (usuario ejecuta la tarea)
@@ -474,8 +417,8 @@ class CanvasPrueba(QWidget):
             p.drawLine(mw.x(), mw.y()-10, mw.x(), mw.y()+10)
 
     def _instruccion(self, p, texto, color=None):
-        p.setBrush(QColor("#FFFFFF"))
-        p.setPen(QPen(QColor(C['borde']), 2))
+        p.setBrush(QColor(C['card']))
+        p.setPen(QPen(QColor(C['borde']), 1))
         p.drawRoundedRect(10, self.height()-44, self.width()-20, 34, 6, 6)
         p.setPen(QColor(color or C['texto']))
         p.setFont(QFont("Inter", 11, QFont.Weight.Bold))
@@ -587,40 +530,40 @@ class UsuarioWindow(QMainWindow):
 
         # Barra superior
         barra = QWidget()
-        barra.setFixedHeight(54)
-        barra.setStyleSheet(f"background:{C['panel']};border-bottom:3px solid {C['borde']};")
+        barra.setFixedHeight(56)
+        barra.setStyleSheet(f"background:{C['card']};border-bottom:1px solid {C['borde']};")
         bl = QHBoxLayout(barra); bl.setContentsMargins(20,0,20,0)
         ico = QLabel()
         ico.setPixmap(icono_fitts().pixmap(38, 38))
-        tit = QLabel("Módulo Usuario"); tit.setStyleSheet(f"font-size:16px;font-weight:700;color:{C['texto']};")
+        tit = QLabel("Módulo Usuario"); tit.setStyleSheet(f"font-size:17px;font-weight:700;color:{C['texto']};")
 
-        self.btn_volver_inicio = QPushButton(" VOLVER AL INICIO")
-        self.btn_volver_inicio.setIcon(icono_flecha_atras(color="#000000"))
+        self.btn_volver_inicio = QPushButton(" Volver al inicio")
+        self.btn_volver_inicio.setIcon(icono_volver("#111827"))
         self.btn_volver_inicio.setIconSize(QSize(18, 18))
         self.btn_volver_inicio.setObjectName("gris")
         self.btn_volver_inicio.clicked.connect(self._volver_al_inicio)
 
         # ── Widgets de flujos antiguos (ocultos hasta definir el nuevo flujo) ──
-        self.btn_cargar = QPushButton("📂  Cargar JSON de Tareas")
+        self.btn_cargar = QPushButton("📂  Cargar JSON de tareas")
         self.btn_cargar.setObjectName("azul")
         self.btn_cargar.clicked.connect(self._cargar_json)
         self.btn_cargar.setVisible(False)
 
         # Botones de reporte (habilitados al terminar todas las tareas)
-        self.btn_csv = QPushButton("📊  GENERAR REPORTE CSV")
+        self.btn_csv = QPushButton("📊  Generar reporte CSV")
         self.btn_csv.setObjectName("azul")
         self.btn_csv.setEnabled(False)
         self.btn_csv.clicked.connect(self._exportar_csv)
         self.btn_csv.setVisible(False)
 
-        self.btn_pdf = QPushButton("📄  GENERAR REPORTE PDF")
+        self.btn_pdf = QPushButton("📄  Generar reporte PDF")
         self.btn_pdf.setObjectName("azul")
         self.btn_pdf.setEnabled(False)
         self.btn_pdf.clicked.connect(self._generar_pdf)
         self.btn_pdf.setVisible(False)
 
         # Botón toggle panel Tareas
-        self.btn_toggle_tareas = QPushButton("📋  Ocultar Tareas")
+        self.btn_toggle_tareas = QPushButton("📋  Ocultar tareas")
         self.btn_toggle_tareas.setObjectName("gris")
         self.btn_toggle_tareas.clicked.connect(self._toggle_tareas)
         self.btn_toggle_tareas.setVisible(False)
@@ -666,16 +609,19 @@ class UsuarioWindow(QMainWindow):
         # Controles inferiores (centrados)
         fila_ctrl = QHBoxLayout()
         fila_ctrl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.btn_iniciar = QPushButton("▶  Iniciar Tarea")
+        self.btn_iniciar = QPushButton("Iniciar tarea")
         self.btn_iniciar.setObjectName("verde")
         self.btn_iniciar.setEnabled(False)
         self.btn_iniciar.clicked.connect(self._iniciar_prueba)
-        self.btn_repetir = QPushButton("↺  Repetir")
+        self.btn_repetir = QPushButton("Repetir")
         self.btn_repetir.setObjectName("gris")
         self.btn_repetir.setEnabled(False)
         self.btn_repetir.clicked.connect(self._repetir)
-        self.btn_siguiente = QPushButton("Siguiente →")
+        self.btn_siguiente = QPushButton("Siguiente")
         self.btn_siguiente.setObjectName("azul")
+        self.btn_siguiente.setIcon(icono_avanzar("#111827"))
+        self.btn_siguiente.setIconSize(QSize(16, 16))
+        self.btn_siguiente.iconPosition = Qt.Edge.RightEdge
         self.btn_siguiente.setEnabled(False)
         self.btn_siguiente.clicked.connect(self._siguiente_tarea)
         fila_ctrl.addWidget(self.btn_iniciar)
@@ -758,9 +704,9 @@ class UsuarioWindow(QMainWindow):
         visible = self.panel_tareas.isVisible()
         self.panel_tareas.setVisible(not visible)
         if visible:
-            self.btn_toggle_tareas.setText("📋  Mostrar Tareas")
+            self.btn_toggle_tareas.setText("📋  Mostrar tareas")
         else:
-            self.btn_toggle_tareas.setText("📋  Ocultar Tareas")
+            self.btn_toggle_tareas.setText("📋  Ocultar tareas")
 
     def _iniciar_prueba(self):
         if self.idx_actual < 0:

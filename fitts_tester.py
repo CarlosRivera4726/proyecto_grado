@@ -27,7 +27,12 @@ from PyQt6.QtGui import (
 )
 
 import fitts_toast
-from fitts_icono import icono_fitts, icono_flecha_atras
+from fitts_icono import icono_fitts, icono_volver
+from config.theme import (
+    C, ESTILO_APP, qss_btn_primario, qss_btn_secundario, qss_btn_activo,
+    qss_btn_mini, qss_card, qss_mensaje_card,
+    VERDE_TINTE, AZUL_TINTE, ROJO_TINTE, CARD, BORDE,
+)
 
 # ── MongoDB (opcional) ─────────────────────────────────────────
 try:
@@ -40,109 +45,9 @@ except ImportError:
 from model import A_CONST, B_CONST, dist, w_menor, calc_ID, calc_MT
 
 # ─────────────────────────────────────────────────────────────
-#  PALETA — Figma Wireframe
+#  ESTILOS QSS — tema centralizado (config/theme.py)
 # ─────────────────────────────────────────────────────────────
-C = dict(
-    fondo        = "#FFFFFF",
-    fondo_panel  = "#FFFFFF",
-    fondo_card   = "#F8F8F8",
-    fondo_input  = "#FFFFFF",
-    borde        = "#000000",
-    borde_fuerte = "#000000",
-    azul         = "#000000",
-    azul_claro   = "#D9D9D9",
-    naranja      = "#000000",   
-    verde        = "#004E21",   
-    ambar        = "#000000",
-    texto        = "#000000",
-    texto_sec    = "#000000",
-    texto_ter    = "#4E4E4E",
-    objetivo     = "#000000",
-    inicio_pt    = "#000000",
-    linea_A      = "#000000",
-    azul_header  = "#000000",
-)
-
-# ─────────────────────────────────────────────────────────────
-#  ESTILOS QSS
-# ─────────────────────────────────────────────────────────────
-ESTILO = f"""
-QMainWindow, QWidget {{
-    background-color: {C['fondo']};
-    color: {C['texto']};
-    font-family: 'Inter';
-    font-size: 14px;
-}}
-QLabel {{
-    color: {C['texto']};
-    background: transparent;
-}}
-QLabel#header {{
-    color: {C['azul_header']};
-    font-size: 15px;
-    font-weight: bold;
-}}
-QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
-    background: {C['fondo_input']};
-    border: 3px solid {C['borde_fuerte']};
-    border-radius: 8px;
-    color: {C['texto']};
-    padding: 10px 14px;
-    font-size: 14px;
-    font-weight: bold;
-}}
-QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{
-    border-color: {C['verde']};
-}}
-QPushButton {{
-    border-radius: 8px;
-    padding: 10px 20px;
-    font-size: 14px;
-    font-weight: bold;
-    border: 3px solid {C['borde']};
-    background: #000000;
-    color: white;
-}}
-QPushButton:hover {{ background: #333333; }}
-QPushButton:disabled {{ background: #D9D9D9; color: #B3B3B3; border: 3px solid #B3B3B3; }}
-QPushButton#activo {{
-    background: {C['verde']};
-    color: white;
-}}
-QPushButton#activo:hover {{ background: #003616; }}
-QTableWidget {{
-    background: {C['fondo_card']};
-    border: 3px solid {C['borde']};
-    border-radius: 8px;
-    gridline-color: {C['borde']};
-    color: {C['texto']};
-}}
-QTableWidget::item {{
-    padding: 10px 12px;
-    border: none;
-}}
-QTableWidget::item:selected {{
-    background: {C['azul_claro']};
-    color: {C['texto']};
-}}
-QHeaderView::section {{
-    background: {C['fondo_card']};
-    color: {C['texto']};
-    padding: 12px 14px;
-    border: none;
-    border-bottom: 3px solid {C['borde']};
-    font-weight: bold;
-    font-size: 12px;
-}}
-QScrollBar:vertical {{ background: {C['fondo']}; width: 10px; border-radius: 5px; margin: 0; }}
-QScrollBar::handle:vertical {{ background: {C['borde_fuerte']}; border-radius: 5px; min-height: 30px; }}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
-QScrollBar:horizontal {{ background: {C['fondo']}; height: 10px; border-radius: 5px; }}
-QScrollBar::handle:horizontal {{ background: {C['borde_fuerte']}; border-radius: 5px; }}
-QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
-QMessageBox {{ background: {C['fondo_card']}; }}
-QSplitter::handle {{ background: {C['borde']}; }}
-"""
+ESTILO = ESTILO_APP
 
 
 
@@ -153,13 +58,7 @@ class TarjetaMetrica(QFrame):
     def __init__(self, titulo, unidad, color_val, parent=None):
         super().__init__(parent)
         self._color = color_val
-        self.setStyleSheet(f"""
-            QFrame {{
-                background: {C['fondo_card']};
-                border: 1.5px solid {C['borde']};
-                border-radius: 8px;
-            }}
-        """)
+        self.setStyleSheet(qss_card(10))
         self.setFixedHeight(78)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 8, 12, 8)
@@ -167,14 +66,14 @@ class TarjetaMetrica(QFrame):
 
         lbl_t = QLabel(titulo.upper())
         lbl_t.setStyleSheet(
-            f"color:{C['texto_ter']};font-size:9px;font-weight:700;"
+            f"color:{C['texto_ter']};font-size:10px;font-weight:700;"
             f"letter-spacing:1px;font-family:'Inter';"
             f"border:none;"
         )
 
         self.lbl_v = QLabel("—")
         self.lbl_v.setStyleSheet(
-            f"color:{color_val};font-size:19px;font-weight:700;"
+            f"color:{color_val};font-size:20px;font-weight:700;"
             f"font-family:'Inter';border:none;"
         )
 
@@ -194,7 +93,7 @@ class TarjetaMetrica(QFrame):
     def reset(self):
         self.lbl_v.setText("—")
         self.lbl_v.setStyleSheet(
-            f"color:{self._color};font-size:19px;font-weight:700;"
+            f"color:{self._color};font-size:20px;font-weight:700;"
             f"font-family:'Inter';border:none;"
         )
 
@@ -626,36 +525,36 @@ class TesterWindow(QMainWindow):
         # Paso 1 (Capturar + Subir imagen)
         paso1_w = QWidget()
         paso1_lay = QHBoxLayout(paso1_w); paso1_lay.setContentsMargins(0,0,0,0); paso1_lay.setSpacing(10)
-        self.btn_captura = QPushButton("CAPTURA DE PANTALLA")
-        self.btn_captura.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:13px;")
+        self.btn_captura = QPushButton("Captura de pantalla")
+        self.btn_captura.setStyleSheet(qss_btn_primario())
         self.btn_captura.clicked.connect(self._capturar_pantalla)
         paso1_lay.addWidget(self.btn_captura)
         
-        self.btn_cargar = QPushButton("SUBIR IMAGEN")
-        self.btn_cargar.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:13px;")
+        self.btn_cargar = QPushButton("Subir imagen")
+        self.btn_cargar.setStyleSheet(qss_btn_primario())
         self.btn_cargar.clicked.connect(self._cargar_imagen)
         paso1_lay.addWidget(self.btn_cargar)
         
         bcl.addWidget(paso1_w)
 
         flecha1 = QLabel("➔")
-        flecha1.setStyleSheet(f"color:{C['borde_fuerte']}; font-size:24px; font-weight:bold; margin: 0 10px;")
+        flecha1.setStyleSheet(f"color:{C['texto_ter']}; font-size:24px; font-weight:bold; margin: 0 10px;")
         bcl.addWidget(flecha1)
 
         # Paso 2 (Definir objetivo + Posición inicial)
         paso2_w = QWidget()
         paso2_lay = QHBoxLayout(paso2_w); paso2_lay.setContentsMargins(0,0,0,0); paso2_lay.setSpacing(10)
-        self.btn_obj = QPushButton("DEFINIR OBJETIVO")
-        self.btn_obj.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:13px;")
+        self.btn_obj = QPushButton("Definir objetivo")
+        self.btn_obj.setStyleSheet(qss_btn_secundario())
         self.btn_obj.clicked.connect(self._modo_objetivo)
         paso2_lay.addWidget(self.btn_obj)
 
         flecha2 = QLabel("➔")
-        flecha2.setStyleSheet(f"color:{C['borde_fuerte']}; font-size:24px; font-weight:bold; margin: 0 10px;")
+        flecha2.setStyleSheet(f"color:{C['texto_ter']}; font-size:24px; font-weight:bold; margin: 0 10px;")
         paso2_lay.addWidget(flecha2)
 
-        self.btn_ini = QPushButton("POSICION INICIAL")
-        self.btn_ini.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:13px;")
+        self.btn_ini = QPushButton("Posición inicial")
+        self.btn_ini.setStyleSheet(qss_btn_secundario())
         self.btn_ini.clicked.connect(self._modo_inicio)
         paso2_lay.addWidget(self.btn_ini)
 
@@ -755,8 +654,8 @@ class TesterWindow(QMainWindow):
         self.inp_nombre.setPlaceholderText("Ej: Botón Guardar - pantalla principal")
         pdl.addWidget(self.inp_nombre)
 
-        self.btn_guardar = QPushButton("GUARDAR MÉTRICAS DE LA TAREA")
-        self.btn_guardar.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:14px;")
+        self.btn_guardar = QPushButton("Guardar métricas de la tarea")
+        self.btn_guardar.setStyleSheet(qss_btn_primario())
         self.btn_guardar.clicked.connect(self._guardar_tarea)
         pdl.addWidget(self.btn_guardar)
 
@@ -779,8 +678,8 @@ class TesterWindow(QMainWindow):
         # ── Tareas configuradas (caja agrupada con scroll propio) ──
         self.caja_tareas = QFrame()
         self.caja_tareas.setStyleSheet(
-            f"QFrame{{background:{C['fondo']};"
-            f"border:2px solid {C['borde_fuerte']};border-radius:8px;}}"
+            f"QFrame{{background:{CARD};"
+            f"border:1px solid {BORDE};border-radius:8px;}}"
         )
         caja_lay = QVBoxLayout(self.caja_tareas)
         caja_lay.setContentsMargins(10, 10, 10, 10)
@@ -816,8 +715,8 @@ class TesterWindow(QMainWindow):
         # Banner conjunto cargado
         self.banner_conjunto = QLabel("")
         self.banner_conjunto.setStyleSheet(
-            "background:#E8F5E9;color:#2E7D32;padding:8px 12px;"
-            "border-radius:4px;font-weight:bold;font-size:12px;"
+            f"background:{VERDE_TINTE};color:{C['verde']};padding:8px 12px;"
+            "border-radius:6px;font-weight:bold;font-size:12px;"
         )
         self.banner_conjunto.setWordWrap(True)
         self.banner_conjunto.hide()
@@ -832,18 +731,15 @@ class TesterWindow(QMainWindow):
         sep_volver.setStyleSheet(f"background:{C['borde']}; border:none;")
         pdl.addWidget(sep_volver)
 
-        self.btn_exportar = QPushButton("EXPORTAR A JSON Y GUARDAR")
-        self.btn_exportar.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:13px;")
+        self.btn_exportar = QPushButton("Exportar a JSON y guardar")
+        self.btn_exportar.setStyleSheet(qss_btn_primario())
         self.btn_exportar.clicked.connect(self._exportar_y_guardar)
         pdl.addWidget(self.btn_exportar)
 
-        self.btn_volver = QPushButton(" VOLVER AL INICIO")
-        self.btn_volver.setIcon(icono_flecha_atras(color="#000000"))
+        self.btn_volver = QPushButton(" Volver al inicio")
+        self.btn_volver.setIcon(icono_volver("#111827"))
         self.btn_volver.setIconSize(QSize(18, 18))
-        self.btn_volver.setStyleSheet(
-            "background:#FFFFFF; color:#000000; border:2px solid #000000;"
-            "border-radius:6px; padding:10px 20px; font-size:13px; font-weight:700;"
-        )
+        self.btn_volver.setStyleSheet(qss_btn_secundario())
         self.btn_volver.clicked.connect(self._volver_al_inicio)
         pdl.addWidget(self.btn_volver)
 
@@ -916,10 +812,7 @@ class TesterWindow(QMainWindow):
         self._set_btn_activo(self.btn_ini, False)
 
     def _set_btn_activo(self, btn, activo):
-        if activo:
-            btn.setStyleSheet("background:#D32F2F;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:14px;")
-        else:
-            btn.setStyleSheet("background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:14px;")
+        btn.setStyleSheet(qss_btn_activo(activo))
 
     # ─────────────────────────────────────────────────────────
     #  CALLBACK CANVAS
@@ -1045,7 +938,7 @@ class TesterWindow(QMainWindow):
         tarj.setObjectName("tarjeta_tarea")
         tarj.setStyleSheet(
             "QFrame#tarjeta_tarea {"
-            "  background:#FFFFFF; border:1px solid #CCCCCC; border-radius:6px;"
+            f"  background:{CARD}; border:1px solid {BORDE}; border-radius:6px;"
             "}"
         )
         h = QHBoxLayout(tarj)
@@ -1054,7 +947,7 @@ class TesterWindow(QMainWindow):
 
         lbl = QLabel(t.get("nombre", f"Tarea {idx+1}"))
         lbl.setStyleSheet(
-            "color:#000000; font-size:12px; font-weight:600;"
+            f"color:{C['texto']}; font-size:12px; font-weight:600;"
             "font-family:'Inter'; background:transparent; border:none;"
         )
         h.addWidget(lbl)
@@ -1063,19 +956,13 @@ class TesterWindow(QMainWindow):
 
         btn_ed = QPushButton("✎")
         btn_ed.setToolTip("Editar tarea")
-        btn_ed.setStyleSheet(
-            "background:#212121; color:#FFFFFF; border:none; border-radius:4px;"
-            "padding:6px 10px; font-size:13px; font-weight:700;"
-        )
+        btn_ed.setStyleSheet(qss_btn_mini(C['azul'], C['azul_h']))
         btn_ed.clicked.connect(lambda _=False, i=idx: self._editar_tarea(i))
         h.addWidget(btn_ed)
 
         btn_del = QPushButton("✕")
         btn_del.setToolTip("Eliminar tarea")
-        btn_del.setStyleSheet(
-            "background:#D32F2F; color:#FFFFFF; border:none; border-radius:4px;"
-            "padding:6px 10px; font-size:13px; font-weight:700;"
-        )
+        btn_del.setStyleSheet(qss_btn_mini(C['rojo'], C['rojo']))
         btn_del.clicked.connect(lambda _=False, i=idx: self._eliminar_tarea(i))
         h.addWidget(btn_del)
         return tarj
