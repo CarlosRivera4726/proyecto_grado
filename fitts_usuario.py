@@ -457,7 +457,7 @@ class CanvasPrueba(QWidget):
 
         # Instrucción
         if self.fase == self.FASE_ESPERA:
-            self._instruccion(p, "Presiona  ▶ Iniciar Prueba  para comenzar")
+            self._instruccion(p, "Presiona  ▶ Iniciar Tarea  para comenzar")
         elif self.fase == self.FASE_MOVER:
             self._instruccion(p, "② ¡Mueve al OBJETIVO y haz clic lo más rápido posible!")
         elif self.fase == self.FASE_FIN and self.resultado:
@@ -666,7 +666,7 @@ class UsuarioWindow(QMainWindow):
         # Controles inferiores (centrados)
         fila_ctrl = QHBoxLayout()
         fila_ctrl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.btn_iniciar = QPushButton("▶  Iniciar Prueba")
+        self.btn_iniciar = QPushButton("▶  Iniciar Tarea")
         self.btn_iniciar.setObjectName("verde")
         self.btn_iniciar.setEnabled(False)
         self.btn_iniciar.clicked.connect(self._iniciar_prueba)
@@ -1058,7 +1058,7 @@ class UsuarioWindow(QMainWindow):
 
             # Tabla de resultados
             encabezados = ["Tarea", "Resultado", "A (px)", "W (px)",
-                           "ID (bits)", "MT Teórico (ms)", "MT Real (ms)", "Δ (ms)"]
+                           "ID (bits)", "MT Teórico (ms)", "MT Real (ms)", "Δ (ms)", "Clics"]
             data = [encabezados]
             for r in self.resultados:
                 data.append([
@@ -1070,10 +1070,11 @@ class UsuarioWindow(QMainWindow):
                     f"{r['mt_teorico']:.1f}",
                     f"{r['mt_real']:.0f}",
                     f"{r['delta']:+.0f}",
+                    str(r.get("cantidad_clics", "")),
                 ])
 
-            col_widths = [1.1*inch, 0.7*inch, 0.65*inch, 0.65*inch,
-                          0.7*inch, 1.05*inch, 0.9*inch, 0.65*inch]
+            col_widths = [1.0*inch, 0.6*inch, 0.55*inch, 0.55*inch,
+                          0.6*inch, 0.9*inch, 0.75*inch, 0.55*inch, 0.5*inch]
             tabla = Table(data, colWidths=col_widths, repeatRows=1)
 
             estilo_tabla = TableStyle([
@@ -1120,6 +1121,23 @@ class UsuarioWindow(QMainWindow):
                                       f"({n_exitos/n_total*100:.0f}%)", resumen_style))
             elements.append(Paragraph(f"<b>MT Real promedio:</b> {avg_mt:.1f} ms", resumen_style))
             elements.append(Paragraph(f"<b>Δ promedio:</b> {avg_delta:+.1f} ms", resumen_style))
+            elements.append(Spacer(1, 12))
+
+            # Detalle trayectoria y clics por tarea
+            detalle_title = ParagraphStyle('DetalleTitle', parent=styles['Heading2'], fontSize=14, spaceAfter=8, textColor=rl_colors.HexColor("#1F6FEB"))
+            elements.append(Paragraph("Detalle por Tarea", detalle_title))
+            for r in self.resultados:
+                tarea_nombre = r.get("nombre","")
+                clics = r.get("cantidad_clics",0)
+                tray = r.get("trayectoria", [])
+                # resumen trayectoria como puntos
+                pts = ", ".join([f"({p[0]},{p[1]})" for p in tray[:20]])
+                if len(tray) > 20:
+                    pts += ", ..."
+                elements.append(Paragraph(f"<b>{tarea_nombre}</b>", styles['Heading3']))
+                elements.append(Paragraph(f"Clics: {clics}", resumen_style))
+                elements.append(Paragraph(f"Trayectoria: {pts}", resumen_style))
+                elements.append(Spacer(1, 6))
             elements.append(Spacer(1, 24))
 
             # Mapas de calor por tarea
