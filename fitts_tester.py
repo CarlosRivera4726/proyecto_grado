@@ -124,6 +124,7 @@ class CanvasConfig(QWidget):
         self.drag_ini        = QPoint()
         self.drag_act        = QPoint()
         self.rect_objetivo   = None
+        self.rect_objetivo_w = None   # rectángulo en coords widget (sin conversión)
         self.punto_inicio    = None
 
         self.parpadeo = True
@@ -135,6 +136,7 @@ class CanvasConfig(QWidget):
     def cargar_imagen(self, pixmap, rect_obj=None, punto_ini=None):
         self.pixmap_original = pixmap
         self.rect_objetivo   = rect_obj
+        self.rect_objetivo_w = None
         self.punto_inicio    = punto_ini
         self.modo            = self.MODO_NINGUNO
         self.setCursor(Qt.CursorShape.ArrowCursor)
@@ -143,12 +145,14 @@ class CanvasConfig(QWidget):
 
     def limpiar_anotaciones(self):
         self.rect_objetivo = None
+        self.rect_objetivo_w = None
         self.punto_inicio  = None
         self.modo          = self.MODO_NINGUNO
         self.setCursor(Qt.CursorShape.ArrowCursor)
         self.update()
 
     def resizeEvent(self, e):
+        self.rect_objetivo_w = None   # coords widget ya no válidas tras resize
         self._escalar(); self.update()
 
     def _escalar(self):
@@ -208,12 +212,19 @@ class CanvasConfig(QWidget):
     def mouseReleaseEvent(self, e):
         if self.arrastrando and self.modo == self.MODO_OBJETIVO:
             self.arrastrando = False
+            pos = e.position().toPoint()
             p1 = self._a_orig(self.drag_ini)
-            p2 = self._a_orig(e.position().toPoint())
+            p2 = self._a_orig(pos)
             x,y = min(p1.x(),p2.x()), min(p1.y(),p2.y())
             w,h = abs(p2.x()-p1.x()), abs(p2.y()-p1.y())
             if w > 5 and h > 5:
                 self.rect_objetivo = QRect(x, y, w, h)
+                # Coords widget directas: dibujar sin conversión (evita ±1px)
+                wx = min(self.drag_ini.x(), pos.x())
+                wy = min(self.drag_ini.y(), pos.y())
+                ww = abs(pos.x() - self.drag_ini.x())
+                wh = abs(pos.y() - self.drag_ini.y())
+                self.rect_objetivo_w = QRect(wx, wy, ww, wh)
             self._desactivar()
             self._emitir_si_lista()
         self.update()
@@ -272,10 +283,14 @@ class CanvasConfig(QWidget):
         # Objetivo definido
         if self.rect_objetivo:
             ro = self.rect_objetivo
-            rw = QRect(
-                int(ro.x()*self.escala+off.x()), int(ro.y()*self.escala+off.y()),
-                int(ro.width()*self.escala), int(ro.height()*self.escala),
-            )
+            # Coords widget guardadas si existen (sin error de redondeo)
+            if self.rect_objetivo_w:
+                rw = QRect(self.rect_objetivo_w)
+            else:
+                rw = QRect(
+                    int(ro.x()*self.escala+off.x()), int(ro.y()*self.escala+off.y()),
+                    int(ro.width()*self.escala), int(ro.height()*self.escala),
+                )
             
             # Línea exterior oscura para contraste (sombra sutil de 1px)
             p.setPen(QPen(QColor(0, 0, 0, 100), 1))
@@ -510,10 +525,10 @@ class TesterWindow(QMainWindow):
         breadcrumb_w.setFixedHeight(75)
         breadcrumb_w.setStyleSheet(
             f"background:{C['fondo_panel']};"
-            f"border-bottom:1px solid {C['borde']};"
+            f"border-bottom:none;"
         )
         bcl = QHBoxLayout(breadcrumb_w)
-        bcl.setContentsMargins(20, 0, 20, 0)
+        bcl.setContentsMargins(16, 12, 16, 12)
         bcl.setSpacing(10)
 
         # Logo FITTS (icono real, sin texto)
@@ -679,7 +694,7 @@ class TesterWindow(QMainWindow):
         self.caja_tareas = QFrame()
         self.caja_tareas.setStyleSheet(
             f"QFrame{{background:{CARD};"
-            f"border:1px solid {BORDE};border-radius:8px;}}"
+            f"border:none;border-radius:8px;}}"
         )
         caja_lay = QVBoxLayout(self.caja_tareas)
         caja_lay.setContentsMargins(10, 10, 10, 10)
@@ -738,7 +753,7 @@ class TesterWindow(QMainWindow):
 
         self.btn_volver = QPushButton(" Volver al inicio")
         self.btn_volver.setIcon(icono_volver("#111827"))
-        self.btn_volver.setIconSize(QSize(18, 18))
+        self.btn_volver.setIconSize(QSize(22, 22))
         self.btn_volver.setStyleSheet(qss_btn_secundario())
         self.btn_volver.clicked.connect(self._volver_al_inicio)
         pdl.addWidget(self.btn_volver)
@@ -938,7 +953,7 @@ class TesterWindow(QMainWindow):
         tarj.setObjectName("tarjeta_tarea")
         tarj.setStyleSheet(
             "QFrame#tarjeta_tarea {"
-            f"  background:{CARD}; border:1px solid {BORDE}; border-radius:6px;"
+            f"  background:{CARD}; border:none; border-radius:6px;"
             "}"
         )
         h = QHBoxLayout(tarj)

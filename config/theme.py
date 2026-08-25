@@ -110,7 +110,7 @@ _QSS_BOTONES = f"""
 QPushButton {{
     background: {PRIMARIO};
     color: #FFFFFF;
-    border: 1px solid {PRIMARIO};
+    border: 3px solid {PRIMARIO};
     border-radius: 8px;
     padding: 10px 20px;
     font-family: {FUENTE};
@@ -128,7 +128,7 @@ QPushButton:disabled {{
 QPushButton#sec, QPushButton#gris, QPushButton#btn_cancelar {{
     background: {CARD};
     color: {TEXTO};
-    border: 1px solid {BORDE};
+    border: 3px solid {BORDE};
 }}
 QPushButton#sec:hover, QPushButton#gris:hover, QPushButton#btn_cancelar:hover {{
     background: {FONDO};
@@ -158,20 +158,23 @@ QPushButton#rojo:hover, QPushButton#btn_eliminar:hover, QPushButton#danger:hover
 QPushButton#btn_back {{
     background: transparent;
     color: {TEXTO};
-    border: none;
+    border: 3px solid {BORDE};
     border-radius: 8px;
     padding: 0px;
     min-width: 40px;
     min-height: 40px;
 }}
-QPushButton#btn_back:hover {{ background: {INPUT_DESHAB_BG}; }}
+QPushButton#btn_back:hover {{
+    background: {INPUT_DESHAB_BG};
+    border-color: {PRIMARIO};
+}}
 QPushButton#btn_back:pressed {{ background: {BORDE}; }}
 """
 
 _QSS_INPUTS = f"""
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QDateEdit {{
     background: {CARD};
-    border: 1px solid {BORDE};
+    border: none;
     border-radius: 8px;
     color: {TEXTO};
     padding: 10px 14px;
@@ -181,15 +184,67 @@ QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QDateEdit {{
 }}
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus,
 QComboBox:focus, QDateEdit:focus {{
-    border: 1px solid {PRIMARIO};
+    border: none;
 }}
-QComboBox::drop-down {{ border: none; width: 28px; }}
+QComboBox::drop-down {{
+    border: none;
+    width: 32px;
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+}}
+QComboBox::down-arrow {{
+    image: none;
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-top: 6px solid {TEXTO_SEC};
+    margin-right: 8px;
+}}
 QComboBox QAbstractItemView {{
     background: {CARD};
-    border: 1px solid {BORDE};
+    border: none;
     color: {TEXTO};
     selection-background-color: {AZUL_TINTE};
     selection-color: {TEXTO};
+}}
+QDateEdit::drop-down {{
+    border: none;
+    width: 32px;
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+}}
+QDateEdit::down-arrow {{
+    image: none;
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-top: 6px solid {TEXTO_SEC};
+    margin-right: 8px;
+}}
+QCalendarWidget {{
+    background: {CARD};
+    border: none;
+    border-radius: 8px;
+}}
+QCalendarWidget QToolButton {{
+    color: {TEXTO};
+    background: transparent;
+    font-weight: 700;
+}}
+QCalendarWidget QToolButton:hover {{
+    background: {AZUL_TINTE};
+    border-radius: 4px;
+}}
+QCalendarWidget QToolButton#qt_calendar_prevmonth {{
+    qproperty-icon: none;
+    qproperty-text: "<";
+}}
+QCalendarWidget QToolButton#qt_calendar_nextmonth {{
+    qproperty-icon: none;
+    qproperty-text: ">";
+}}
+QCalendarWidget QAbstractItemView {{
+    selection-background-color: {PRIMARIO};
+    selection-color: #FFFFFF;
+    border: none;
 }}
 QCheckBox, QRadioButton {{ color: {TEXTO}; background: transparent; }}
 """
@@ -216,7 +271,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
 _QSS_TABLAS_LISTAS = f"""
 QTableWidget {{
     background: {CARD};
-    border: 1px solid {BORDE};
+    border: none;
     border-radius: 8px;
     gridline-color: {BORDE};
     color: {TEXTO};
@@ -228,21 +283,20 @@ QHeaderView::section {{
     color: {TEXTO_SEC};
     padding: 10px 14px;
     border: none;
-    border-bottom: 1px solid {BORDE};
     font-weight: 700;
     font-size: 11px;
 }}
 QListWidget {{
     background: {CARD};
-    border: 1px solid {BORDE};
+    border: none;
     border-radius: 8px;
     color: {TEXTO};
 }}
-QListWidget::item {{ padding: 12px 16px; border-bottom: 1px solid {BORDE}; }}
+QListWidget::item {{ padding: 12px 16px; border: none; }}
 QListWidget::item:selected {{ background: {AZUL_TINTE}; color: {TEXTO}; }}
 QListWidget::item:hover {{ background: {FONDO}; }}
 QGroupBox {{
-    border: 1px solid {BORDE};
+    border: none;
     border-radius: 8px;
     margin-top: 10px;
     padding-top: 8px;
@@ -316,7 +370,7 @@ def qss_btn_primario() -> str:
     """Botón primario sólido (inline, para botones creados al vuelo)."""
     return (
         f"QPushButton{{background:{PRIMARIO};color:#FFFFFF;"
-        f"border:1px solid {PRIMARIO};border-radius:8px;"
+        f"border:3px solid {PRIMARIO};border-radius:8px;"
         f"padding:10px 20px;font-size:13px;font-weight:700;font-family:{FUENTE};}}"
         f"QPushButton:hover{{background:{PRIMARIO_HOVER};border-color:{PRIMARIO_HOVER};}}"
         f"QPushButton:disabled{{background:{INPUT_DESHAB_BG};color:{TEXTO_DESHAB};"
@@ -328,7 +382,7 @@ def qss_btn_secundario() -> str:
     """Botón secundario blanco con borde suave (inline)."""
     return (
         f"QPushButton{{background:{CARD};color:{TEXTO};"
-        f"border:1px solid {BORDE};border-radius:8px;"
+        f"border:3px solid {BORDE};border-radius:8px;"
         f"padding:10px 20px;font-size:13px;font-weight:700;font-family:{FUENTE};}}"
         f"QPushButton:hover{{background:{FONDO};border-color:{BORDE_FUERTE};}}"
         f"QPushButton:disabled{{background:{INPUT_DESHAB_BG};color:{TEXTO_DESHAB};"
@@ -352,7 +406,7 @@ def qss_btn_mini(color_bg: str, color_hover: str) -> str:
 def qss_card(radio: int = 8) -> str:
     """Tarjeta blanca con borde suave (inline para QFrame)."""
     return (
-        f"background:{CARD};border:1px solid {BORDE};border-radius:{radio}px;"
+        f"background:{CARD};border:none;border-radius:{radio}px;"
     )
 
 
@@ -360,7 +414,7 @@ def qss_mensaje_card() -> str:
     """Caja de mensaje dentro de modales (padding 16, sin borde negro)."""
     return (
         f"font-size:13px;color:{TEXTO_SEC};padding:16px;background:{CARD};"
-        f"border:1px solid {BORDE};border-radius:8px;font-family:{FUENTE};"
+        f"border:none;border-radius:8px;font-family:{FUENTE};"
     )
 
 

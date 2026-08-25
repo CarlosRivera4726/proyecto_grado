@@ -338,6 +338,7 @@ class CanvasPrueba(QWidget):
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         p.fillRect(self.rect(), QColor(C['fondo']))
 
         if not self.pixmap_scaled or not self.tarea:
@@ -432,7 +433,7 @@ class CanvasPrueba(QWidget):
 class Metrica(QFrame):
     def __init__(self, titulo, unidad, color, parent=None):
         super().__init__(parent)
-        self.setStyleSheet(f"QFrame{{background:{C['card']};border:1px solid {C['borde']};border-radius:10px;}}")
+        self.setStyleSheet(f"QFrame{{background:{C['card']};border:none;border-radius:10px;}}")
         lay = QVBoxLayout(self); lay.setSpacing(2); lay.setContentsMargins(12,10,12,10)
         t = QLabel(titulo.upper())
         t.setStyleSheet(f"color:{C['texto_sec']};font-size:10px;font-weight:700;letter-spacing:0.8px;border:none;background:transparent;")
@@ -531,7 +532,7 @@ class UsuarioWindow(QMainWindow):
         # Barra superior
         barra = QWidget()
         barra.setFixedHeight(56)
-        barra.setStyleSheet(f"background:{C['card']};border-bottom:1px solid {C['borde']};")
+        barra.setStyleSheet(f"background:{C['card']};border-bottom:none;")
         bl = QHBoxLayout(barra); bl.setContentsMargins(20,0,20,0)
         ico = QLabel()
         ico.setPixmap(icono_fitts().pixmap(38, 38))
@@ -539,7 +540,7 @@ class UsuarioWindow(QMainWindow):
 
         self.btn_volver_inicio = QPushButton(" Volver al inicio")
         self.btn_volver_inicio.setIcon(icono_volver("#111827"))
-        self.btn_volver_inicio.setIconSize(QSize(18, 18))
+        self.btn_volver_inicio.setIconSize(QSize(22, 22))
         self.btn_volver_inicio.setObjectName("gris")
         self.btn_volver_inicio.clicked.connect(self._volver_al_inicio)
 
@@ -620,7 +621,7 @@ class UsuarioWindow(QMainWindow):
         self.btn_siguiente = QPushButton("Siguiente")
         self.btn_siguiente.setObjectName("azul")
         self.btn_siguiente.setIcon(icono_avanzar("#111827"))
-        self.btn_siguiente.setIconSize(QSize(16, 16))
+        self.btn_siguiente.setIconSize(QSize(20, 20))
         self.btn_siguiente.iconPosition = Qt.Edge.RightEdge
         self.btn_siguiente.setEnabled(False)
         self.btn_siguiente.clicked.connect(self._siguiente_tarea)
@@ -888,6 +889,11 @@ class UsuarioWindow(QMainWindow):
         completas = bool(self.tareas) and len(self.tareas_completadas) >= len(self.tareas)
         self.btn_csv.setEnabled(completas)
         self.btn_pdf.setEnabled(completas)
+        if completas:
+            # Forzar estilo primario: el stylesheet inline de la barra
+            # superior puede tapar el QSS global de QPushButton#azul
+            self.btn_csv.setStyleSheet(qss_btn_primario())
+            self.btn_pdf.setStyleSheet(qss_btn_primario())
 
     def _reportes_listos(self):
         if not (self.tareas and len(self.tareas_completadas) >= len(self.tareas)):

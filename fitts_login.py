@@ -32,7 +32,7 @@ class BotonVolver(QPushButton):
         self._ico = icono_volver("#111827")
         self._ico_h = icono_volver(PRIMARIO)
         self.setIcon(self._ico)
-        self.setIconSize(QSize(20, 20))
+        self.setIconSize(QSize(24, 24))
 
     def enterEvent(self, e):
         self.setIcon(self._ico_h)
@@ -63,7 +63,7 @@ def _icono_avanzar():
 def _suffix_avanzar(btn):
     """Añade flecha de avance como sufijo (texto izq, icono der)."""
     btn.setIcon(_icono_avanzar())
-    btn.setIconSize(QSize(16, 16))
+    btn.setIconSize(QSize(20, 20))
     btn.iconPosition = Qt.Edge.RightEdge
 
 

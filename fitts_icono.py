@@ -86,7 +86,7 @@ def icono_flecha_atras(color: str = "#FFFFFF", size: int = 64) -> QIcon:
 
 
 def icono_volver(color: str = "#111827", size: int = 40) -> QIcon:
-    """Flecha de retroceso lineal (trazo 2px), centrada y sin relleno."""
+    """Flecha de retroceso lineal (trazo 3px), centrada y sin relleno."""
     px = QPixmap(size, size)
     px.fill(Qt.GlobalColor.transparent)
 
@@ -94,26 +94,26 @@ def icono_volver(color: str = "#111827", size: int = 40) -> QIcon:
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
 
     pen = QPen(QColor(color if color else "#111827"))
-    pen.setWidth(2)
+    pen.setWidth(3)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     p.setPen(pen)
 
     cy = size / 2.0
     # Vástago (línea horizontal a la izquierda)
-    p.drawLine(round(size * 0.63), round(cy), round(size * 0.32), round(cy))
-    # Cabeza (chevron apuntando a la izquierda)
-    p.drawLine(round(size * 0.45), round(cy - size * 0.15),
-               round(size * 0.32), round(cy))
-    p.drawLine(round(size * 0.45), round(cy + size * 0.15),
-               round(size * 0.32), round(cy))
+    p.drawLine(round(size * 0.65), round(cy), round(size * 0.30), round(cy))
+    # Cabeza (chevron apuntando a la izquierda, más amplio)
+    p.drawLine(round(size * 0.48), round(cy - size * 0.22),
+               round(size * 0.30), round(cy))
+    p.drawLine(round(size * 0.48), round(cy + size * 0.22),
+               round(size * 0.30), round(cy))
 
     p.end()
     return QIcon(px)
 
 
 def icono_avanzar(color: str = "#111827", size: int = 40) -> QIcon:
-    """Flecha de avance lineal (trazo 2px), centrada y sin relleno."""
+    """Flecha de avance lineal (trazo 3px), centrada y sin relleno."""
     px = QPixmap(size, size)
     px.fill(Qt.GlobalColor.transparent)
 
@@ -121,19 +121,19 @@ def icono_avanzar(color: str = "#111827", size: int = 40) -> QIcon:
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
 
     pen = QPen(QColor(color if color else "#111827"))
-    pen.setWidth(2)
+    pen.setWidth(3)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     p.setPen(pen)
 
     cy = size / 2.0
     # Vástago (línea horizontal a la derecha)
-    p.drawLine(round(size * 0.37), round(cy), round(size * 0.68), round(cy))
-    # Cabeza (chevron apuntando a la derecha)
-    p.drawLine(round(size * 0.55), round(cy - size * 0.15),
-               round(size * 0.68), round(cy))
-    p.drawLine(round(size * 0.55), round(cy + size * 0.15),
-               round(size * 0.68), round(cy))
+    p.drawLine(round(size * 0.35), round(cy), round(size * 0.70), round(cy))
+    # Cabeza (chevron apuntando a la derecha, más amplio)
+    p.drawLine(round(size * 0.52), round(cy - size * 0.22),
+               round(size * 0.70), round(cy))
+    p.drawLine(round(size * 0.52), round(cy + size * 0.22),
+               round(size * 0.70), round(cy))
 
     p.end()
     return QIcon(px)
