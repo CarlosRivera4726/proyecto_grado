@@ -63,8 +63,8 @@ def _icono_avanzar():
 def _suffix_avanzar(btn):
     """Añade flecha de avance como sufijo (texto izq, icono der)."""
     btn.setIcon(_icono_avanzar())
-    btn.setIconSize(QSize(20, 20))
-    btn.iconPosition = Qt.Edge.RightEdge
+    btn.setIconSize(QSize(18, 18))
+    btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
 
 
 
@@ -89,7 +89,7 @@ class LoginDialog(QDialog):
         lay.addWidget(lbl_t)
 
         # ── Botones ──
-        btn_cancelar = QPushButton("Cancelar")
+        btn_cancelar = QPushButton("Atrás")
         lbl_s.setWordWrap(True)
         lay.addWidget(lbl_s)
 
@@ -107,10 +107,10 @@ class LoginDialog(QDialog):
         
         self.cmb_escolaridad = QComboBox()
         self.cmb_escolaridad.addItems(["Primaria", "Secundaria", "Pregrado", "Posgrado", "Otro"])
-        
+
         self.inp_correo = QLineEdit()
         self.inp_sitioweb = QLineEdit()
-        
+
         self.cmb_navegador = QComboBox()
         self.cmb_navegador.addItems(["Chrome", "Firefox", "Edge", "Safari", "Opera", "Otro"])
         
@@ -135,7 +135,7 @@ class LoginDialog(QDialog):
         lay.addWidget(lbl_s)
 
         fila = QHBoxLayout()
-        btn_cancelar = QPushButton("Cancelar")
+        btn_cancelar = QPushButton("Atrás")
         btn_cancelar.setObjectName("sec")
         btn_cancelar.clicked.connect(self.reject)
         btn_entrar = QPushButton("Entrar")
@@ -208,7 +208,7 @@ class SelectorConjuntoDialog(QDialog):
         lay.addWidget(self.lista, 1)
 
         fila = QHBoxLayout()
-        btn_cancelar = QPushButton("Cancelar")
+        btn_cancelar = QPushButton("Atrás")
         btn_cancelar.setObjectName("sec")
         btn_cancelar.clicked.connect(self.reject)
         btn_sel = QPushButton("Cargar conjunto")
@@ -388,7 +388,7 @@ class DialogoRegistrarPrueba(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Tester — Registrar prueba")
-        self.setFixedSize(440, 245)
+        self.setFixedSize(440, 265)
         self.setStyleSheet(self._ESTILO_MODAL)
         self.setWindowFlags(
             Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
@@ -418,15 +418,19 @@ class DialogoRegistrarPrueba(QDialog):
         lay.addWidget(self.inp)
 
         fila = QHBoxLayout()
-        btn_cancelar = QPushButton("Cancelar")
-        btn_cancelar.setObjectName("btn_cancelar")
+        fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        btn_cancelar = QPushButton("Atrás")
+        btn_cancelar.setObjectName("sec")
+        btn_cancelar.setFixedWidth(170)
         btn_cancelar.clicked.connect(self.reject)
+
         btn_sig = QPushButton("Siguiente")
         _suffix_avanzar(btn_sig)
-        btn_sig.setObjectName("btn_siguiente")
+        btn_sig.setFixedWidth(170)
         btn_sig.clicked.connect(self._siguiente)
+
         fila.addWidget(btn_cancelar)
-        fila.addStretch()
+        fila.addSpacing(20)
         fila.addWidget(btn_sig)
         lay.addLayout(fila)
 
@@ -580,12 +584,12 @@ class DialogInicioTester(QDialog):
 
         btn_importar = QPushButton("Importar")
         btn_importar.setObjectName("sec")
-        btn_importar.setFixedWidth(140)
+        btn_importar.setFixedWidth(170)
         btn_importar.clicked.connect(self._elegir_importar)
 
         btn_registrar = QPushButton("Registrar")
         btn_registrar.setObjectName("sec")
-        btn_registrar.setFixedWidth(140)
+        btn_registrar.setFixedWidth(170)
         btn_registrar.clicked.connect(self._elegir_registrar)
 
         fila_btn.addWidget(btn_importar)
@@ -788,14 +792,14 @@ class DialogoDatosAdicionales(QDialog):
 
         fila = QHBoxLayout()
         fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        btn_atras = QPushButton("Cancelar")
+        btn_atras = QPushButton("Atrás")
         btn_atras.setObjectName("sec")
-        btn_atras.setFixedWidth(140)
+        btn_atras.setFixedWidth(170)
         btn_atras.clicked.connect(self.reject)
 
         btn_sig = QPushButton("Siguiente")
         _suffix_avanzar(btn_sig)
-        btn_sig.setFixedWidth(140)
+        btn_sig.setFixedWidth(170)
         btn_sig.clicked.connect(self._validar)
 
         fila.addWidget(btn_atras)
@@ -809,6 +813,9 @@ class DialogoDatosAdicionales(QDialog):
         if not sitio:
             fitts_toast.mostrar_toast(ventana_modulo, "COMPLETA EL CAMPO SITIO WEB A MEDIR", exito=False)
             return
+        if " " in sitio:
+            fitts_toast.mostrar_toast(ventana_modulo, "FORMATO DE SITIO WEB INVÁLIDO, NO DEBE CONTENER ESPACIOS", exito=False)
+            return
         patron = r'^https://.+\.com$'
         if not re.match(patron, sitio):
             fitts_toast.mostrar_toast(ventana_modulo, "FORMATO DE SITIO WEB INVALIDO, DEBE INICIAR CON https:// Y TERMINAR CON .com", exito=False)
@@ -816,10 +823,104 @@ class DialogoDatosAdicionales(QDialog):
         navegador = self.cmb_navegador.currentText()
         self.datos = {
             "sitio_web": sitio,
-            "navegador_usado": navegador,
+            "navegador": navegador,
             "fecha_evaluacion": self.date_eval.date().toString("yyyy-MM-dd"),
         }
         self.accept()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  DIÁLOGO ESCOLARIDAD Y CORREO — paso intermedio del registro
+# ─────────────────────────────────────────────────────────────────────────────
+class DialogoEscolaridadCorreo(QDialog):
+    """Formulario intermedio: NIVEL DE ESCOLARIDAD, CORREO ELECTRÓNICO.
+    - ATRÁS vuelve al DialogoFormularioRegistro
+    - SIGUIENTE abre DialogoDatosAdicionales"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Formulario de Registro - Nivel de Escolaridad")
+        self.setFixedSize(460, 300)
+        self.setStyleSheet(_ESTILO)
+        self.setWindowFlags(
+            Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
+        )
+        self.datos = {}
+        self._build()
+
+    def closeEvent(self, e):
+        self.done(QDialog.DialogCode.Rejected)
+        e.accept()
+
+    def _build(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 16, 28, 24)
+        lay.setSpacing(12)
+        _fila_back(lay, self.reject)
+
+        titulo = QLabel("Nivel de escolaridad")
+        titulo.setStyleSheet("font-size:18px;font-weight:800; color:#111827;")
+        titulo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(titulo)
+
+        sub = QLabel("Datos académicos")
+        sub.setStyleSheet(qss_subtitulo())
+        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(sub)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        self.cmb_escolaridad = QComboBox()
+        self.cmb_escolaridad.addItems(["Primaria", "Secundaria", "Pregrado", "Posgrado", "Otro"])
+
+        self.inp_correo = QLineEdit()
+        self.inp_correo.setPlaceholderText("correo@ejemplo.com")
+
+        form.addRow("NIVEL DE ESCOLARIDAD", self.cmb_escolaridad)
+        form.addRow("CORREO ELECTRÓNICO", self.inp_correo)
+
+        lay.addLayout(form)
+        lay.addStretch()
+
+        fila = QHBoxLayout()
+        fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        btn_atras = QPushButton("Atrás")
+        btn_atras.setObjectName("sec")
+        btn_atras.setFixedWidth(170)
+        btn_atras.clicked.connect(self.reject)
+
+        btn_sig = QPushButton("Siguiente")
+        _suffix_avanzar(btn_sig)
+        btn_sig.setFixedWidth(170)
+        btn_sig.clicked.connect(self._validar)
+
+        fila.addWidget(btn_atras)
+        fila.addSpacing(20)
+        fila.addWidget(btn_sig)
+        lay.addLayout(fila)
+
+    def _validar(self):
+        ventana_modulo = self.parent() or self
+        if not self.inp_correo.text().strip():
+            fitts_toast.mostrar_toast(ventana_modulo, "COMPLETA EL CAMPO CORREO ELECTRÓNICO", exito=False)
+            return
+        correo = self.inp_correo.text().strip()
+        if " " in correo:
+            fitts_toast.mostrar_toast(ventana_modulo, "EL CORREO ELECTRÓNICO NO DEBE CONTENER ESPACIOS", exito=False)
+            return
+        patron_correo = r'^[\w\.-]+@(gmail\.com|unimayor\.edu\.co)$'
+        if not re.match(patron_correo, correo):
+            fitts_toast.mostrar_toast(ventana_modulo, "FORMATO DE CORREO ELECTRÓNICO INVÁLIDO, DEBE TERMINAR EN @gmail.com O @unimayor.edu.co", exito=False)
+            return
+        self.datos = {
+            "escolaridad": self.cmb_escolaridad.currentText(),
+            "correo": correo,
+        }
+        dlg = DialogoDatosAdicionales(self.parent() or self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.datos.update(dlg.datos)
+            self.accept()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -879,14 +980,14 @@ class DialogoFormularioRegistro(QDialog):
 
         fila = QHBoxLayout()
         fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        btn_atras = QPushButton("Cancelar")
+        btn_atras = QPushButton("Atrás")
         btn_atras.setObjectName("sec")
-        btn_atras.setFixedWidth(140)
+        btn_atras.setFixedWidth(170)
         btn_atras.clicked.connect(self.reject)
 
         btn_sig = QPushButton("Siguiente")
         _suffix_avanzar(btn_sig)
-        btn_sig.setFixedWidth(140)
+        btn_sig.setFixedWidth(170)
         btn_sig.clicked.connect(self._validar)
 
         fila.addWidget(btn_atras)
@@ -909,7 +1010,7 @@ class DialogoFormularioRegistro(QDialog):
             "edad": self.inp_edad.value(),
         }
 
-        dlg = DialogoDatosAdicionales(self.parent() or self)
+        dlg = DialogoEscolaridadCorreo(self.parent() or self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.datos.update(dlg.datos)
             self.accept()

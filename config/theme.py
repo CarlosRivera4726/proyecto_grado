@@ -17,6 +17,7 @@ Uso:
 # ─────────────────────────────────────────────────────────────
 #  TOKENS — COLOR
 # ─────────────────────────────────────────────────────────────
+from PyQt6.QtGui import QIcon
 FONDO          = "#F7F7F8"   # fondo general de ventanas
 CARD           = "#FFFFFF"   # tarjetas / paneles elevados
 BORDE          = "#E5E7EB"   # borde suave (cards, inputs, divisores)
@@ -171,13 +172,123 @@ QPushButton#btn_back:hover {{
 QPushButton#btn_back:pressed {{ background: {BORDE}; }}
 """
 
+# ─────────────────────────────────────────────────────────────
+#  ICONOS DROPDOWN — PNGs generados una sola vez en temp.
+#  (se usan en QSS con url(), solo en ::down-arrow → nunca en ítems)
+#  Se usa QImage (no requiere QGuiApplication, safe al importar).
+# ─────────────────────────────────────────────────────────────
+def _ruta_chevron() -> str:
+    """Chevron▼ para QComboBox."""
+    import os
+    import tempfile
+    ruta = os.path.join(tempfile.gettempdir(), "fitts_chevron.png")
+    if not os.path.exists(ruta):
+        from PyQt6.QtGui import QImage, QPainter, QColor, QPen
+        from PyQt6.QtCore import Qt
+        size = 14
+        img = QImage(size, size, QImage.Format.Format_ARGB32)
+        img.fill(Qt.GlobalColor.transparent)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor(TEXTO_SEC))
+        pen.setWidth(2)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        cx = size // 2
+        p.drawLine(cx - 3, size // 2 - 2, cx, size // 2 + 1)
+        p.drawLine(cx, size // 2 + 1, cx + 3, size // 2 - 2)
+        p.end()
+        img.save(ruta, "PNG")
+    return ruta.replace("\\", "/")
+
+
+def _ruta_calendario() -> str:
+    """Icono de calendario para QDateEdit."""
+    import os
+    import tempfile
+    ruta = os.path.join(tempfile.gettempdir(), "fitts_calendario.png")
+    if not os.path.exists(ruta):
+        from PyQt6.QtGui import QImage, QPainter, QColor, QPen, QBrush
+        from PyQt6.QtCore import Qt
+        size = 16
+        img = QImage(size, size, QImage.Format.Format_ARGB32)
+        img.fill(Qt.GlobalColor.transparent)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        # Cuerpo del calendario (rect con esquinas suaves)
+        rect_color = QColor(TEXTO_SEC)
+        p.setPen(QPen(rect_color, 1.4))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(2, 4, size - 4, size - 5, 2, 2)
+        # Cabecera (banda superior coloreada)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(PRIMARIO))
+        p.drawRoundedRect(2, 4, size - 4, 4, 2, 2)
+        # Clip inferior para que la cabecera quede recta en la base
+        p.setBrush(QColor(PRIMARIO))
+        p.drawRect(2, 6, size - 4, 2)
+        # Anillas / bindings (pequeños ticks arriba)
+        p.setPen(QPen(rect_color, 1.6))
+        p.drawLine(5, 2, 5, 5)
+        p.drawLine(11, 2, 11, 5)
+        # Día destacado (punto dentro del calendario)
+        p.setBrush(QColor(PRIMARIO))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawEllipse(int(size / 2) - 1, int(size / 2) + 1, 2, 2)
+        p.end()
+        img.save(ruta, "PNG")
+    return ruta.replace("\\", "/")
+
+
+_CHEVRON_URL = _ruta_chevron()
+_CALENDAR_URL = _ruta_calendario()
+
+
+def _ruta_chevron_dir(direccion: int) -> str:
+    """Chevron apuntando a la izquierda (-1) o derecha (1), para los
+    botones de navegación del calendario. Garantiza centrado vertical."""
+    import os
+    import tempfile
+    nombre = "fitts_chevron_izq.png" if direccion < 0 else "fitts_chevron_der.png"
+    ruta = os.path.join(tempfile.gettempdir(), nombre)
+    if not os.path.exists(ruta):
+        from PyQt6.QtGui import QImage, QPainter, QColor, QPen
+        from PyQt6.QtCore import Qt
+        size = 14
+        img = QImage(size, size, QImage.Format.Format_ARGB32)
+        img.fill(Qt.GlobalColor.transparent)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor(PRIMARIO))
+        pen.setWidth(2)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        cx = size // 2
+        cy = size // 2
+        if direccion < 0:
+            p.drawLine(cx + 3, cy - 3, cx - 2, cy)
+            p.drawLine(cx - 2, cy, cx + 3, cy + 3)
+        else:
+            p.drawLine(cx - 3, cy - 3, cx + 2, cy)
+            p.drawLine(cx + 2, cy, cx - 3, cy + 3)
+        p.end()
+        img.save(ruta, "PNG")
+    return ruta.replace("\\", "/")
+
+
+_CHEVRON_IZQ_URL = _ruta_chevron_dir(-1)
+_CHEVRON_DER_URL = _ruta_chevron_dir(1)
+
+
 _QSS_INPUTS = f"""
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QDateEdit {{
     background: {CARD};
     border: none;
     border-radius: 8px;
     color: {TEXTO};
-    padding: 10px 14px;
+    padding: 8px 14px;
     font-size: 13px;
     font-weight: 600;
     selection-background-color: {PRIMARIO};
@@ -188,16 +299,14 @@ QComboBox:focus, QDateEdit:focus {{
 }}
 QComboBox::drop-down {{
     border: none;
-    width: 32px;
+    width: 28px;
     subcontrol-origin: padding;
     subcontrol-position: center right;
 }}
 QComboBox::down-arrow {{
-    image: none;
-    border-left: 5px solid transparent;
-    border-right: 5px solid transparent;
-    border-top: 6px solid {TEXTO_SEC};
-    margin-right: 8px;
+    image: url("{_CHEVRON_URL}");
+    width: 14px;
+    height: 14px;
 }}
 QComboBox QAbstractItemView {{
     background: {CARD};
@@ -213,38 +322,69 @@ QDateEdit::drop-down {{
     subcontrol-position: center right;
 }}
 QDateEdit::down-arrow {{
-    image: none;
-    border-left: 5px solid transparent;
-    border-right: 5px solid transparent;
-    border-top: 6px solid {TEXTO_SEC};
-    margin-right: 8px;
+    image: url("{_CALENDAR_URL}");
+    width: 16px;
+    height: 16px;
 }}
 QCalendarWidget {{
     background: {CARD};
-    border: none;
-    border-radius: 8px;
+    border: 1px solid {BORDE};
+    border-radius: 10px;
+    padding: 4px;
 }}
 QCalendarWidget QToolButton {{
-    color: {TEXTO};
+    color: {PRIMARIO};
     background: transparent;
     font-weight: 700;
+    font-size: 13px;
+    padding: 6px 10px;
+    border: none;
+    border-radius: 6px;
+    min-height: 30px;
 }}
 QCalendarWidget QToolButton:hover {{
     background: {AZUL_TINTE};
-    border-radius: 4px;
 }}
-QCalendarWidget QToolButton#qt_calendar_prevmonth {{
-    qproperty-icon: none;
-    qproperty-text: "<";
+QCalendarWidget QToolButton#qt_calendar_prevmonth,
+QCalendarWidget QToolButton#qt_calendar_nextmonth {{
+    qproperty-icon: url("{_CHEVRON_IZQ_URL}");
+    qproperty-iconSize: 14px 14px;
+    qproperty-toolButtonStyle: ToolButtonIconOnly;
+    color: {PRIMARIO};
+    min-width: 30px;
+    min-height: 30px;
+    padding: 0px;
 }}
 QCalendarWidget QToolButton#qt_calendar_nextmonth {{
-    qproperty-icon: none;
-    qproperty-text: ">";
+    qproperty-icon: url("{_CHEVRON_DER_URL}");
+}}
+QCalendarWidget QToolButton#qt_calendar_monthbutton,
+QCalendarWidget QToolButton#qt_calendar_yearbutton {{
+    color: {PRIMARIO};
+    font-size: 14px;
 }}
 QCalendarWidget QAbstractItemView {{
+    background: {CARD};
     selection-background-color: {PRIMARIO};
     selection-color: #FFFFFF;
     border: none;
+    gridline-color: transparent;
+    outline: none;
+}}
+QCalendarWidget QAbstractItemView:enabled {{
+    color: {TEXTO};
+    font-size: 13px;
+}}
+QCalendarWidget QAbstractItemView:disabled {{
+    color: {TEXTO_TER};
+}}
+QCalendarWidget QHeaderView::section {{
+    background: {AZUL_TINTE};
+    color: {PRIMARIO};
+    font-weight: 700;
+    font-size: 12px;
+    border: none;
+    padding: 6px 0;
 }}
 QCheckBox, QRadioButton {{ color: {TEXTO}; background: transparent; }}
 """

@@ -318,7 +318,7 @@ class CanvasConfig(QWidget):
             if lbl_bg.bottom() > self.height() - 10:
                 lbl_bg.moveBottom(rw.y() - 8)
 
-            p.setPen(QPen(QColor(255, 255, 255, 30), 1)) # Borde sutil
+            p.setPen(QPen(QColor(C['objetivo']), 1)) # Borde color objetivo
             p.setBrush(QColor(30, 30, 32, 230)) # Fondo oscuro
             p.drawRoundedRect(lbl_bg, 6, 6)
             
@@ -361,7 +361,7 @@ class CanvasConfig(QWidget):
             if lbl_bg.bottom() > self.height() - 10:
                 lbl_bg.moveBottom(y - 8)
 
-            p.setPen(QPen(QColor(255, 255, 255, 30), 1))
+            p.setPen(QPen(QColor(C['objetivo']), 1))
             p.setBrush(QColor(30, 30, 32, 230))
             p.drawRoundedRect(lbl_bg, 6, 6)
             
@@ -411,20 +411,6 @@ class CanvasConfig(QWidget):
             p.setPen(QColor("white"))
             p.setFont(QFont("Inter", 9, QFont.Weight.Bold))
             p.drawText(la, Qt.AlignmentFlag.AlignCenter, f"A={A:.0f}px")
-            # Etiqueta W_proj
-            W = w_menor(ro.width(), ro.height())
-            rw_rect = QRect(
-                int(ro.x()*self.escala+off.x()),
-                int(ro.y()*self.escala+off.y()),
-                int(ro.width()*self.escala),
-                int(ro.height()*self.escala),
-            )
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(C['naranja']))
-            lw = QRect(rw_rect.x(), rw_rect.bottom()+6, 110, 18)
-            p.drawRoundedRect(lw, 4, 4)
-            p.setPen(QColor("white"))
-            p.drawText(lw, Qt.AlignmentFlag.AlignCenter, f"W={W:.1f}px")
 
         # ── Overlay de instrucción de modo ──
         if self.modo in (self.MODO_OBJETIVO, self.MODO_INICIO):
@@ -915,13 +901,11 @@ class TesterWindow(QMainWindow):
     def _editar_tarea(self, idx):
         if idx < 0 or idx >= len(self.tareas): return
         t = self.tareas[idx]
-        px = self._pixmaps.get(idx)
-        if px is None or px.isNull():
-            fitts_toast.mostrar_toast(
-                self, "ESTA TAREA NO TIENE IMAGEN CARGADA EN MEMORIA", exito=False)
-            return
         if self._tarea_editando is not None:
-            self._restaurar_tarea_editando()
+            fitts_toast.mostrar_toast(
+                self, "GUARDA LA TAREA ACTUAL ANTES DE EDITAR OTRA", exito=False)
+            return
+        px = self._pixmaps[idx]
         px.setDevicePixelRatio(1.0)
 
         # La tarea sale del listado TAREAS CONFIGURADAS mientras se edita
@@ -1011,6 +995,7 @@ class TesterWindow(QMainWindow):
             return
         self.tareas.pop(idx)
         self._pixmaps.pop(idx, None)
+        self._pixmaps = {i: px for i, (_, px) in enumerate(sorted(self._pixmaps.items()))}
         fitts_toast.mostrar_toast(self, "LA TAREA HA SIDO ELIMINADA CON ÉXITO")
         self._refrescar_lista_tareas()
         if self._editando_idx == idx:
@@ -1163,8 +1148,9 @@ class TesterWindow(QMainWindow):
         self._pixmaps.clear()
 
         try:
+            idx = 0
+            primer_px = None
             for i, t in enumerate(tareas_raw):
-                self.tareas.append(t)
                 # Intentar cargar la imagen referenciada
                 px = QPixmap()
                 # 1) imagen embebida en base64
@@ -1177,7 +1163,15 @@ class TesterWindow(QMainWindow):
                     if img_rel:
                         px = QPixmap(os.path.join(dir_json, img_rel))
                 if not px.isNull():
-                    self._pixmaps[i] = px
+                    if primer_px is None:
+                        primer_px = px
+                    self.tareas.append(t)
+                    self._pixmaps[idx] = px
+                    idx += 1
+                elif primer_px is not None:
+                    self.tareas.append(t)
+                    self._pixmaps[idx] = primer_px
+                    idx += 1
 
             self._refrescar_lista_tareas()
 
@@ -1334,18 +1328,26 @@ class TesterWindow(QMainWindow):
         self.conjunto_cargado_nom   = conjunto.get("nombre", "")
         self._mongo_modo            = True
 
+        idx = 0
+        primer_px = None
         for i, t in enumerate(conjunto.get("tareas", [])):
             tc  = dict(t)
             b64 = tc.get("imagen_b64", "")
             if not tc.get("imagen"):
                 tc["imagen"] = tc.get("nombre", f"tarea_{i}")
+            px = QPixmap()
             if b64:
-                px = QPixmap()
                 px.loadFromData(base64.b64decode(b64))
-                self._pixmaps[i] = px if not px.isNull() else None
-            else:
-                self._pixmaps[i] = None
-            self.tareas.append(tc)
+            if not px.isNull():
+                if primer_px is None:
+                    primer_px = px
+                self.tareas.append(tc)
+                self._pixmaps[idx] = px
+                idx += 1
+            elif primer_px is not None:
+                self.tareas.append(tc)
+                self._pixmaps[idx] = primer_px
+                idx += 1
 
         self._refrescar_lista_tareas()
         self._actualizar_banner_conjunto()

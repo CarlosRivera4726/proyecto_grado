@@ -90,7 +90,11 @@ class CanvasPrueba(QWidget):
 
     def _on_timeout(self):
         if self.fase == self.FASE_MOVER:
-            self._finalizar_tarea(exito=False, timeout=True)
+            self._finalizar_tarea(timeout=True)
+            if MONGO_OK:
+                from fitts_login import DialogoTiempoAgotado
+                dlg = DialogoTiempoAgotado(self.window())
+                dlg.exec()
 
     def _tick_parpadeo(self):
         self.parpadeo = not self.parpadeo
@@ -109,15 +113,16 @@ class CanvasPrueba(QWidget):
         self.update()
 
     def iniciar_directo(self):
-        """Mueve cursor al punto inicial y arranca el cronómetro sin clic previo."""
+        """Mueve cursor al punto inicial. El cronómetro arranca en el primer
+        mouse move (no en el clic en objetivo)."""
         if self.fase != self.FASE_ESPERA or not self.tarea:
             return
         ix, iy = self.tarea["ini_x"], self.tarea["ini_y"]
         iw = self._a_widget(ix, iy)
         QCursor.setPos(self.mapToGlobal(iw))
-        self.t_inicio     = time.perf_counter()
+        self.t_inicio     = 0
         self.trayectoria  = [QPointF(ix, iy)]
-        self.tiempos_tray = [self.t_inicio]
+        self.tiempos_tray = [0.0]
         self.clics        = []
         self._lock_mouse  = False
         self.resultado    = None
@@ -152,7 +157,8 @@ class CanvasPrueba(QWidget):
         off = self._offset()
         return QPoint(int(x*self.escala+off.x()), int(y*self.escala+off.y()))
 
-    def _finalizar_tarea(self, exito=False, timeout=False):
+    def _finalizar_tarea(self, timeout=False):
+        """Finaliza por timeout. Sin éxito/fallo."""
         if not self.tarea:
             return
         t_fin = time.perf_counter()
@@ -161,9 +167,9 @@ class CanvasPrueba(QWidget):
         W = self.tarea.get("W", 0)
         ID = calc_ID(A, W)
         mt_t = calc_MT(A, W)
+        tiempos_relativos = [t - self.t_inicio for t in self.tiempos_tray] if self.t_inicio else []
         self.resultado = {
             "nombre": self.tarea.get("nombre", ""),
-            "exito": exito,
             "timeout": timeout,
             "A": A,
             "W": W,
@@ -172,12 +178,16 @@ class CanvasPrueba(QWidget):
             "mt_real": tiempo_ms,
             "delta": tiempo_ms - mt_t,
             "trayectoria": [(p.x(), p.y()) for p in self.trayectoria],
+            "tiempos_tray": tiempos_relativos,
             "clic_x": 0,
             "clic_y": 0,
             "clics_posiciones": self.clics,
             "cantidad_clics": len(self.clics),
             "heatmap": None,
         }
+        hm = self._generar_heatmap()
+        if hm:
+            self.resultado["heatmap"] = hm
         self.fase = self.FASE_FIN
         self._timer_timeout.stop()
         self.prueba_completada.emit(self.resultado)
@@ -189,6 +199,10 @@ class CanvasPrueba(QWidget):
             QCursor.setPos(self.mapToGlobal(self._lock_pos))
             return
         if self.fase == self.FASE_MOVER:
+            # Primer mouse move arranca el cronómetro
+            if self.t_inicio == 0:
+                self.t_inicio = time.perf_counter()
+                self.tiempos_tray[0] = self.t_inicio
             pt = self._a_original(self.mouse_w)
             self.trayectoria.append(pt)
             self.tiempos_tray.append(time.perf_counter())
@@ -200,57 +214,78 @@ class CanvasPrueba(QWidget):
         po = self._a_original(p)
 
         if self.fase == self.FASE_MOVER:
+            # Solo registra el clic; la tarea termina con "Siguiente"
             self.clics.append((po.x(), po.y()))
-            
-            # ¿Está en el objetivo?
-            ox = self.tarea["obj_x"]; oy = self.tarea["obj_y"]
-            ow = self.tarea["obj_w"]; oh = self.tarea["obj_h"]
-            exito = (ox <= po.x() <= ox+ow) and (oy <= po.y() <= oy+oh)
-
-            if exito:
-                t_fin     = time.perf_counter()
-                tiempo_ms = (t_fin - self.t_inicio) * 1000
-                self.trayectoria.append(po)
-                self.tiempos_tray.append(t_fin)
-
-                A  = self.tarea["A"]
-                W  = self.tarea["W"]
-                ID = calc_ID(A, W)
-                mt_t = calc_MT(A, W)
-
-                self.resultado = {
-                    "nombre":     self.tarea["nombre"],
-                    "exito":      exito,
-                    "A":          A,
-                    "W":          W,
-                    "ID":         ID,
-                    "mt_teorico": mt_t,
-                    "mt_real":    tiempo_ms,
-                    "delta":      tiempo_ms - mt_t,
-                    "trayectoria": [(p.x(), p.y()) for p in self.trayectoria],
-                    "clic_x":     po.x(),
-                    "clic_y":     po.y(),
-                    "clics_posiciones": self.clics,
-                    "cantidad_clics": len(self.clics),
-                    "heatmap":    None,
-                }
-                # Generar mapa de calor
-                hm_path = self._generar_heatmap()
-                if hm_path:
-                    self.resultado["heatmap"] = hm_path
-
-                self.fase = self.FASE_FIN
-                self.prueba_completada.emit(self.resultado)
-            
             self.update()
 
+    def finalizar(self):
+        """Finaliza la tarea al clickear 'Siguiente'."""
+        if self.fase != self.FASE_MOVER or not self.tarea:
+            return
+        t_fin = time.perf_counter()
+        tiempo_ms = (t_fin - self.t_inicio) * 1000 if self.t_inicio else 0
+        A  = self.tarea.get("A", 0)
+        W  = self.tarea.get("W", 0)
+        ID = calc_ID(A, W)
+        mt_t = calc_MT(A, W)
+
+        tiempos_relativos = [t - self.t_inicio for t in self.tiempos_tray] if self.t_inicio else []
+
+        self.resultado = {
+            "nombre": self.tarea.get("nombre", ""),
+            "A": A, "W": W, "ID": ID,
+            "mt_teorico": mt_t,
+            "mt_real": tiempo_ms,
+            "delta": tiempo_ms - mt_t,
+            "trayectoria": [(p.x(), p.y()) for p in self.trayectoria],
+            "tiempos_tray": tiempos_relativos,
+            "clic_x": 0, "clic_y": 0,
+            "clics_posiciones": self.clics,
+            "cantidad_clics": len(self.clics),
+            "heatmap": None,
+        }
+        hm = self._generar_heatmap()
+        if hm:
+            self.resultado["heatmap"] = hm
+
+        self.fase = self.FASE_FIN
+        self._timer_timeout.stop()
+        self.prueba_completada.emit(self.resultado)
+
     # ── Generación de heatmap ───────────────────────────────────────
+    def _interpolate_trajectory(self, spacing=4.0):
+        """Interpola la trayectoria cada ~spacing px para evitar huecos
+        cuando el mouse se mueve rápido. Cada punto recibe dt proporcional
+        al segmento que lo genera."""
+        pts = [(p.x(), p.y()) for p in self.trayectoria]
+        ts  = list(self.tiempos_tray)
+        if len(pts) < 2:
+            return [(pts[0][0], pts[0][1], 0.0)] if pts else []
+        out = []
+        for i in range(1, len(pts)):
+            x0, y0 = pts[i - 1]
+            x1, y1 = pts[i]
+            dt = ts[i] - ts[i - 1]
+            L  = math.hypot(x1 - x0, y1 - y0)
+            n  = max(1, int(L / spacing))
+            seg = dt / n
+            for k in range(n):
+                f = k / n
+                out.append((x0 + (x1 - x0) * f,
+                            y0 + (y1 - y0) * f,
+                            seg))
+        # Punto final del último segmento
+        out.append((pts[-1][0], pts[-1][1], 0.0))
+        return out
+
     def _generar_heatmap(self):
         """Genera una imagen de mapa de calor basada en la trayectoria
-        y el tiempo que el mouse permaneció en cada zona.
+        interpolada y el tiempo que el mouse permaneció en cada zona.
         Rojo = más tiempo, Verde = menos tiempo."""
         if not self.pixmap_original or len(self.trayectoria) < 2:
             return None
+
+        traj = self._interpolate_trajectory()
 
         orig_w = self.pixmap_original.width()
         orig_h = self.pixmap_original.height()
@@ -261,13 +296,13 @@ class CanvasPrueba(QWidget):
         h = int(orig_h * scale)
 
         heat = np.zeros((h, w), dtype=np.float64)
-        radio = max(12, int(25 * scale))  # radio de Gauss
+        radio = max(20, int(50 * scale))  # radio de Gauss
 
-        # Calcular tiempo entre puntos consecutivos
-        for i in range(1, len(self.trayectoria)):
-            px = self.trayectoria[i].x() * scale
-            py = self.trayectoria[i].y() * scale
-            dt = self.tiempos_tray[i] - self.tiempos_tray[i - 1]  # segundos
+        # Calcular tiempo entre puntos consecutivos (incluye primer punto)
+        for i in range(len(traj)):
+            px = traj[i][0] * scale
+            py = traj[i][1] * scale
+            dt = traj[i][2]  # segundos
 
             # Coordenadas enteras
             cx, cy = int(px), int(py)
@@ -281,7 +316,7 @@ class CanvasPrueba(QWidget):
                 for xx in range(x0, x1):
                     d2 = (xx - cx)**2 + (yy - cy)**2
                     if d2 <= radio * radio:
-                        val = dt * math.exp(-d2 / (2.0 * (radio / 2.5)**2))
+                        val = dt * math.exp(-d2 / (2.0 * (radio / 2.0)**2))
                         heat[yy, xx] += val
 
         max_val = heat.max()
@@ -309,7 +344,7 @@ class CanvasPrueba(QWidget):
         for yy in range(h):
             for xx in range(w):
                 v = heat[yy, xx]
-                if v < 0.01:
+                if v < 0.005:
                     continue
                 # Gradiente: verde(0) → amarillo(0.5) → rojo(1)
                 if v < 0.5:
@@ -364,9 +399,7 @@ class CanvasPrueba(QWidget):
                 int(ox*self.escala+off.x()), int(oy*self.escala+off.y()),
                 int(ow*self.escala),         int(oh*self.escala)
             )
-            col_obj = QColor(
-                C['exito'] if (self.resultado and self.resultado["exito"]) else C['rojo']
-            )
+            col_obj = QColor(C['objetivo'])
             col_obj.setAlpha(255)
             p.setPen(QPen(col_obj, 2))
             p.setBrush(QColor(col_obj.red(), col_obj.green(), col_obj.blue(), 50))
@@ -376,11 +409,9 @@ class CanvasPrueba(QWidget):
             p.drawLine(cx_w-10, cy_w, cx_w+10, cy_w)
             p.drawLine(cx_w, cy_w-10, cx_w, cy_w+10)
 
-        # Trayectoria
+        # Trayectoria (un solo color, sin éxito/fallo)
         if len(self.trayectoria) >= 2:
-            color_tray = QColor(C['tray_fin'] if (self.resultado and self.resultado["exito"])
-                                else C['tray_fallo'] if self.resultado
-                                else C['tray_inicio'])
+            color_tray = QColor(C['tray_inicio'])
             for i in range(1, len(self.trayectoria)):
                 p0 = self.trayectoria[i-1]
                 p1 = self.trayectoria[i]
@@ -392,23 +423,14 @@ class CanvasPrueba(QWidget):
                     self._a_widget(p1.x(), p1.y())
                 )
 
-        # Punto de clic final
-        if self.resultado:
-            cw = self._a_widget(self.resultado["clic_x"], self.resultado["clic_y"])
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(C['exito'] if self.resultado["exito"] else C['rojo']))
-            p.drawEllipse(cw, 6, 6)
-
         # Instrucción
         if self.fase == self.FASE_ESPERA:
             self._instruccion(p, "Presiona  ▶ Iniciar Tarea  para comenzar")
         elif self.fase == self.FASE_MOVER:
             self._instruccion(p, "② ¡Mueve al OBJETIVO y haz clic lo más rápido posible!")
         elif self.fase == self.FASE_FIN and self.resultado:
-            exito = self.resultado["exito"]
-            msg   = f"{'✓ ÉXITO' if exito else '✗ FALLO'} — MT Real: {self.resultado['mt_real']:.0f} ms  |  MT Teórico: {self.resultado['mt_teorico']:.0f} ms"
-            color = C['exito'] if exito else C['rojo']
-            self._instruccion(p, msg, color)
+            msg   = f"Tarea completada — MT Real: {self.resultado['mt_real']:.0f} ms  |  MT Teórico: {self.resultado['mt_teorico']:.0f} ms"
+            self._instruccion(p, msg, C['texto'])
 
         # Cursor mientras se mueve
         if self.fase == self.FASE_MOVER:
@@ -531,7 +553,7 @@ class UsuarioWindow(QMainWindow):
 
         # Barra superior
         barra = QWidget()
-        barra.setFixedHeight(56)
+        barra.setFixedHeight(70)
         barra.setStyleSheet(f"background:{C['card']};border-bottom:none;")
         bl = QHBoxLayout(barra); bl.setContentsMargins(20,0,20,0)
         ico = QLabel()
@@ -541,6 +563,10 @@ class UsuarioWindow(QMainWindow):
         self.btn_volver_inicio = QPushButton(" Volver al inicio")
         self.btn_volver_inicio.setIcon(icono_volver("#111827"))
         self.btn_volver_inicio.setIconSize(QSize(22, 22))
+        self.btn_volver_inicio.setFixedHeight(50)
+        self.btn_volver_inicio.setStyleSheet(
+            "QPushButton#gris { border: 3px solid #E5E7EB; border-radius: 8px;}"
+        )
         self.btn_volver_inicio.setObjectName("gris")
         self.btn_volver_inicio.clicked.connect(self._volver_al_inicio)
 
@@ -648,6 +674,7 @@ class UsuarioWindow(QMainWindow):
         )
         if not ruta: return None
         self.dir_json = os.path.dirname(ruta)
+        self.conjunto_actual_nom = ""
         try:
             with open(ruta, encoding="utf-8") as f:
                 data = json.load(f)
@@ -657,6 +684,7 @@ class UsuarioWindow(QMainWindow):
             return False
 
         self.tareas    = data.get("tareas", [])
+        self.conjunto_actual_nom = data.get("nombre_conjunto", "")
         if not self.tareas:
             fitts_toast.mostrar_toast(
                 self, "IMPORTE UN JSON QUE NO ESTE VACIO O CORRUPTO", exito=False)
@@ -736,6 +764,8 @@ class UsuarioWindow(QMainWindow):
             return
 
         self.canvas.iniciar_directo()
+        # La tarea termina con "Siguiente", no con clic en objetivo
+        self.btn_siguiente.setEnabled(True)
 
     def _repetir(self):
         idx = self.idx_actual
@@ -744,6 +774,9 @@ class UsuarioWindow(QMainWindow):
             self._iniciar_prueba()
 
     def _siguiente_tarea(self):
+        # Finalizar tarea actual si aún está en progreso
+        if self.canvas.fase == CanvasPrueba.FASE_MOVER:
+            self.canvas.finalizar()
         siguiente = self.idx_actual + 1
         if siguiente < len(self.tareas):
             self.lista_tareas.setCurrentRow(siguiente)
@@ -763,17 +796,13 @@ class UsuarioWindow(QMainWindow):
         self.resultados.append(res)
         self.tareas_completadas.add(self.idx_actual)
         self._actualizar_botones_reporte()
-        self.m_mtr.set(f"{res['mt_real']:.0f}",
-                       C['exito'] if res['exito'] else C['rojo'])
+        self.m_mtr.set(f"{res['mt_real']:.0f}")
         dif = res['delta']
         self.m_dif.set(f"{dif:+.0f}",
                        C['exito'] if dif <= 0 else C['amarillo'])
         self.btn_repetir.setEnabled(True)
         self.btn_siguiente.setEnabled(True)
-        if res.get("timeout"):
-            from PyQt6.QtWidgets import QDialog
-            dlg = fitts_login.DialogoTiempoAgotado(self)
-            dlg.exec()
+        self.btn_iniciar.setEnabled(True)
 
 
         # Guardar resultado en MongoDB si hay sesión activa
@@ -781,7 +810,7 @@ class UsuarioWindow(QMainWindow):
             try:
                 resultado_clean = {
                     k: v for k, v in res.items()
-                    if k not in ("heatmap", "trayectoria")
+                    if k not in ("heatmap", "trayectoria", "tiempos_tray")
                 }
                 fitts_db.guardar_resultado(
                     self.conjunto_actual_id,
@@ -795,12 +824,9 @@ class UsuarioWindow(QMainWindow):
         # Marcar tarea completada en la lista
         item_lista = self.lista_tareas.item(self.idx_actual)
         if item_lista:
-            icono = "✓ " if res['exito'] else "✗ "
             nombre = self.tareas[self.idx_actual]['nombre']
-            item_lista.setText(f"  {icono}{nombre}")
-            item_lista.setForeground(
-                QColor(C['exito'] if res['exito'] else C['rojo'])
-            )
+            item_lista.setText(f"  ✓ {nombre}")
+            item_lista.setForeground(QColor(C['exito']))
 
 
     # ─────────────────────────────────────────────────────────
@@ -918,13 +944,14 @@ class UsuarioWindow(QMainWindow):
             import csv as csv_mod
             with open(ruta, "w", encoding="utf-8-sig", newline="") as f:
                 writer = csv_mod.writer(f)
-                # Metadatos
+                # Sección 1: metadatos
                 writer.writerow(["Prueba", self.conjunto_actual_nom or ""])
                 writer.writerow(["Usuario", self.usuario_actual or ""])
+                writer.writerow(["Fecha", datetime.now().strftime("%d/%m/%Y %H:%M:%S")])
                 writer.writerow([])
-                # Cabecera métricas de prueba por tarea
+                # Sección 2: configuración de tareas
                 writer.writerow(["Tarea","Inicio_X","Inicio_Y","Obj_X","Obj_Y","Obj_W","Obj_H","A (px)","W (px)","ID (bits)"])
-                for i, t in enumerate(self.tareas):
+                for t in self.tareas:
                     A = t.get("A", "")
                     W = t.get("W", "")
                     ID = t.get("ID", "")
@@ -939,21 +966,19 @@ class UsuarioWindow(QMainWindow):
                         A, W, ID
                     ])
                 writer.writerow([])
-                # Resultados
-                writer.writerow(["Tarea","Exito","Cantidad_Clics","Trayectoria_X","Trayectoria_Y","MT_Real (ms)","MT_Teorico (ms)","Delta (ms)"])
+                # Sección 3: resultados
+                writer.writerow(["Tarea","Tiempo (ms)","MT Teórico (ms)","Δ (ms)","Clics","Puntos_Trayectoria","Duracion_Trayectoria (s)"])
                 for r in self.resultados:
-                    tray = r.get("trayectoria", [])
-                    xs = ";".join(str(p[0]) for p in tray)
-                    ys = ";".join(str(p[1]) for p in tray)
+                    tt = r.get("tiempos_tray", [])
+                    duracion = tt[-1] if tt else (r.get("mt_real", 0) / 1000.0)
                     writer.writerow([
                         r.get("nombre",""),
-                        "Exito" if r.get("exito") else "Fallo",
-                        r.get("cantidad_clics", ""),
-                        xs,
-                        ys,
                         f"{r.get('mt_real',0):.1f}",
                         f"{r.get('mt_teorico',0):.1f}",
-                        f"{r.get('delta',0):+.1f}"
+                        f"{r.get('delta',0):+.1f}",
+                        r.get("cantidad_clics", ""),
+                        len(r.get("trayectoria", [])),
+                        f"{duracion:.3f}"
                     ])
             fitts_toast.mostrar_toast(
                 self, f"REPORTE CSV GUARDADO EN:\n{ruta}")
@@ -990,32 +1015,106 @@ class UsuarioWindow(QMainWindow):
             styles = getSampleStyleSheet()
             elements = []
 
+            # ── Estilos reutilizables (tema de la app) ──
+            hdr_style = TableStyle([
+                ('BACKGROUND',   (0, 0), (-1, 0), rl_colors.HexColor("#0A66C2")),
+                ('TEXTCOLOR',    (0, 0), (-1, 0), rl_colors.white),
+                ('FONTNAME',     (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('FONTSIZE',     (0, 0), (-1, 0), 9),
+                ('ALIGN',        (0, 0), (-1, 0), 'CENTER'),
+                ('VALIGN',       (0, 0), (-1, 0), 'MIDDLE'),
+                ('TOPPADDING',   (0, 0), (-1, 0), 7),
+                ('BOTTOMPADDING',(0, 0), (-1, 0), 7),
+            ])
+            body_style = TableStyle([
+                ('FONTSIZE',     (0, 1), (-1, -1), 8),
+                ('ALIGN',        (0, 1), (-1, -1), 'CENTER'),
+                ('VALIGN',       (0, 1), (-1, -1), 'MIDDLE'),
+                ('GRID',         (0, 0), (-1, -1), 0.5, rl_colors.HexColor("#E5E7EB")),
+                ('ROWBACKGROUNDS', (0, 1), (-1, -1),
+                 [rl_colors.HexColor("#F7F7F8"), rl_colors.white]),
+                ('TOPPADDING',   (0, 1), (-1, -1), 5),
+                ('BOTTOMPADDING',(0, 1), (-1, -1), 5),
+            ])
+            meta_table_style = TableStyle([
+                ('FONTSIZE',     (0, 0), (-1, -1), 9),
+                ('ALIGN',        (0, 0), (0, -1), 'RIGHT'),
+                ('ALIGN',        (1, 0), (1, -1), 'LEFT'),
+                ('FONTNAME',     (0, 0), (0, -1), 'Helvetica-Bold'),
+                ('TEXTCOLOR',    (0, 0), (0, -1), rl_colors.HexColor("#4B5563")),
+                ('TEXTCOLOR',    (1, 0), (1, -1), rl_colors.HexColor("#111827")),
+                ('ROWBACKGROUNDS', (0, 0), (-1, -1),
+                 [rl_colors.HexColor("#F7F7F8"), rl_colors.white]),
+                ('TOPPADDING',   (0, 0), (-1, -1), 4),
+                ('BOTTOMPADDING',(0, 0), (-1, -1), 4),
+                ('LEFTPADDING',  (0, 0), (-1, -1), 8),
+                ('RIGHTPADDING', (0, 0), (-1, -1), 8),
+            ])
+
             # Título
             titulo_style = ParagraphStyle(
                 'Titulo', parent=styles['Title'],
-                fontSize=20, spaceAfter=6,
-                textColor=rl_colors.HexColor("#1F6FEB")
+                fontSize=20, spaceAfter=4,
+                textColor=rl_colors.HexColor("#0A66C2")
             )
-            elements.append(Paragraph("Fitts Lab — Reporte de Resultados", titulo_style))
+            elements.append(Paragraph("Reporte de Resultados", titulo_style))
 
             # Subtítulo con fecha
             sub_style = ParagraphStyle(
                 'Sub', parent=styles['Normal'],
-                fontSize=10, spaceAfter=20,
-                textColor=rl_colors.HexColor("#555555")
+                fontSize=10, spaceAfter=16,
+                textColor=rl_colors.HexColor("#4B5563")
             )
             elements.append(Paragraph(
                 f"Generado: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')}", sub_style))
-            elements.append(Spacer(1, 12))
+
+            # Ancho total de las tablas (suma de la tabla de resultados)
+            ancho_res = sum([1.6, 0.7, 0.6, 0.7, 1.0, 0.9, 0.8, 0.7]) * inch
+
+            # Tabla de información general (3 filas, 2 columnas)
+            if isinstance(self.usuario_actual, dict):
+                usuario_str = f"{self.usuario_actual.get('nombres', '')} {self.usuario_actual.get('apellidos', '')}".strip() or "—"
+            elif isinstance(self.usuario_actual, str):
+                usuario_str = self.usuario_actual or "—"
+            else:
+                usuario_str = "—"
+            info_data = [
+                ["Prueba:",  self.conjunto_actual_nom or "—"],
+                ["Usuario:", usuario_str],
+                ["Fecha:",   datetime.now().strftime('%d/%m/%Y %H:%M:%S')],
+            ]
+            info_tabla = Table(info_data,
+                               colWidths=[1.6*inch, ancho_res - 1.6*inch])
+            info_tabla.setStyle(meta_table_style)
+            elements.append(info_tabla)
+            elements.append(Spacer(1, 8))
+
+            # Tabla de datos del usuario (una fila por campo)
+            if isinstance(self.usuario_actual, dict):
+                datos = self.usuario_actual
+                user_data = [
+                    ["Nombre:",          datos.get("nombres", "")],
+                    ["Apellido:",        datos.get("apellidos", "")],
+                    ["Edad:",            str(datos.get("edad", ""))],
+                    ["Escolaridad:",     datos.get("escolaridad", "")],
+                    ["Correo:",          datos.get("correo", "")],
+                    ["Sitio Web:",       datos.get("sitio_web", "") or "—"],
+                    ["Navegador:",       datos.get("navegador", "")],
+                    ["Fecha Evaluación:", datos.get("fecha_evaluacion", "")],
+                ]
+                user_tabla = Table(user_data,
+                                   colWidths=[1.6*inch, ancho_res - 1.6*inch])
+                user_tabla.setStyle(meta_table_style)
+                elements.append(user_tabla)
+            elements.append(Spacer(1, 14))
 
             # Tabla de resultados
-            encabezados = ["Tarea", "Resultado", "A (px)", "W (px)",
+            encabezados = ["Tarea", "A (px)", "W (px)",
                            "ID (bits)", "MT Teórico (ms)", "MT Real (ms)", "Δ (ms)", "Clics"]
             data = [encabezados]
             for r in self.resultados:
                 data.append([
                     r["nombre"],
-                    "Éxito" if r["exito"] else "Fallo",
                     f"{r['A']:.0f}",
                     f"{r['W']}",
                     f"{r['ID']:.3f}",
@@ -1025,72 +1124,49 @@ class UsuarioWindow(QMainWindow):
                     str(r.get("cantidad_clics", "")),
                 ])
 
-            col_widths = [1.0*inch, 0.6*inch, 0.55*inch, 0.55*inch,
-                          0.6*inch, 0.9*inch, 0.75*inch, 0.55*inch, 0.5*inch]
+            col_widths = [1.6*inch, 0.7*inch, 0.6*inch,
+                          0.7*inch, 1.0*inch, 0.9*inch, 0.8*inch, 0.7*inch]
             tabla = Table(data, colWidths=col_widths, repeatRows=1)
-
-            estilo_tabla = TableStyle([
-                ('BACKGROUND',   (0, 0), (-1, 0), rl_colors.HexColor("#1F6FEB")),
-                ('TEXTCOLOR',    (0, 0), (-1, 0), rl_colors.white),
-                ('FONTNAME',     (0, 0), (-1, 0), 'Helvetica-Bold'),
-                ('FONTSIZE',     (0, 0), (-1, 0), 9),
-                ('FONTSIZE',     (0, 1), (-1, -1), 8),
-                ('ALIGN',        (0, 0), (-1, -1), 'CENTER'),
-                ('VALIGN',       (0, 0), (-1, -1), 'MIDDLE'),
-                ('GRID',         (0, 0), (-1, -1), 0.5, rl_colors.HexColor("#CCCCCC")),
-                ('ROWBACKGROUNDS', (0, 1), (-1, -1),
-                 [rl_colors.HexColor("#F8F9FA"), rl_colors.white]),
-                ('TOPPADDING',   (0, 0), (-1, -1), 6),
-                ('BOTTOMPADDING',(0, 0), (-1, -1), 6),
-            ])
-
-            # Colorear columna resultado
-            for i, r in enumerate(self.resultados, start=1):
-                if r["exito"]:
-                    estilo_tabla.add('TEXTCOLOR', (1, i), (1, i),
-                                    rl_colors.HexColor("#238636"))
-                else:
-                    estilo_tabla.add('TEXTCOLOR', (1, i), (1, i),
-                                    rl_colors.HexColor("#DA3633"))
-
-            tabla.setStyle(estilo_tabla)
+            tabla.setStyle(hdr_style)
+            tabla.setStyle(body_style)
             elements.append(tabla)
             elements.append(Spacer(1, 18))
 
-            # Resumen
-            n_exitos = sum(1 for r in self.resultados if r["exito"])
-            n_total  = len(self.resultados)
-            avg_mt   = sum(r["mt_real"] for r in self.resultados) / n_total
-            avg_delta= sum(r["delta"] for r in self.resultados) / n_total
-
+            # Resumen (total pruebas + tiempo total)
+            n_total      = len(self.resultados)
+            suma_mt_real = sum(r["mt_real"] for r in self.resultados)
             resumen_style = ParagraphStyle(
                 'Resumen', parent=styles['Normal'],
-                fontSize=10, spaceAfter=4,
-                textColor=rl_colors.HexColor("#333333")
+                fontSize=10, spaceAfter=14,
+                textColor=rl_colors.HexColor("#111827")
             )
-            elements.append(Paragraph(f"<b>Total pruebas:</b> {n_total}", resumen_style))
-            elements.append(Paragraph(f"<b>Éxitos:</b> {n_exitos} / {n_total}  "
-                                      f"({n_exitos/n_total*100:.0f}%)", resumen_style))
-            elements.append(Paragraph(f"<b>MT Real promedio:</b> {avg_mt:.1f} ms", resumen_style))
-            elements.append(Paragraph(f"<b>Δ promedio:</b> {avg_delta:+.1f} ms", resumen_style))
-            elements.append(Spacer(1, 12))
+            elements.append(Paragraph(
+                f"<b>Total de pruebas:</b> {n_total}  |  "
+                f"<b>Tiempo total:</b> {suma_mt_real:.0f} ms", resumen_style))
 
-            # Detalle trayectoria y clics por tarea
-            detalle_title = ParagraphStyle('DetalleTitle', parent=styles['Heading2'], fontSize=14, spaceAfter=8, textColor=rl_colors.HexColor("#1F6FEB"))
+            # Detalle por tarea (tabla)
+            elements.append(Spacer(1, 6))
+            detalle_title = ParagraphStyle('DetalleTitle', parent=styles['Heading2'],
+                                           fontSize=14, spaceAfter=8,
+                                           textColor=rl_colors.HexColor("#0A66C2"))
             elements.append(Paragraph("Detalle por Tarea", detalle_title))
+            det_data = [["Tarea", "Puntos Trayectoria", "Duración (s)", "Clics"]]
             for r in self.resultados:
-                tarea_nombre = r.get("nombre","")
-                clics = r.get("cantidad_clics",0)
-                tray = r.get("trayectoria", [])
-                # resumen trayectoria como puntos
-                pts = ", ".join([f"({p[0]},{p[1]})" for p in tray[:20]])
-                if len(tray) > 20:
-                    pts += ", ..."
-                elements.append(Paragraph(f"<b>{tarea_nombre}</b>", styles['Heading3']))
-                elements.append(Paragraph(f"Clics: {clics}", resumen_style))
-                elements.append(Paragraph(f"Trayectoria: {pts}", resumen_style))
-                elements.append(Spacer(1, 6))
-            elements.append(Spacer(1, 24))
+                tt = r.get("tiempos_tray", [])
+                dur = tt[-1] if tt else 0.0
+                det_data.append([
+                    r["nombre"],
+                    str(len(r.get("trayectoria", []))),
+                    f"{dur:.3f}",
+                    str(r.get("cantidad_clics", 0)),
+                ])
+            det_tabla = Table(det_data,
+                              colWidths=[2.5*inch, 1.5*inch, 1.5*inch, 1.0*inch],
+                              repeatRows=1)
+            det_tabla.setStyle(hdr_style)
+            det_tabla.setStyle(body_style)
+            elements.append(det_tabla)
+            elements.append(Spacer(1, 16))
 
             # Mapas de calor por tarea
             from reportlab.platypus import Image as RLImage
@@ -1099,10 +1175,11 @@ class UsuarioWindow(QMainWindow):
                 hm = r.get("heatmap")
                 if hm and os.path.exists(hm):
                     if not heatmaps_incluidos:
+                        elements.append(Spacer(1, 6))
                         hm_title = ParagraphStyle(
                             'HMTitle', parent=styles['Heading2'],
                             fontSize=14, spaceAfter=10,
-                            textColor=rl_colors.HexColor("#1F6FEB")
+                            textColor=rl_colors.HexColor("#0A66C2")
                         )
                         elements.append(Paragraph("Mapas de Calor por Tarea", hm_title))
                         heatmaps_incluidos = True
@@ -1112,10 +1189,9 @@ class UsuarioWindow(QMainWindow):
                         fontSize=10, spaceAfter=6, spaceBefore=10,
                         textColor=rl_colors.HexColor("#333333")
                     )
-                    estado = "Éxito" if r["exito"] else "Fallo"
                     elements.append(Paragraph(
-                        f"<b>{r['nombre']}</b> — {estado}  |  "
-                        f"MT Real: {r['mt_real']:.0f}ms  |  Δ: {r['delta']:+.0f}ms",
+                        f"{r['nombre']} — MT Real: {r['mt_real']:.0f} ms  |  "
+                        f"MT Teórico: {r['mt_teorico']:.0f} ms",
                         lbl_style))
 
                     # Ajustar imagen al ancho disponible
