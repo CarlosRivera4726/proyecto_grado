@@ -3,14 +3,16 @@ Fitts Lab — Notificaciones toast
 ================================
 Avisos flotantes sin botones: aparecen en la esquina superior derecha
 (y = 100), se mantienen 4 segundos y se desvanecen suavemente.
-    verde  (#004F21) → éxito
-    rojo   (#830000) → error / advertencia
+    verde  (EXITO) → éxito
+    rojo   (ERROR) → error / advertencia
 Solo se muestra un toast a la vez.
 """
 
 from PyQt6.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve, pyqtSignal, QObject
 from PyQt6.QtWidgets import QLabel, QGraphicsOpacityEffect
 from PyQt6.QtGui import QFont
+
+from config.theme import EXITO, ERROR
 
 
 class _Puente(QObject):
@@ -70,6 +72,7 @@ def _mostrar_ahora(ventana, mensaje: str, exito: bool):
     toast.setObjectName("_toast_flotante")
     toast.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
+<<<<<<< HEAD:view/fitts_toast.py
     if exito:
         fondo = "#064E3B"
         borde_color = "#10B981"
@@ -84,6 +87,9 @@ def _mostrar_ahora(ventana, mensaje: str, exito: bool):
     if not mensaje.startswith("✓") and not mensaje.startswith("⚠") and not mensaje.startswith("✗"):
         toast.setText(f"{icono}{mensaje}")
 
+=======
+    fondo = EXITO if exito else ERROR
+>>>>>>> dev-juan:fitts_toast.py
     toast.setStyleSheet(
         f"background-color: {fondo};"
         f"color: {texto_color};"
