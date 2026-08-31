@@ -1,9 +1,14 @@
+import os
+import sys
+import csv
+import subprocess
 from datetime import datetime
 from PyQt6.QtWidgets import (
     QWidget, QDialog, QVBoxLayout, QHBoxLayout, QLabel,
     QLineEdit, QPushButton, QListWidget, QListWidgetItem,
     QSpinBox, QComboBox, QDateEdit, QFormLayout, QFrame,
-    QGraphicsDropShadowEffect
+    QGraphicsDropShadowEffect, QTableWidget, QTableWidgetItem,
+    QHeaderView, QSplitter, QFileDialog, QScrollArea
 )
 from PyQt6.QtCore import Qt, QTimer, QDate, pyqtSignal
 from PyQt6.QtGui import QFont, QCursor, QColor
@@ -178,6 +183,30 @@ QListWidget::item:selected {
 }
 QListWidget::item:hover {
     background-color: #334155;
+}
+QTableWidget {
+    background-color: #1E293B;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    gridline-color: #334155;
+    color: #F8FAFC;
+}
+QTableWidget::item {
+    padding: 6px;
+    color: #F8FAFC;
+}
+QTableWidget::item:selected {
+    background-color: #2563EB;
+    color: #FFFFFF;
+}
+QHeaderView::section {
+    background-color: #0F172A;
+    color: #94A3B8;
+    padding: 8px 10px;
+    border: none;
+    border-bottom: 1px solid #334155;
+    font-weight: 700;
+    font-size: 11px;
 }
 """
 
@@ -944,5 +973,452 @@ class FittsLoginView(QWidget):
 
 
 BienvenidaWindow = FittsLoginView
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  DIÁLOGO HISTORIAL DE PRUEBAS DE USUARIOS (TESTER)
+# ─────────────────────────────────────────────────────────────────────────────
+class DialogoHistorialPruebasTester(QDialog):
+    """
+    Diálogo para que el Tester explore, filtre y visualice el historial de pruebas
+    realizadas por los usuarios en MongoDB, con opción de exportar reporte CSV y PDF.
+    """
+    def __init__(self, sesiones: list, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Resultados de Pruebas de Usuarios — MongoDB")
+        self.setMinimumSize(980, 640)
+        self.setStyleSheet(_ESTILO)
+        self.sesiones = sesiones or []
+        self.sesiones_filtradas = list(self.sesiones)
+        self.sesion_seleccionada = None
+        self._build_ui()
+        self._cargar_sesiones()
+
+    def _build_ui(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 16, 20, 20)
+        lay.setSpacing(12)
+
+        # Barra superior con título y buscador
+        top_bar = QHBoxLayout()
+        btn_back = QPushButton("←")
+        btn_back.setObjectName("btn_back")
+        btn_back.setFixedSize(36, 36)
+        btn_back.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_back.clicked.connect(self.reject)
+        top_bar.addWidget(btn_back)
+        top_bar.addSpacing(10)
+
+        lbl_titulo = QLabel("📊 HISTORIAL DE PRUEBAS DE USUARIOS")
+        lbl_titulo.setStyleSheet("font-size:16px; font-weight:800; color:#F8FAFC; letter-spacing:0.5px;")
+        top_bar.addWidget(lbl_titulo)
+        top_bar.addStretch()
+
+        self.inp_buscar = QLineEdit()
+        self.inp_buscar.setPlaceholderText("🔍 Buscar por usuario, correo o conjunto...")
+        self.inp_buscar.setFixedWidth(300)
+        self.inp_buscar.textChanged.connect(self._filtrar_sesiones)
+        top_bar.addWidget(self.inp_buscar)
+        lay.addLayout(top_bar)
+
+        # Splitter Vertical: Arriba lista de sesiones, abajo detalle de tareas
+        splitter = QSplitter(Qt.Orientation.Vertical)
+
+        # Panel Superior: Tabla de Sesiones
+        w_sup = QWidget()
+        lay_sup = QVBoxLayout(w_sup)
+        lay_sup.setContentsMargins(0, 0, 0, 0)
+        lay_sup.setSpacing(6)
+
+        lbl_ses = QLabel("SESIONES EVALUADAS")
+        lbl_ses.setStyleSheet("font-size:12px; font-weight:700; color:#94A3B8;")
+        lay_sup.addWidget(lbl_ses)
+
+        self.tabla_sesiones = QTableWidget()
+        self.tabla_sesiones.setColumnCount(8)
+        self.tabla_sesiones.setHorizontalHeaderLabels([
+            "Fecha", "Usuario", "Correo", "Conjunto",
+            "Tareas", "Éxitos", "MT Real Prom.", "Δ Promedio"
+        ])
+        self.tabla_sesiones.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.tabla_sesiones.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.tabla_sesiones.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.tabla_sesiones.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.tabla_sesiones.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.tabla_sesiones.itemSelectionChanged.connect(self._on_sesion_seleccionada)
+        lay_sup.addWidget(self.tabla_sesiones)
+        splitter.addWidget(w_sup)
+
+        # Panel Inferior: Detalle de la Sesión
+        w_inf = QWidget()
+        lay_inf = QVBoxLayout(w_inf)
+        lay_inf.setContentsMargins(0, 8, 0, 0)
+        lay_inf.setSpacing(8)
+
+        # Barra de metadata del usuario
+        self.card_info = QFrame()
+        self.card_info.setStyleSheet("background-color:#111827; border:1px solid #334155; border-radius:8px; padding:8px 12px;")
+        lay_info = QHBoxLayout(self.card_info)
+        lay_info.setContentsMargins(8, 4, 8, 4)
+
+        self.lbl_info_usuario = QLabel("Seleccione una sesión para ver el desglose detallado.")
+        self.lbl_info_usuario.setStyleSheet("color:#CBD5E1; font-size:12px; font-weight:600;")
+        lay_info.addWidget(self.lbl_info_usuario)
+        lay_inf.addWidget(self.card_info)
+
+        # Tabla de tareas individuales con Ley de Fitts
+        self.tabla_tareas = QTableWidget()
+        self.tabla_tareas.setColumnCount(9)
+        self.tabla_tareas.setHorizontalHeaderLabels([
+            "Tarea", "Resultado", "A (px)", "W (px)",
+            "ID (bits)", "MT Teórico (ms)", "MT Real (ms)", "Δ (ms)", "Clics"
+        ])
+        self.tabla_tareas.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.tabla_tareas.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        lay_inf.addWidget(self.tabla_tareas)
+
+        splitter.addWidget(w_inf)
+        splitter.setSizes([260, 260])
+        lay.addWidget(splitter, 1)
+
+        # Barra de acciones inferiores
+        fila_btn = QHBoxLayout()
+        fila_btn.setSpacing(12)
+
+        self.btn_csv = QPushButton("📊  Exportar CSV de Sesión")
+        self.btn_csv.setObjectName("sec")
+        self.btn_csv.setEnabled(False)
+        self.btn_csv.clicked.connect(self._exportar_csv)
+
+        self.btn_pdf = QPushButton("📄  Generar PDF de Sesión")
+        self.btn_pdf.setEnabled(False)
+        self.btn_pdf.clicked.connect(self._generar_pdf)
+
+        btn_cerrar = QPushButton("Cerrar")
+        btn_cerrar.setObjectName("sec")
+        btn_cerrar.clicked.connect(self.accept)
+
+        fila_btn.addWidget(self.btn_csv)
+        fila_btn.addWidget(self.btn_pdf)
+        fila_btn.addStretch()
+        fila_btn.addWidget(btn_cerrar)
+        lay.addLayout(fila_btn)
+
+    def _cargar_sesiones(self):
+        self.tabla_sesiones.setRowCount(0)
+        self.tabla_tareas.setRowCount(0)
+        self.btn_csv.setEnabled(False)
+        self.btn_pdf.setEnabled(False)
+        self.lbl_info_usuario.setText("Seleccione una sesión para ver el desglose detallado.")
+
+        for row, s in enumerate(self.sesiones_filtradas):
+            self.tabla_sesiones.insertRow(row)
+            fecha_str = ""
+            fecha_val = s.get("fecha")
+            if isinstance(fecha_val, datetime):
+                fecha_str = fecha_val.strftime("%d/%m/%Y %H:%M")
+            elif fecha_val:
+                fecha_str = str(fecha_val)[:16]
+
+            usuario = s.get("usuario", "Anónimo")
+            correo = s.get("correo", "—")
+            conjunto = s.get("conjunto_nombre", "—")
+
+            resumen = s.get("resumen", {})
+            tareas_lista = s.get("resultados", [])
+            total_t = resumen.get("total_tareas", len(tareas_lista))
+            exitos = resumen.get("exitos", sum(1 for r in tareas_lista if r.get("exito")))
+            mt_prom = resumen.get("mt_real_promedio", 0.0)
+            delta_prom = resumen.get("delta_promedio", 0.0)
+
+            items = [
+                fecha_str,
+                usuario,
+                correo,
+                conjunto,
+                str(total_t),
+                f"{exitos} / {total_t}",
+                f"{mt_prom:.1f} ms",
+                f"{delta_prom:+.1f} ms"
+            ]
+
+            for col, txt in enumerate(items):
+                item = QTableWidgetItem(txt)
+                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter if col in (0, 4, 5, 6, 7) else Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                self.tabla_sesiones.setItem(row, col, item)
+
+        if self.sesiones_filtradas:
+            self.tabla_sesiones.selectRow(0)
+
+    def _filtrar_sesiones(self, query: str):
+        q = query.strip().lower()
+        if not q:
+            self.sesiones_filtradas = list(self.sesiones)
+        else:
+            self.sesiones_filtradas = [
+                s for s in self.sesiones
+                if q in s.get("usuario", "").lower()
+                or q in s.get("correo", "").lower()
+                or q in s.get("conjunto_nombre", "").lower()
+            ]
+        self._cargar_sesiones()
+
+    def _on_sesion_seleccionada(self):
+        filas = self.tabla_sesiones.selectionModel().selectedRows()
+        if not filas:
+            self.sesion_seleccionada = None
+            self.btn_csv.setEnabled(False)
+            self.btn_pdf.setEnabled(False)
+            return
+
+        idx = filas[0].row()
+        if idx < 0 or idx >= len(self.sesiones_filtradas):
+            return
+
+        sesion = self.sesiones_filtradas[idx]
+        self.sesion_seleccionada = sesion
+        self.btn_csv.setEnabled(True)
+        self.btn_pdf.setEnabled(True)
+
+        # Mostrar info de usuario
+        u = sesion.get("usuario", "—")
+        c = sesion.get("correo") or "—"
+        edad = sesion.get("edad") or "—"
+        esc = sesion.get("escolaridad") or "—"
+        nav = sesion.get("navegador") or "—"
+        sit = sesion.get("sitio_web") or "—"
+        fech_eval = sesion.get("fecha_evaluacion") or "—"
+
+        info_txt = (
+            f"👤 <b>Usuario:</b> {u}   |   "
+            f"✉ <b>Correo:</b> {c}   |   "
+            f"🎂 <b>Edad:</b> {edad}   |   "
+            f"🎓 <b>Escolaridad:</b> {esc}   |   "
+            f"🌐 <b>Navegador:</b> {nav}   |   "
+            f"🔗 <b>Sitio Web:</b> {sit}   |   "
+            f"📅 <b>Fecha Eval:</b> {fech_eval}"
+        )
+        self.lbl_info_usuario.setText(info_txt)
+
+        # Desglose de tareas
+        tareas = sesion.get("resultados", [])
+        self.tabla_tareas.setRowCount(0)
+        for r_idx, t in enumerate(tareas):
+            self.tabla_tareas.insertRow(r_idx)
+            exito = t.get("exito", False)
+            res_str = "✓ Éxito" if exito else "✗ Fallo"
+            a_val = t.get("A", 0)
+            w_val = t.get("W", 0)
+            id_val = t.get("ID", 0)
+            mtt_val = t.get("mt_teorico", 0)
+            mtr_val = t.get("mt_real", 0)
+            delta_val = t.get("delta", 0)
+            clics_val = t.get("clics", 1)
+
+            fila_datos = [
+                t.get("nombre", f"Tarea {r_idx+1}"),
+                res_str,
+                f"{a_val:.0f}" if isinstance(a_val, (int, float)) else str(a_val),
+                f"{w_val:.0f}" if isinstance(w_val, (int, float)) else str(w_val),
+                f"{id_val:.3f}" if isinstance(id_val, (int, float)) else str(id_val),
+                f"{mtt_val:.1f}" if isinstance(mtt_val, (int, float)) else str(mtt_val),
+                f"{mtr_val:.0f}" if isinstance(mtr_val, (int, float)) else str(mtr_val),
+                f"{delta_val:+.0f}" if isinstance(delta_val, (int, float)) else str(delta_val),
+                str(clics_val),
+            ]
+
+            for c_idx, val in enumerate(fila_datos):
+                item = QTableWidgetItem(val)
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                if c_idx == 1:
+                    item.setForeground(QColor("#10B981" if exito else "#EF4444"))
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                elif c_idx > 1:
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.tabla_tareas.setItem(r_idx, c_idx, item)
+
+    def _exportar_csv(self):
+        if not self.sesion_seleccionada:
+            return
+        s = self.sesion_seleccionada
+        usuario_slug = (s.get("usuario", "usuario")).replace(" ", "_")
+        sug_name = f"Reporte_{usuario_slug}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+
+        ruta, _ = QFileDialog.getSaveFileName(self, "Exportar Reporte CSV", sug_name, "CSV (*.csv)")
+        if not ruta:
+            return
+
+        try:
+            with open(ruta, "w", encoding="utf-8-sig", newline="") as f:
+                w = csv.writer(f)
+                # Datos de cabecera
+                w.writerow(["FITTS LAB - REPORTE DE EVALUACIÓN DE USUARIO"])
+                w.writerow(["Usuario", s.get("usuario", "")])
+                w.writerow(["Correo", s.get("correo", "")])
+                w.writerow(["Edad", s.get("edad", "")])
+                w.writerow(["Escolaridad", s.get("escolaridad", "")])
+                w.writerow(["Navegador", s.get("navegador", "")])
+                w.writerow(["Sitio Web", s.get("sitio_web", "")])
+                w.writerow(["Conjunto de Pruebas", s.get("conjunto_nombre", "")])
+                w.writerow(["Fecha de Registro", str(s.get("fecha", ""))[:19]])
+                w.writerow([])
+
+                # Resumen
+                res = s.get("resumen", {})
+                w.writerow(["RESUMEN DE MÉTRICAS"])
+                w.writerow(["Total Tareas", res.get("total_tareas", "")])
+                w.writerow(["Éxitos", res.get("exitos", "")])
+                w.writerow(["Fallos", res.get("fallos", "")])
+                w.writerow(["Tasa Éxito (%)", res.get("tasa_exito_pct", "")])
+                w.writerow(["MT Real Promedio (ms)", res.get("mt_real_promedio", "")])
+                w.writerow(["MT Teórico Promedio (ms)", res.get("mt_teorico_promedio", "")])
+                w.writerow(["Δ Promedio (ms)", res.get("delta_promedio", "")])
+                w.writerow([])
+
+                # Tabla detallada
+                w.writerow(["Tarea", "Resultado", "A (px)", "W (px)", "ID (bits)", "MT Teórico (ms)", "MT Real (ms)", "Delta (ms)", "Clics"])
+                for t in s.get("resultados", []):
+                    w.writerow([
+                        t.get("nombre", ""),
+                        "Éxito" if t.get("exito") else "Fallo",
+                        t.get("A", ""),
+                        t.get("W", ""),
+                        t.get("ID", ""),
+                        t.get("mt_teorico", ""),
+                        t.get("mt_real", ""),
+                        t.get("delta", ""),
+                        t.get("clics", 1),
+                    ])
+
+            fitts_toast.mostrar_toast(self, f"CSV EXPORTADO EXITOSAMENTE:\n{os.path.basename(ruta)}")
+        except Exception as ex:
+            fitts_toast.mostrar_toast(self, f"ERROR AL EXPORTAR CSV:\n{ex}", exito=False)
+
+    def _generar_pdf(self):
+        if not self.sesion_seleccionada:
+            return
+        s = self.sesion_seleccionada
+        usuario_slug = (s.get("usuario", "usuario")).replace(" ", "_")
+        sug_name = f"Reporte_Fitts_{usuario_slug}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
+
+        ruta, _ = QFileDialog.getSaveFileName(self, "Guardar Reporte PDF", sug_name, "PDF (*.pdf)")
+        if not ruta:
+            return
+
+        try:
+            from reportlab.lib.pagesizes import LETTER
+            from reportlab.lib import colors as rl_colors
+            from reportlab.lib.units import inch
+            from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+
+            doc = SimpleDocTemplate(ruta, pagesize=LETTER,
+                                    topMargin=0.6*inch, bottomMargin=0.6*inch,
+                                    leftMargin=0.6*inch, rightMargin=0.6*inch)
+            styles = getSampleStyleSheet()
+            elements = []
+
+            # Título principal
+            tit_style = ParagraphStyle(
+                'Tit', parent=styles['Title'],
+                fontSize=18, spaceAfter=4,
+                textColor=rl_colors.HexColor("#1F6FEB")
+            )
+            elements.append(Paragraph("Fitts Lab — Reporte de Evaluación de Usuario", tit_style))
+
+            sub_style = ParagraphStyle(
+                'Sub', parent=styles['Normal'],
+                fontSize=9, spaceAfter=14,
+                textColor=rl_colors.HexColor("#555555")
+            )
+            elements.append(Paragraph(f"Generado: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')}  |  Conjunto: <b>{s.get('conjunto_nombre', '')}</b>", sub_style))
+
+            # Tabla de datos del usuario
+            u_data = [
+                [Paragraph("<b>Usuario:</b> " + str(s.get("usuario", "")), styles['Normal']),
+                 Paragraph("<b>Correo:</b> " + str(s.get("correo", "—")), styles['Normal'])],
+                [Paragraph("<b>Edad:</b> " + str(s.get("edad", "—")), styles['Normal']),
+                 Paragraph("<b>Escolaridad:</b> " + str(s.get("escolaridad", "—")), styles['Normal'])],
+                [Paragraph("<b>Navegador:</b> " + str(s.get("navegador", "—")), styles['Normal']),
+                 Paragraph("<b>Sitio Web:</b> " + str(s.get("sitio_web", "—")), styles['Normal'])],
+            ]
+            t_user = Table(u_data, colWidths=[3.4*inch, 3.4*inch])
+            t_user.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, -1), rl_colors.HexColor("#F1F5F9")),
+                ('BOX', (0, 0), (-1, -1), 0.5, rl_colors.HexColor("#CBD5E1")),
+                ('TOPPADDING', (0, 0), (-1, -1), 5),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+            ]))
+            elements.append(t_user)
+            elements.append(Spacer(1, 14))
+
+            # Tabla de tareas
+            encabezados = ["Tarea", "Resultado", "A (px)", "W (px)", "ID (bits)", "MT Teór (ms)", "MT Real (ms)", "Δ (ms)", "Clics"]
+            data_t = [encabezados]
+            for t in s.get("resultados", []):
+                data_t.append([
+                    t.get("nombre", ""),
+                    "Éxito" if t.get("exito") else "Fallo",
+                    f"{t.get('A', 0):.0f}",
+                    f"{t.get('W', 0):.0f}",
+                    f"{t.get('ID', 0):.3f}",
+                    f"{t.get('mt_teorico', 0):.1f}",
+                    f"{t.get('mt_real', 0):.0f}",
+                    f"{t.get('delta', 0):+.0f}",
+                    str(t.get("clics", 1)),
+                ])
+
+            col_w = [1.3*inch, 0.7*inch, 0.6*inch, 0.6*inch, 0.7*inch, 0.95*inch, 0.85*inch, 0.6*inch, 0.5*inch]
+            t_res = Table(data_t, colWidths=col_w, repeatRows=1)
+            estilo_res = TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), rl_colors.HexColor("#1F6FEB")),
+                ('TEXTCOLOR', (0, 0), (-1, 0), rl_colors.white),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, -1), 8),
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('GRID', (0, 0), (-1, -1), 0.5, rl_colors.HexColor("#CCCCCC")),
+                ('ROWBACKGROUNDS', (0, 1), (-1, -1), [rl_colors.HexColor("#F8F9FA"), rl_colors.white]),
+                ('TOPPADDING', (0, 0), (-1, -1), 5),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+            ])
+            for i, t in enumerate(s.get("resultados", []), start=1):
+                if t.get("exito"):
+                    estilo_res.add('TEXTCOLOR', (1, i), (1, i), rl_colors.HexColor("#10B981"))
+                else:
+                    estilo_res.add('TEXTCOLOR', (1, i), (1, i), rl_colors.HexColor("#EF4444"))
+            t_res.setStyle(estilo_res)
+            elements.append(t_res)
+            elements.append(Spacer(1, 14))
+
+            # Resumen global
+            res = s.get("resumen", {})
+            res_style = ParagraphStyle(
+                'Res', parent=styles['Normal'],
+                fontSize=9, spaceAfter=3,
+                textColor=rl_colors.HexColor("#333333")
+            )
+            elements.append(Paragraph(f"<b>Total pruebas:</b> {res.get('total_tareas', len(s.get('resultados', [])))}  |  "
+                                      f"<b>Éxitos:</b> {res.get('exitos', 0)} ({res.get('tasa_exito_pct', 0):.1f}%)  |  "
+                                      f"<b>Fallos:</b> {res.get('fallos', 0)}", res_style))
+            elements.append(Paragraph(f"<b>MT Real promedio:</b> {res.get('mt_real_promedio', 0):.1f} ms  |  "
+                                      f"<b>MT Teórico promedio:</b> {res.get('mt_teorico_promedio', 0):.1f} ms  |  "
+                                      f"<b>Δ promedio:</b> {res.get('delta_promedio', 0):+.1f} ms", res_style))
+
+            doc.build(elements)
+            fitts_toast.mostrar_toast(self, f"REPORTE PDF GENERADO EXITOSAMENTE:\n{os.path.basename(ruta)}")
+
+            if sys.platform == 'win32':
+                os.startfile(ruta)
+            elif sys.platform == 'darwin':
+                subprocess.Popen(['open', ruta])
+            else:
+                subprocess.Popen(['xdg-open', ruta])
+
+        except ImportError:
+            fitts_toast.mostrar_toast(self, "SE REQUIERE LA LIBRERIA 'REPORTLAB' PARA GENERAR PDFs\nInstálala con: pip install reportlab", exito=False)
+        except Exception as ex:
+            fitts_toast.mostrar_toast(self, f"NO SE PUDO GENERAR EL PDF:\n{ex}", exito=False)
 
 

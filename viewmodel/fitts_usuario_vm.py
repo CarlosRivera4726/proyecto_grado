@@ -55,6 +55,7 @@ class FittsUsuarioViewModel(QObject):
         self.tareas_completadas = set()
         self.dir_json = ""
         self.usuario_actual = None
+        self.datos_usuario = {}
         self.mongo_activo = False
         self.conjunto_actual_id = None
         self.conjunto_actual_nom = ""
@@ -71,6 +72,8 @@ class FittsUsuarioViewModel(QObject):
             self.view.btn_cargar.clicked.connect(self._cargar_json)
         if hasattr(self.view, "btn_mongo_u"):
             self.view.btn_mongo_u.clicked.connect(self._cargar_mongodb)
+        if hasattr(self.view, "btn_cerrar"):
+            self.view.btn_cerrar.clicked.connect(self._cerrar_y_guardar_sesion)
         if hasattr(self.view, "btn_csv"):
             self.view.btn_csv.clicked.connect(self._exportar_csv)
         if hasattr(self.view, "btn_pdf"):
@@ -107,6 +110,7 @@ class FittsUsuarioViewModel(QObject):
             self._volver_al_inicio()
             return
         datos_usuario = dlg.datos_usuario
+        self.datos_usuario = datos_usuario or {}
         try:
             fitts_db.login_usuario(datos_usuario)
             self.usuario_actual = f"{datos_usuario.get('nombre', '')} {datos_usuario.get('apellido', '')}".strip()
@@ -239,6 +243,8 @@ class FittsUsuarioViewModel(QObject):
         self.view.btn_iniciar.setEnabled(False)
         self.view.btn_repetir.setEnabled(False)
         self.view.btn_siguiente.setEnabled(False)
+        if hasattr(self.view, "btn_cerrar"):
+            self.view.btn_cerrar.setEnabled(False)
 
         tarea = self.tareas[self.idx_actual]
         descripcion = tarea.get("descripcion", "")
@@ -248,6 +254,8 @@ class FittsUsuarioViewModel(QObject):
             dlg = fitts_login_view.DescripcionCountdownDialog(nombre, descripcion, parent=self.view)
             if dlg.exec() != QDialog.DialogCode.Accepted:
                 self.view.btn_iniciar.setEnabled(True)
+                if hasattr(self.view, "btn_cerrar"):
+                    self.view.btn_cerrar.setEnabled(True)
                 return
         except Exception:
             pass
@@ -273,6 +281,8 @@ class FittsUsuarioViewModel(QObject):
         self.resultados.append(res)
         self.tareas_completadas.add(self.idx_actual)
         self._actualizar_botones_reporte()
+        if hasattr(self.view, "btn_cerrar"):
+            self.view.btn_cerrar.setEnabled(True)
 
         # Feedback de métricas
         c_exito = "#3FB950"
@@ -539,6 +549,40 @@ class FittsUsuarioViewModel(QObject):
         except Exception as ex:
             fitts_toast.mostrar_toast(
                 self.view, f"NO SE PUDO GENERAR EL PDF:\n{ex}", exito=False)
+
+    def _cerrar_y_guardar_sesion(self):
+        # Validar si el canvas está en fase de ejecución activa (inició movimiento)
+        if hasattr(self.view, "canvas") and hasattr(self.view.canvas, "fase"):
+            if self.view.canvas.fase in (1, 2):  # FASE_INICIO o FASE_MOVER
+                fitts_toast.mostrar_toast(
+                    self.view, "DEBE FINALIZAR LA TAREA ACTUAL ANTES DE CERRAR LA SESIÓN", exito=False)
+                return
+
+        # Si hay resultados acumulados, guardar la sesión en MongoDB
+        if self.resultados:
+            try:
+                if not self.mongo_activo and MONGO_OK:
+                    fitts_db.conectar()
+                    self.mongo_activo = True
+
+                if self.mongo_activo:
+                    conjunto_nom = self.conjunto_actual_nom or (
+                        os.path.basename(self.dir_json) if self.dir_json else "Conjunto Local"
+                    )
+                    fitts_db.guardar_sesion_usuario(
+                        self.datos_usuario,
+                        self.conjunto_actual_id,
+                        conjunto_nom,
+                        self.resultados
+                    )
+                    fitts_toast.mostrar_toast(
+                        self.view,
+                        f"SESIÓN Y {len(self.resultados)} RESULTADOS GUARDADOS EN MONGODB\nUsuario: {self.usuario_actual}")
+            except Exception as ex:
+                fitts_toast.mostrar_toast(
+                    self.view, f"ERROR AL GUARDAR SESIÓN EN MONGODB:\n{ex}", exito=False)
+
+        self._volver_al_inicio()
 
     def _volver_al_inicio(self):
         self._salida_intencional = True

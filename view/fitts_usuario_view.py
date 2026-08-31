@@ -481,7 +481,9 @@ class FittsUsuarioView(QWidget):
         self.btn_mongo_u.setObjectName("azul")
 
         self.lbl_usuario_u = QLabel("")
-        self.lbl_usuario_u.setStyleSheet(f"color:{C['texto_sec']};font-size:12px;")
+        self.btn_cerrar = QPushButton("✖  Cerrar y Guardar")
+        self.btn_cerrar.setObjectName("rojo")
+        self.btn_cerrar.setToolTip("Finalizar sesión y guardar todos los registros de evaluación en MongoDB")
 
         bl.addWidget(ico)
         bl.addSpacing(8)
@@ -493,6 +495,7 @@ class FittsUsuarioView(QWidget):
         bl.addWidget(self.btn_pdf)
         bl.addWidget(self.btn_mongo_u)
         bl.addWidget(self.btn_cargar)
+        bl.addWidget(self.btn_cerrar)
         root.addWidget(barra)
 
         # Splitter principal
@@ -679,6 +682,9 @@ class UsuarioWindow(QMainWindow):
     @_salida_intencional.setter
     def _salida_intencional(self, v): self.vm._salida_intencional = v
 
+    @property
+    def btn_cerrar(self): return self.vista.btn_cerrar
+
     # Métodos delegados al ViewModel
     def arrancar(self): return self.vm.arrancar()
     def _cargar_json(self): return self.vm._cargar_json()
@@ -692,6 +698,17 @@ class UsuarioWindow(QMainWindow):
     def _generar_pdf(self): return self.vm._generar_pdf()
     def _iniciar_sesion(self): return self.vm._iniciar_sesion()
     def _toggle_tareas(self): return self.vm._toggle_tareas()
+    def _cerrar_y_guardar_sesion(self): return self.vm._cerrar_y_guardar_sesion()
     def _volver_al_inicio(self):
         self.vm._salida_intencional = True
         self.close()
+
+    def closeEvent(self, event):
+        if hasattr(self.canvas, "fase") and self.canvas.fase in (1, 2):
+            fitts_toast.mostrar_toast(
+                self, "DEBE FINALIZAR LA TAREA ACTUAL ANTES DE SALIR", exito=False)
+            event.ignore()
+            return
+        if not getattr(self.vm, "_salida_intencional", False):
+            self.vm._cerrar_y_guardar_sesion()
+        event.accept()

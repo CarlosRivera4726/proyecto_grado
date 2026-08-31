@@ -125,3 +125,80 @@ def guardar_resultado(conjunto_id: str, conjunto_nombre: str,
         "fecha":           datetime.now(timezone.utc),
         "resultado":       resultado,
     })
+
+
+def guardar_sesion_usuario(datos_usuario: dict, conjunto_id: str,
+                           conjunto_nombre: str, resultados: list,
+                           resumen: dict = None) -> str:
+    db = conectar()
+    ahora = datetime.now(timezone.utc)
+
+    if resumen is None and resultados:
+        total = len(resultados)
+        exitos = sum(1 for r in resultados if r.get("exito", False))
+        fallos = total - exitos
+        mt_real_avg = sum(r.get("mt_real", 0) for r in resultados) / total if total else 0
+        mt_teorico_avg = sum(r.get("mt_teorico", 0) for r in resultados) / total if total else 0
+        delta_avg = sum(r.get("delta", 0) for r in resultados) / total if total else 0
+        resumen = {
+            "total_tareas": total,
+            "exitos": exitos,
+            "fallos": fallos,
+            "tasa_exito_pct": round((exitos / total) * 100, 1) if total else 0.0,
+            "mt_real_promedio": round(mt_real_avg, 2),
+            "mt_teorico_promedio": round(mt_teorico_avg, 2),
+            "delta_promedio": round(delta_avg, 2),
+        }
+
+    resultados_limpios = []
+    for r in resultados:
+        item = {
+            "nombre": r.get("nombre", ""),
+            "exito": bool(r.get("exito", False)),
+            "A": round(float(r.get("A", 0)), 2),
+            "W": round(float(r.get("W", 0)), 2),
+            "W_rect": round(float(r.get("W_rect", 0)), 2) if "W_rect" in r and r.get("W_rect") is not None else None,
+            "ID": round(float(r.get("ID", 0)), 4),
+            "mt_teorico": round(float(r.get("mt_teorico", 0)), 2),
+            "mt_real": round(float(r.get("mt_real", 0)), 2),
+            "delta": round(float(r.get("delta", 0)), 2),
+            "clics": int(r.get("clics", 1)),
+        }
+        resultados_limpios.append(item)
+
+    nom_completo = f"{datos_usuario.get('nombre', '')} {datos_usuario.get('apellido', '')}".strip()
+    doc = {
+        "usuario": nom_completo or datos_usuario.get("nombre", "Anónimo"),
+        "nombre_pila": datos_usuario.get("nombre", ""),
+        "apellido": datos_usuario.get("apellido", ""),
+        "correo": datos_usuario.get("correo", ""),
+        "edad": datos_usuario.get("edad"),
+        "escolaridad": datos_usuario.get("escolaridad", ""),
+        "sitio_web": datos_usuario.get("sitio_web", ""),
+        "navegador": datos_usuario.get("navegador", ""),
+        "fecha_evaluacion": datos_usuario.get("fecha_evaluacion", ""),
+        "conjunto_id": str(conjunto_id) if conjunto_id else None,
+        "conjunto_nombre": conjunto_nombre or "Conjunto Local / Sin Nombre",
+        "fecha": ahora,
+        "resumen": resumen or {},
+        "resultados": resultados_limpios,
+    }
+
+    return str(db.resultados.insert_one(doc).inserted_id)
+
+
+def listar_sesiones_resultados() -> list:
+    db = conectar()
+    return list(
+        db.resultados.find(
+            {}
+        ).sort("fecha", DESCENDING)
+    )
+
+
+def obtener_sesion_resultado(sesion_id: str) -> dict:
+    db = conectar()
+    doc = db.resultados.find_one({"_id": ObjectId(sesion_id)})
+    if doc is None:
+        raise ValueError(f"Sesión de resultados {sesion_id} no encontrada.")
+    return doc

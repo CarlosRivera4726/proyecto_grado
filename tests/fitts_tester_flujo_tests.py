@@ -716,12 +716,13 @@ class TestErrorMongoDB(TesterFlujoTests):
 
 class TestErrorRegistro(TesterFlujoTests):
 
-    def test_flujo_registrar_cancelado_vuelve_al_inicio(self):
+    def test_flujo_registrar_cancelado_permanece_en_tester(self):
         self.w._salida_intencional = False
         with patch.object(fitts_login_view.DialogoRegistrarPrueba, "exec",
                           return_value=QDialog.DialogCode.Rejected):
-            self.w._flujo_registrar_prueba()
-        self.assertTrue(self.w._salida_intencional)  # → _volver_al_inicio
+            ok = self.w._flujo_registrar_prueba()
+        self.assertFalse(ok)
+        self.assertFalse(self.w._salida_intencional)  # Permanece en Tester sin forzar salida
 
 
 if __name__ == "__main__":

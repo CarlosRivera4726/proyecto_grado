@@ -94,6 +94,8 @@ class FittsTesterViewModel(QObject):
             self.view.btn_guardar.clicked.connect(self._guardar_tarea)
         if hasattr(self.view, "btn_exportar"):
             self.view.btn_exportar.clicked.connect(self._exportar_y_guardar)
+        if hasattr(self.view, "btn_ver_resultados"):
+            self.view.btn_ver_resultados.clicked.connect(self._abrir_historial_resultados)
         if hasattr(self.view, "btn_volver"):
             self.view.btn_volver.clicked.connect(self._volver_al_inicio)
 
@@ -438,29 +440,20 @@ class FittsTesterViewModel(QObject):
             self._iniciar_sesion()
             return
 
-        while True:
-            dlg = fitts_login_view.DialogInicioTester(self.view)
-            resultado = dlg.exec()
+        dlg = fitts_login_view.DialogInicioTester(self.view)
+        resultado = dlg.exec()
 
-            if resultado == QDialog.DialogCode.Rejected or dlg.eleccion is None:
-                self._volver_al_inicio()
-                return
-
-            if dlg.eleccion == "importar":
-                if self._importar_json():
-                    break
-                continue
-
-            if not self._flujo_registrar_prueba():
-                return
-            break
+        if resultado == QDialog.DialogCode.Accepted and dlg.eleccion == "importar":
+            self._importar_json()
+        elif resultado == QDialog.DialogCode.Accepted and dlg.eleccion == "registrar":
+            self._flujo_registrar_prueba()
+        # Si se cancela o cierra el diálogo, permanece en el módulo Tester sin forzar salida
 
         self._iniciar_sesion()
 
     def _flujo_registrar_prueba(self):
         dlg = fitts_login_view.DialogoRegistrarPrueba(self.view)
         if dlg.exec() != QDialog.DialogCode.Accepted:
-            self._volver_al_inicio()
             return False
         self.nombre_prueba = dlg.nombre
         self.usuario_actual = dlg.nombre
@@ -557,6 +550,28 @@ class FittsTesterViewModel(QObject):
         )
         self.view.banner_conjunto.show()
         QTimer.singleShot(4000, self.view.banner_conjunto.hide)
+
+    def _abrir_historial_resultados(self):
+        if not MONGO_OK:
+            fitts_toast.mostrar_toast(
+                self.view, "MONGODB NO ESTÁ DISPONIBLE EN ESTE ENTORNO", exito=False)
+            return
+
+        try:
+            if not self.mongo_activo:
+                self._iniciar_sesion()
+
+            sesiones = fitts_db.listar_sesiones_resultados()
+            if not sesiones:
+                fitts_toast.mostrar_toast(
+                    self.view, "NO SE ENCONTRARON PRUEBAS DE USUARIOS EN MONGODB")
+                return
+
+            dlg = fitts_login_view.DialogoHistorialPruebasTester(sesiones, parent=self.view)
+            dlg.exec()
+        except Exception as ex:
+            fitts_toast.mostrar_toast(
+                self.view, f"ERROR AL CONSULTAR HISTORIAL EN MONGODB:\n{ex}", exito=False)
 
     def _volver_al_inicio(self):
         self._salida_intencional = True

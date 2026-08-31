@@ -6,4 +6,7 @@ from .fitts_db import (
     obtener_conjunto,
     eliminar_conjunto,
     guardar_resultado,
+    guardar_sesion_usuario,
+    listar_sesiones_resultados,
+    obtener_sesion_resultado,
 )

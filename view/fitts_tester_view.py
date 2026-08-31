@@ -632,6 +632,15 @@ class FittsTesterView(QWidget):
         bcl.addWidget(paso2_w)
 
         bcl.addStretch()
+
+        self.btn_ver_resultados = QPushButton("📊  Resultados de Usuarios")
+        self.btn_ver_resultados.setStyleSheet(
+            f"background:{C['azul']};color:white;border:none;"
+            "border-radius:7px;padding:7px 14px;font-weight:700;font-size:12px;"
+        )
+        self.btn_ver_resultados.setToolTip("Ver y exportar las pruebas y métricas realizadas por los usuarios en MongoDB")
+        bcl.addWidget(self.btn_ver_resultados)
+
         ccl.addWidget(breadcrumb_w)
 
         # Canvas
@@ -898,6 +907,8 @@ class TesterWindow(QMainWindow):
     @property
     def btn_volver(self): return self.vista.btn_volver
     @property
+    def btn_ver_resultados(self): return self.vista.btn_ver_resultados
+    @property
     def inp_nombre(self): return self.vista.inp_nombre
     @property
     def m_A(self): return self.vista.m_A
@@ -1002,6 +1013,7 @@ class TesterWindow(QMainWindow):
     def _modo_inicio(self): return self.vm._modo_inicio()
     def _exportar_y_guardar(self): return self.vm._exportar_y_guardar()
     def _flujo_registrar_prueba(self): return self.vm._flujo_registrar_prueba()
+    def _abrir_historial_resultados(self): return self.vm._abrir_historial_resultados()
     def _volver_al_inicio(self):
         self.vm._salida_intencional = True
         self.close()

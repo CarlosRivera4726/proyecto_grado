@@ -11,6 +11,7 @@ from PyQt6.QtCore import Qt, QTimer
 
 
 from view.fitts_icono import icono_fitts
+import view.fitts_toast as fitts_toast
 from view.fitts_login_view import FittsLoginView, ESTILO_BIENVENIDA
 from view.fitts_usuario_view import FittsUsuarioView, ESTILO as ESTILO_USUARIO
 from view.fitts_tester_view import FittsTesterView, ESTILO as ESTILO_TESTER
@@ -84,4 +85,28 @@ class FittsNavigationController(QStackedWidget):
         if app:
             app.setStyleSheet(ESTILO_TESTER)
         QTimer.singleShot(0, self.tester_vm.arrancar)
+
+    def closeEvent(self, event):
+        idx = self.currentIndex()
+        if idx == 1:  # Módulo Usuario
+            if hasattr(self.vista_usuario, "canvas") and getattr(self.vista_usuario.canvas, "fase", 0) in (1, 2):
+                fitts_toast.mostrar_toast(
+                    self.vista_usuario,
+                    "DEBE FINALIZAR LA TAREA ACTUAL ANTES DE SALIR",
+                    exito=False
+                )
+                event.ignore()
+                return
+
+            event.ignore()
+            self.usuario_vm._cerrar_y_guardar_sesion()
+            return
+
+        elif idx == 2:  # Módulo Tester
+            event.ignore()
+            self.tester_vm._volver_al_inicio()
+            return
+
+        # Si está en la pantalla de Inicio / Bienvenida (Índice 0)
+        event.accept()
 
