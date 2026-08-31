@@ -618,22 +618,8 @@ class TestErrorImportarExportar(TesterFlujoTests):
         self.assertTrue(any("PRIMERO CAPTURE" in m and exito is False
                             for m, exito in toasts))
 
-    def test_exportar_y_guardar_seleccion_no_guarda_en_nube(self):
-        """Exporta pero responde No a Mongo → nube intacta."""
-        self._configurar_flujo("A")
-        self.w.mongo_activo = True
-        out = Path(tempfile.mkdtemp()) / "salida.json"
-        llamadas = []
-        with patch.object(fitts_tester_view.QFileDialog, "getSaveFileName",
-                          return_value=(str(out), "JSON (*.json)")):
-            with self._exportar_mongo(False):
-                with patch("viewmodel.fitts_tester_vm.fitts_db.guardar_conjunto",
-                           side_effect=lambda *a, **k: llamadas.append(1)):
-                    self.w._exportar_y_guardar()
-        self.assertEqual(llamadas, [])              # no se guardó en nube
-        self.assertTrue(out.exists())               # JSON sí se exportó
-
-    def test_exportar_y_guardar_desea_guardar_en_nube(self):
+    def test_exportar_y_guardar_automatico_guarda_en_nube(self):
+        """Exporta JSON y guarda automáticamente en Mongo si está activo."""
         self._configurar_flujo("A")
         self.w.mongo_activo = True
         self.w.nombre_prueba = "Mi Prueba"
@@ -641,26 +627,26 @@ class TestErrorImportarExportar(TesterFlujoTests):
         guardado = []
         with patch.object(fitts_tester_view.QFileDialog, "getSaveFileName",
                           return_value=(str(out), "JSON (*.json)")):
-            with self._exportar_mongo(True):
-                with self._registro_exitoso(True):
-                    with patch.object(self.w, "_volver_al_inicio"):
-                        with patch("viewmodel.fitts_tester_vm.fitts_db.guardar_conjunto",
-                                   side_effect=lambda *a, **k: guardado.append(a)):
-                            self.w._exportar_y_guardar()
+            with self._registro_exitoso(True):
+                with patch.object(self.w, "_volver_al_inicio"):
+                    with patch("viewmodel.fitts_tester_vm.fitts_db.guardar_conjunto",
+                               side_effect=lambda *a, **k: guardado.append(a)):
+                        self.w._exportar_y_guardar()
         self.assertEqual(len(guardado), 1)
         self.assertEqual(guardado[0][0], "Mi Prueba")
+        self.assertTrue(out.exists())
 
-    def test_exportar_y_guardar_json_cancelado_no_pregunta_mongo(self):
-        """Cancela el guardado JSON → no se muestra pregunta de nube."""
+    def test_exportar_y_guardar_json_cancelado_no_guarda_mongo(self):
+        """Cancela el guardado JSON → no guarda en mongo."""
         self._configurar_flujo("A")
         self.w.mongo_activo = True
-        dialogos = []
+        guardados = []
         with patch.object(fitts_tester_view.QFileDialog, "getSaveFileName",
                           return_value=("", "JSON (*.json)")):
-            with patch.object(fitts_login_view.DialogoExportarMongo, "exec",
-                              side_effect=lambda *a, **k: dialogos.append(1)):
+            with patch("viewmodel.fitts_tester_vm.fitts_db.guardar_conjunto",
+                       side_effect=lambda *a, **k: guardados.append(1)):
                 self.w._exportar_y_guardar()
-        self.assertEqual(dialogos, [])
+        self.assertEqual(guardados, [])
 
 
 class TestErrorMongoDB(TesterFlujoTests):

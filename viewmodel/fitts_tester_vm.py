@@ -366,10 +366,10 @@ class FittsTesterViewModel(QObject):
         self._restaurar_tarea_editando()
         if not self._exportar_json():
             return
+        if not self.mongo_activo and MONGO_OK:
+            self._iniciar_sesion()
         if self.mongo_activo:
-            dlg = fitts_login_view.DialogoExportarMongo(self.view)
-            if dlg.exec() == QDialog.DialogCode.Accepted:
-                self._guardar_mongodb()
+            self._guardar_mongodb()
 
     def _importar_json(self):
         ruta, _ = QFileDialog.getOpenFileName(
