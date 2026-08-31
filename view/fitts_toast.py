@@ -9,7 +9,7 @@ Solo se muestra un toast a la vez.
 """
 
 from PyQt6.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve, pyqtSignal, QObject
-from PyQt6.QtWidgets import QLabel
+from PyQt6.QtWidgets import QLabel, QGraphicsOpacityEffect
 from PyQt6.QtGui import QFont
 
 
@@ -104,8 +104,11 @@ def _mostrar_ahora(ventana, mensaje: str, exito: bool):
     toast.raise_()
 
 
-    anim_ini = QPropertyAnimation(toast, b"opacity", toast)
-    anim_ini.setDuration(1400)
+    effect = QGraphicsOpacityEffect(toast)
+    toast.setGraphicsEffect(effect)
+
+    anim_ini = QPropertyAnimation(effect, b"opacity", toast)
+    anim_ini.setDuration(400)
     anim_ini.setStartValue(0.0)
     anim_ini.setEndValue(1.0)
     anim_ini.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -120,8 +123,12 @@ def _mostrar_ahora(ventana, mensaje: str, exito: bool):
         except RuntimeError:
             return
         toast._anim_ini.stop()
-        anim_fin = QPropertyAnimation(toast, b"opacity", toast)
-        anim_fin.setDuration(900)
+        eff = toast.graphicsEffect()
+        if eff is None:
+            eff = QGraphicsOpacityEffect(toast)
+            toast.setGraphicsEffect(eff)
+        anim_fin = QPropertyAnimation(eff, b"opacity", toast)
+        anim_fin.setDuration(400)
         anim_fin.setStartValue(1.0)
         anim_fin.setEndValue(0.0)
         anim_fin.setEasingCurve(QEasingCurve.Type.InCubic)

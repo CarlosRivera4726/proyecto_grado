@@ -798,8 +798,7 @@ class FittsTesterView(QWidget):
 
         self.btn_volver = QPushButton("← VOLVER AL INICIO")
         self.btn_volver.setStyleSheet(
-            "background:#FFFFFF; color:#000000; border:2px solid #000000;"
-            "border-radius:6px; padding:10px 20px; font-size:13px; font-weight:700;"
+            f"background:{C['fondo_panel']};color:{C['texto']};border:1px solid {C['borde']};border-radius:6px;padding:10px 20px;font-size:13px;font-weight:700;"
         )
         pdl.addWidget(self.btn_volver)
 
@@ -822,20 +821,39 @@ class FittsTesterView(QWidget):
             tarj = QFrame()
             tarj.setObjectName("tarjeta_tarea")
             tarj.setStyleSheet(
-                "QFrame#tarjeta_tarea { background:{C['card']}; border:1px solid {C['borde']}; border-radius:8px; }"
-        )
-        # Export button style – dark primary
-        self.btn_exportar.setStyleSheet(
-            f"background:{C['azul']};color:white;border:none;border-radius:7px;padding:8px 16px;font-weight:600;font-size:13px;"
-        )
-        # Back button – minimal outline
-        self.btn_volver.setStyleSheet(
-            f"background:{C['panel']};color:{C['texto']};border:1px solid {C['borde']};border-radius:6px;padding:8px 14px;font-size:13px;font-weight:600;"
-        )
-        # Banner conjunto – dark background
-        self.banner_conjunto.setStyleSheet(
-            f"background:{C['verde_bg']};color:{C['verde']};padding:8px 12px;border-radius:6px;font-weight:600;font-size:12px;"
-        )
+                f"QFrame#tarjeta_tarea {{ background:{C['fondo_card']}; border:1px solid {C['borde']}; border-radius:6px; }}"
+            )
+            h = QHBoxLayout(tarj)
+            h.setContentsMargins(10, 4, 4, 4)
+            h.setSpacing(6)
+
+            lbl = QLabel(t.get("nombre", f"Tarea {i+1}"))
+            lbl.setStyleSheet(
+                f"color:{C['texto']}; font-size:12px; font-weight:600; font-family:'Inter'; background:transparent; border:none;"
+            )
+            h.addWidget(lbl)
+            h.addStretch()
+
+            btn_ed = QPushButton("✎")
+            btn_ed.setToolTip("Editar tarea")
+            btn_ed.setStyleSheet(
+                f"background:{C['fondo_panel']}; color:{C['texto']}; border:1px solid {C['borde']}; border-radius:4px; padding:6px 10px; font-size:13px; font-weight:700;"
+            )
+            if on_editar:
+                btn_ed.clicked.connect(lambda _=False, idx=i: on_editar(idx))
+            h.addWidget(btn_ed)
+
+            btn_del = QPushButton("✕")
+            btn_del.setToolTip("Eliminar tarea")
+            btn_del.setStyleSheet(
+                "background:#D32F2F; color:#FFFFFF; border:none; border-radius:4px; padding:6px 10px; font-size:13px; font-weight:700;"
+            )
+            if on_eliminar:
+                btn_del.clicked.connect(lambda _=False, idx=i: on_eliminar(idx))
+            h.addWidget(btn_del)
+
+            lay.addWidget(tarj)
+        lay.addStretch(1)
 
 
 # ─────────────────────────────────────────────────────────────

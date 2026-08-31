@@ -2,7 +2,8 @@
 fitts_login_vm.py — ViewModel para la pantalla de inicio y bienvenida
 =====================================================================
 Hereda de QObject, recibe la vista y el modelo.
-Maneja los eventos de selección de rol (Tester / Usuario) y emite
+Esta clase permite manejar los eventos de seleccion de rol
+(Tester / Usuario) lo que permite enviar o emitir 
 señales hacia el controlador de navegación.
 """
 from PyQt6.QtCore import QObject, pyqtSignal
