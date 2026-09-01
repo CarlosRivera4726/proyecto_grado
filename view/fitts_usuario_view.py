@@ -395,8 +395,11 @@ class FittsUsuarioView(QWidget):
 
         # Barra superior
         barra = QWidget()
+        barra.setObjectName("barra_usuario")
         barra.setFixedHeight(56)
-        barra.setStyleSheet(f"background:{C['card']};border-bottom:none;")
+        barra.setStyleSheet(
+            f"QWidget#barra_usuario{{background:{C['card']};border-bottom:none;}}"
+        )
         bl = QHBoxLayout(barra)
         bl.setContentsMargins(20, 0, 20, 0)
         ico = QLabel()

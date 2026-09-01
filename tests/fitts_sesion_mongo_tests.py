@@ -14,6 +14,7 @@ from viewmodel.fitts_usuario_vm import FittsUsuarioViewModel
 from view.fitts_tester_view import FittsTesterView
 from viewmodel.fitts_tester_vm import FittsTesterViewModel
 import view.fitts_login_view as fitts_login_view
+from config.theme import CARD, ERROR, PRIMARIO
 
 
 class FittsSesionMongoTests(unittest.TestCase):
@@ -29,6 +30,31 @@ class FittsSesionMongoTests(unittest.TestCase):
         )
         self._toast_patch.start()
         self.addCleanup(self._toast_patch.stop)
+
+    def test_barras_no_sobrescriben_fondos_de_botones(self):
+        def color_interior(boton):
+            imagen = boton.grab().toImage()
+            return imagen.pixelColor(6, boton.height() // 2).name().lower()
+
+        vista_usuario = FittsUsuarioView()
+        vista_usuario.resize(1920, 1000)
+        vista_usuario.btn_csv.setEnabled(True)
+        vista_usuario.show()
+        self.app.processEvents()
+
+        self.assertEqual(color_interior(vista_usuario.btn_cargar), PRIMARIO.lower())
+        self.assertEqual(color_interior(vista_usuario.btn_cerrar), ERROR.lower())
+        self.assertEqual(color_interior(vista_usuario.btn_toggle_tareas), CARD.lower())
+        vista_usuario.close()
+
+        vista_tester = FittsTesterView()
+        vista_tester.resize(1920, 1000)
+        vista_tester.show()
+        self.app.processEvents()
+
+        self.assertEqual(color_interior(vista_tester.btn_captura), PRIMARIO.lower())
+        self.assertEqual(color_interior(vista_tester.btn_obj), CARD.lower())
+        vista_tester.close()
 
     def test_guardar_sesion_usuario_db(self):
         """Verifica que guardar_sesion_usuario construya el documento correcto con ley de fitts."""

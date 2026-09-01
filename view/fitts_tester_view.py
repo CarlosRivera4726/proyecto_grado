@@ -421,7 +421,10 @@ class FittsTesterView(QWidget):
 
         # ── Columna izquierda: Canvas + Breadcrumb ──
         col_canvas = QWidget()
-        col_canvas.setStyleSheet(f"background:{C['fondo']};")
+        col_canvas.setObjectName("columna_canvas")
+        col_canvas.setStyleSheet(
+            f"QWidget#columna_canvas{{background:{C['fondo']};}}"
+        )
         ccl = QVBoxLayout(col_canvas)
         ccl.setContentsMargins(0, 0, 0, 0)
         ccl.setSpacing(0)
@@ -429,9 +432,10 @@ class FittsTesterView(QWidget):
 
         # Barra Breadcrumb superior
         breadcrumb_w = QWidget()
+        breadcrumb_w.setObjectName("barra_tester")
         breadcrumb_w.setFixedHeight(75)
         breadcrumb_w.setStyleSheet(
-            f"background:{C['fondo_panel']};border-bottom:none;"
+            f"QWidget#barra_tester{{background:{C['fondo_panel']};border-bottom:none;}}"
         )
         bcl = QHBoxLayout(breadcrumb_w)
         bcl.setContentsMargins(16, 12, 16, 12)
@@ -512,8 +516,11 @@ class FittsTesterView(QWidget):
 
         # ── Columna derecha: Panel de control ──
         panel_der_outer = QWidget()
+        panel_der_outer.setObjectName("panel_tester_exterior")
         panel_der_outer.setFixedWidth(380)
-        panel_der_outer.setStyleSheet(f"background:{C['fondo_panel']};")
+        panel_der_outer.setStyleSheet(
+            f"QWidget#panel_tester_exterior{{background:{C['fondo_panel']};}}"
+        )
         outer_lay = QVBoxLayout(panel_der_outer)
         outer_lay.setContentsMargins(0, 0, 0, 0)
         outer_lay.setSpacing(0)
@@ -534,7 +541,10 @@ class FittsTesterView(QWidget):
         """)
 
         panel_der = QWidget()
-        panel_der.setStyleSheet(f"background:{C['fondo_panel']};")
+        panel_der.setObjectName("panel_tester_contenido")
+        panel_der.setStyleSheet(
+            f"QWidget#panel_tester_contenido{{background:{C['fondo_panel']};}}"
+        )
         pdl = QVBoxLayout(panel_der)
         pdl.setContentsMargins(18, 18, 14, 18)
         pdl.setSpacing(12)
