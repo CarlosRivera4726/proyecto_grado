@@ -498,7 +498,7 @@ class DialogoCargarDatos(QDialog):
     """Primera pantalla del flujo usuario: CARGAR DATOS desde JSON o MongoDB.
     ← → reject (volver al inicio). SIGUIENTE → accept (exige datos cargados)."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, cargar_json=None, cargar_mongo=None, tiene_tareas=None):
         super().__init__(parent)
         self.setWindowTitle("Cargar Datos")
         self.setFixedSize(560, 340)
@@ -506,6 +506,9 @@ class DialogoCargarDatos(QDialog):
         self.setWindowFlags(
             Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
         )
+        self._cargar_json_callback = cargar_json
+        self._cargar_mongo_callback = cargar_mongo
+        self._tiene_tareas = tiene_tareas
         self._build()
 
     def _build(self):
@@ -543,38 +546,38 @@ class DialogoCargarDatos(QDialog):
         fila.addWidget(self.btn_siguiente)
         lay.addLayout(fila)
 
+    def _hay_tareas(self):
+        if self._tiene_tareas:
+            return bool(self._tiene_tareas())
+        parent = self.parent()
+        return bool(parent and getattr(parent, "tareas", []))
+
     def _cargar_json(self):
         parent = self.parent()
-        if not hasattr(parent, "_cargar_json"):
+        callback = self._cargar_json_callback or getattr(parent, "_cargar_json", None)
+        if not callback:
             return
-        destino = parent or self
-        resultado = parent._cargar_json()
+        resultado = callback()
         if resultado is True:
-            fitts_toast.mostrar_toast(
-                destino, "DATOS CARGADOS CON ÉXITO DESDE JSON")
-        elif resultado is None and not parent.tareas:
-            fitts_toast.mostrar_toast(
-                destino, "NO SE CARGARON DATOS", exito=False)
+            fitts_toast.mostrar_toast(self, "DATOS CARGADOS CON ÉXITO DESDE JSON")
+        elif resultado is None and not self._hay_tareas():
+            fitts_toast.mostrar_toast(self, "NO SE CARGARON DATOS", exito=False)
 
     def _cargar_mongo(self):
         parent = self.parent()
-        if not hasattr(parent, "_cargar_mongodb"):
+        callback = self._cargar_mongo_callback or getattr(parent, "_cargar_mongodb", None)
+        if not callback:
             return
-        destino = parent or self
-        resultado = parent._cargar_mongodb()
+        resultado = callback()
         if resultado is True:
-            fitts_toast.mostrar_toast(
-                destino, "DATOS CARGADOS CON ÉXITO DESDE MONGODB")
-        elif resultado is None and not parent.tareas:
-            fitts_toast.mostrar_toast(
-                destino, "NO SE CARGARON DATOS", exito=False)
+            fitts_toast.mostrar_toast(self, "DATOS CARGADOS CON ÉXITO DESDE MONGODB")
+        elif resultado is None and not self._hay_tareas():
+            fitts_toast.mostrar_toast(self, "NO SE CARGARON DATOS", exito=False)
 
     def _siguiente(self):
-        parent = self.parent()
-        destino = parent or self
-        if not parent or not parent.tareas:
+        if not self._hay_tareas():
             fitts_toast.mostrar_toast(
-                destino,
+                self,
                 "PRIMERO DEBES CARGAR UN CONJUNTO DESDE JSON O MONGODB",
                 exito=False)
             return
@@ -1269,7 +1272,7 @@ class DialogoHistorialPruebasTester(QDialog):
         self.tabla_sesiones.setColumnCount(8)
         self.tabla_sesiones.setHorizontalHeaderLabels([
             "Fecha", "Usuario", "Correo", "Conjunto",
-            "Tareas", "Éxitos", "MT real prom.", "Δ promedio",
+            "Tareas", "Completadas", "MT real prom.", "Δ promedio",
         ])
         header = self.tabla_sesiones.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -1301,7 +1304,7 @@ class DialogoHistorialPruebasTester(QDialog):
         self.tabla_tareas = QTableWidget()
         self.tabla_tareas.setColumnCount(9)
         self.tabla_tareas.setHorizontalHeaderLabels([
-            "Tarea", "Resultado", "A (px)", "W (px)", "ID (bits)",
+            "Tarea", "Estado", "A (px)", "W (px)", "ID (bits)",
             "MT teórico (ms)", "MT real (ms)", "Δ (ms)", "Clics",
         ])
         self.tabla_tareas.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -1347,14 +1350,14 @@ class DialogoHistorialPruebasTester(QDialog):
             resultados = sesion.get("resultados", [])
             resumen = sesion.get("resumen", {})
             total = resumen.get("total_tareas", len(resultados))
-            exitos = resumen.get("exitos", sum(1 for resultado in resultados if resultado.get("exito")))
+            completadas = resumen.get("completadas", total)
             valores = [
                 fecha_texto,
                 sesion.get("usuario", "Anónimo"),
                 sesion.get("correo", "—"),
                 sesion.get("conjunto_nombre", "—"),
                 str(total),
-                f"{exitos} / {total}",
+                f"{completadas} / {total}",
                 f"{resumen.get('mt_real_promedio', 0.0):.1f} ms",
                 f"{resumen.get('delta_promedio', 0.0):+.1f} ms",
             ]
@@ -1409,23 +1412,31 @@ class DialogoHistorialPruebasTester(QDialog):
         self.tabla_tareas.setRowCount(0)
         for fila, tarea in enumerate(sesion.get("resultados", [])):
             self.tabla_tareas.insertRow(fila)
-            exito = tarea.get("exito", False)
+            if "exito" in tarea:
+                estado = "Éxito" if tarea["exito"] else "Fallo"
+                color_estado = "#0F7B3F" if tarea["exito"] else ERROR
+            elif tarea.get("timeout"):
+                estado = "Tiempo agotado"
+                color_estado = ERROR
+            else:
+                estado = "Completada"
+                color_estado = "#0F7B3F"
             valores = [
                 tarea.get("nombre", f"Tarea {fila + 1}"),
-                "Éxito" if exito else "Fallo",
+                estado,
                 self._formatear_numero(tarea.get("A"), ".0f"),
                 self._formatear_numero(tarea.get("W"), ".0f"),
                 self._formatear_numero(tarea.get("ID"), ".3f"),
                 self._formatear_numero(tarea.get("mt_teorico"), ".1f"),
                 self._formatear_numero(tarea.get("mt_real"), ".0f"),
                 self._formatear_numero(tarea.get("delta"), "+.0f"),
-                str(tarea.get("clics", 1)),
+                str(tarea.get("clics", 0)),
             ]
             for columna, texto in enumerate(valores):
                 item = QTableWidgetItem(texto)
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 if columna == 1:
-                    item.setForeground(QColor("#0F7B3F" if exito else ERROR))
+                    item.setForeground(QColor(color_estado))
                 if columna > 0:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self.tabla_tareas.setItem(fila, columna, item)
@@ -1433,6 +1444,12 @@ class DialogoHistorialPruebasTester(QDialog):
     @staticmethod
     def _formatear_numero(valor, formato):
         return format(valor, formato) if isinstance(valor, (int, float)) else str(valor or "")
+
+    @staticmethod
+    def _estado_tarea(tarea):
+        if "exito" in tarea:
+            return "Éxito" if tarea["exito"] else "Fallo"
+        return "Tiempo agotado" if tarea.get("timeout") else "Completada"
 
     def _exportar_csv(self):
         if not self.sesion_seleccionada:
@@ -1456,12 +1473,12 @@ class DialogoHistorialPruebasTester(QDialog):
                     writer.writerow([etiqueta, sesion.get(clave, "")])
                 writer.writerow([])
                 writer.writerow([
-                    "Tarea", "Resultado", "A (px)", "W (px)", "ID (bits)",
+                    "Tarea", "Estado", "A (px)", "W (px)", "ID (bits)",
                     "MT teórico (ms)", "MT real (ms)", "Delta (ms)", "Clics",
                 ])
                 for tarea in sesion.get("resultados", []):
                     writer.writerow([
-                        tarea.get("nombre", ""), "Éxito" if tarea.get("exito") else "Fallo",
+                        tarea.get("nombre", ""), self._estado_tarea(tarea),
                         tarea.get("A", ""), tarea.get("W", ""), tarea.get("ID", ""),
                         tarea.get("mt_teorico", ""), tarea.get("mt_real", ""),
                         tarea.get("delta", ""), tarea.get("clics", 1),
@@ -1501,7 +1518,7 @@ class DialogoHistorialPruebasTester(QDialog):
             ]]
             for tarea in sesion.get("resultados", []):
                 datos.append([
-                    tarea.get("nombre", ""), "Éxito" if tarea.get("exito") else "Fallo",
+                    tarea.get("nombre", ""), self._estado_tarea(tarea),
                     tarea.get("A", ""), tarea.get("W", ""), tarea.get("ID", ""),
                     tarea.get("mt_teorico", ""), tarea.get("mt_real", ""),
                     tarea.get("delta", ""), tarea.get("clics", 1),

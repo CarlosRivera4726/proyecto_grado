@@ -135,26 +135,29 @@ def guardar_sesion_usuario(datos_usuario: dict, conjunto_id: str,
 
     if resumen is None and resultados:
         total = len(resultados)
-        exitos = sum(1 for r in resultados if r.get("exito", False))
-        fallos = total - exitos
-        mt_real_avg = sum(r.get("mt_real", 0) for r in resultados) / total if total else 0
-        mt_teorico_avg = sum(r.get("mt_teorico", 0) for r in resultados) / total if total else 0
-        delta_avg = sum(r.get("delta", 0) for r in resultados) / total if total else 0
+        mt_real_avg = sum(r.get("mt_real", 0) for r in resultados) / total
+        mt_teorico_avg = sum(r.get("mt_teorico", 0) for r in resultados) / total
+        delta_avg = sum(r.get("delta", 0) for r in resultados) / total
         resumen = {
             "total_tareas": total,
-            "exitos": exitos,
-            "fallos": fallos,
-            "tasa_exito_pct": round((exitos / total) * 100, 1) if total else 0.0,
+            "completadas": total,
             "mt_real_promedio": round(mt_real_avg, 2),
             "mt_teorico_promedio": round(mt_teorico_avg, 2),
             "delta_promedio": round(delta_avg, 2),
         }
+        if all("exito" in r for r in resultados):
+            exitos = sum(1 for r in resultados if r["exito"])
+            resumen.update({
+                "exitos": exitos,
+                "fallos": total - exitos,
+                "tasa_exito_pct": round((exitos / total) * 100, 1),
+            })
 
     resultados_limpios = []
     for r in resultados:
         item = {
             "nombre": r.get("nombre", ""),
-            "exito": bool(r.get("exito", False)),
+            "timeout": bool(r.get("timeout", False)),
             "A": round(float(r.get("A", 0)), 2),
             "W": round(float(r.get("W", 0)), 2),
             "W_rect": round(float(r.get("W_rect", 0)), 2) if "W_rect" in r and r.get("W_rect") is not None else None,
@@ -162,15 +165,26 @@ def guardar_sesion_usuario(datos_usuario: dict, conjunto_id: str,
             "mt_teorico": round(float(r.get("mt_teorico", 0)), 2),
             "mt_real": round(float(r.get("mt_real", 0)), 2),
             "delta": round(float(r.get("delta", 0)), 2),
-            "clics": int(r.get("clics", 1)),
+            "clics": int(r.get("cantidad_clics", r.get("clics", 0))),
+            "puntos_trayectoria": len(r.get("trayectoria", [])),
+            "duracion_trayectoria": round(float(
+                r.get("tiempos_tray", [])[-1]
+                if r.get("tiempos_tray") else r.get("mt_real", 0) / 1000
+            ), 4),
         }
+        if "exito" in r:
+            item["exito"] = bool(r["exito"])
         resultados_limpios.append(item)
 
-    nom_completo = f"{datos_usuario.get('nombre', '')} {datos_usuario.get('apellido', '')}".strip()
+    nombre = datos_usuario.get("nombre", datos_usuario.get("nombres", ""))
+    apellido = datos_usuario.get("apellido", datos_usuario.get("apellidos", ""))
+    nom_completo = f"{nombre} {apellido}".strip()
     doc = {
-        "usuario": nom_completo or datos_usuario.get("nombre", "Anónimo"),
-        "nombre_pila": datos_usuario.get("nombre", ""),
-        "apellido": datos_usuario.get("apellido", ""),
+        "tipo_documento": "sesion_usuario",
+        "version_esquema": 2,
+        "usuario": nom_completo or nombre or "Anónimo",
+        "nombre_pila": nombre,
+        "apellido": apellido,
         "correo": datos_usuario.get("correo", ""),
         "edad": datos_usuario.get("edad"),
         "escolaridad": datos_usuario.get("escolaridad", ""),
@@ -191,7 +205,7 @@ def listar_sesiones_resultados() -> list:
     db = conectar()
     return list(
         db.resultados.find(
-            {}
+            {"resultados": {"$exists": True}}
         ).sort("fecha", DESCENDING)
     )
 

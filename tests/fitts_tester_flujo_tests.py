@@ -223,8 +223,7 @@ class TestExitoEditarEliminar(TesterFlujoTests):
         self.w._editar_tarea(1)
         self.assertEqual([t["nombre"] for t in self.w.tareas], ["A", "C"])
         self.assertEqual(len(self._tarjetas()), 2)
-        self.assertEqual(len(self.w._pixmaps), 2)
-        self.assertNotIn(1, self.w._pixmaps)
+        self.assertEqual(set(self.w._pixmaps), {0, 1})
         self.w._restaurar_tarea_editando()
         self.assertEqual([t["nombre"] for t in self.w.tareas],
                          ["A", "B", "C"])
@@ -263,7 +262,7 @@ class TestExitoEditarEliminar(TesterFlujoTests):
         with self._confirmar_eliminar(True):
             self.w._eliminar_tarea(1)
         self.assertEqual([t["nombre"] for t in self.w.tareas], ["A", "C"])
-        self.assertNotIn(1, self.w._pixmaps)
+        self.assertEqual(set(self.w._pixmaps), {0, 1})
         self.assertEqual(len(self._tarjetas()), 2)
         self.assertTrue(any("ELIMINADA CON ÉXITO" in m for m, _ in toasts))
 
@@ -275,8 +274,8 @@ class TestExitoEditarEliminar(TesterFlujoTests):
         with self._confirmar_eliminar(True):
             self.w._eliminar_tarea(0)
         self.assertEqual([t["nombre"] for t in self.w.tareas], ["B", "C"])
-        self.assertNotIn(0, self.w._pixmaps)
-        self.assertEqual(self.w._pixmaps[2], px_c)   # C quedó en su índice
+        self.assertEqual(set(self.w._pixmaps), {0, 1})
+        self.assertIs(self.w._pixmaps[1], px_c)
 
     def test_eliminar_tarea_en_edicion_resetea_estado(self):
         self._configurar_flujo("A")
@@ -716,13 +715,13 @@ class TestErrorMongoDB(TesterFlujoTests):
 
 class TestErrorRegistro(TesterFlujoTests):
 
-    def test_flujo_registrar_cancelado_permanece_en_tester(self):
-        self.w._salida_intencional = False
+    def test_flujo_registrar_cancelado_vuelve_al_inicio(self):
         with patch.object(fitts_login_view.DialogoRegistrarPrueba, "exec",
                           return_value=QDialog.DialogCode.Rejected):
-            ok = self.w._flujo_registrar_prueba()
+            with patch.object(self.w.vm, "_volver_al_inicio") as volver:
+                ok = self.w._flujo_registrar_prueba()
         self.assertFalse(ok)
-        self.assertFalse(self.w._salida_intencional)  # Permanece en Tester sin forzar salida
+        volver.assert_called_once()
 
 
 if __name__ == "__main__":

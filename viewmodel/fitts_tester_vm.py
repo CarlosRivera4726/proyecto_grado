@@ -24,6 +24,7 @@ from PyQt6.QtGui import QPixmap
 from model.fitts_model import (
     A_CONST, B_CONST, dist, w_menor, calc_ID, calc_MT, validar_tarea
 )
+from config.theme import qss_btn_activo
 
 try:
     import db.fitts_db as fitts_db
@@ -70,6 +71,22 @@ class FittsTesterViewModel(QObject):
 
         # Conectar señales de la vista
         self._conectar_vista()
+
+    def _insertar_pixmap(self, idx, pixmap):
+        self._pixmaps = {
+            (clave if clave < idx else clave + 1): valor
+            for clave, valor in self._pixmaps.items()
+        }
+        self._pixmaps[idx] = pixmap
+
+    def _extraer_pixmap(self, idx):
+        pixmap = self._pixmaps.get(idx)
+        self._pixmaps = {
+            (clave if clave < idx else clave - 1): valor
+            for clave, valor in self._pixmaps.items()
+            if clave != idx
+        }
+        return pixmap
 
     def _conectar_vista(self):
         if not self.view:
@@ -171,14 +188,7 @@ class FittsTesterViewModel(QObject):
         self._set_btn_activo(self.view.btn_ini, False)
 
     def _set_btn_activo(self, btn, activo):
-        if activo:
-            btn.setStyleSheet(
-                "background:#D32F2F;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:14px;"
-            )
-        else:
-            btn.setStyleSheet(
-                "background:#212121;color:white;border-radius:6px;padding:10px 20px;font-weight:bold;font-size:14px;"
-            )
+        btn.setStyleSheet(qss_btn_activo(activo))
 
     # ── Métricas y Anotaciones ────────────────────────────────
     def _on_config_lista(self, cfg):
@@ -227,7 +237,7 @@ class FittsTesterViewModel(QObject):
         if self._editando_idx is not None:
             idx = self._editando_idx
             self.tareas.insert(idx, tarea)
-            self._pixmaps[idx] = self._pixmap_activo
+            self._insertar_pixmap(idx, self._pixmap_activo)
             self._tarea_editando = None
             self._editando_idx = None
             if hasattr(self.view, "banner_edicion"):
@@ -248,7 +258,7 @@ class FittsTesterViewModel(QObject):
             return
         idx, tarea, px = self._tarea_editando
         self.tareas.insert(idx, tarea)
-        self._pixmaps[idx] = px
+        self._insertar_pixmap(idx, px)
         self._tarea_editando = None
         self._editando_idx = None
         if hasattr(self.view, "banner_edicion"):
@@ -270,9 +280,9 @@ class FittsTesterViewModel(QObject):
         px.setDevicePixelRatio(1.0)
 
         # Sacar tarea de la lista mientras se edita
-        self._tarea_editando = (idx, dict(t), px)
         self.tareas.pop(idx)
-        self._pixmaps.pop(idx)
+        px = self._extraer_pixmap(idx)
+        self._tarea_editando = (idx, dict(t), px)
         self._refrescar_lista_tareas()
 
         self._editando_idx = idx
@@ -297,7 +307,7 @@ class FittsTesterViewModel(QObject):
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
         self.tareas.pop(idx)
-        self._pixmaps.pop(idx, None)
+        self._extraer_pixmap(idx)
         fitts_toast.mostrar_toast(self.view, "LA TAREA HA SIDO ELIMINADA CON ÉXITO")
         self._refrescar_lista_tareas()
         if self._editando_idx == idx:
@@ -440,20 +450,26 @@ class FittsTesterViewModel(QObject):
             self._iniciar_sesion()
             return
 
-        dlg = fitts_login_view.DialogInicioTester(self.view)
-        resultado = dlg.exec()
-
-        if resultado == QDialog.DialogCode.Accepted and dlg.eleccion == "importar":
-            self._importar_json()
-        elif resultado == QDialog.DialogCode.Accepted and dlg.eleccion == "registrar":
-            self._flujo_registrar_prueba()
-        # Si se cancela o cierra el diálogo, permanece en el módulo Tester sin forzar salida
+        while True:
+            dlg = fitts_login_view.DialogInicioTester(self.view)
+            resultado = dlg.exec()
+            if resultado == QDialog.DialogCode.Rejected or dlg.eleccion is None:
+                self._volver_al_inicio()
+                return
+            if dlg.eleccion == "importar":
+                if self._importar_json():
+                    break
+                continue
+            if not self._flujo_registrar_prueba():
+                return
+            break
 
         self._iniciar_sesion()
 
     def _flujo_registrar_prueba(self):
         dlg = fitts_login_view.DialogoRegistrarPrueba(self.view)
         if dlg.exec() != QDialog.DialogCode.Accepted:
+            self._volver_al_inicio()
             return False
         self.nombre_prueba = dlg.nombre
         self.usuario_actual = dlg.nombre

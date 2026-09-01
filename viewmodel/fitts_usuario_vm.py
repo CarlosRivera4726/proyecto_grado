@@ -81,7 +81,7 @@ class FittsUsuarioViewModel(QObject):
         if hasattr(self.view, "btn_toggle_tareas"):
             self.view.btn_toggle_tareas.clicked.connect(self._toggle_tareas)
         if hasattr(self.view, "btn_volver"):
-            self.view.btn_volver.clicked.connect(self._volver_al_inicio)
+            self.view.btn_volver.clicked.connect(self._cerrar_y_guardar_sesion)
 
         # Controles de prueba
         if hasattr(self.view, "btn_iniciar"):
@@ -94,12 +94,63 @@ class FittsUsuarioViewModel(QObject):
         # Canvas y lista
         if hasattr(self.view, "canvas"):
             self.view.canvas.prueba_completada.connect(self._on_resultado)
+            self.view.canvas.tiempo_agotado.connect(self._mostrar_tiempo_agotado)
         if hasattr(self.view, "lista_tareas"):
             self.view.lista_tareas.currentRowChanged.connect(self._seleccionar_tarea)
 
     def arrancar(self):
-        """Inicia sesión con el diálogo de login."""
-        self._iniciar_sesion()
+        self._abrir_carga_datos()
+
+    def _abrir_carga_datos(self):
+        dlg = fitts_login_view.DialogoCargarDatos(
+            self.view,
+            cargar_json=self._cargar_json,
+            cargar_mongo=self._cargar_mongodb,
+            tiene_tareas=lambda: bool(self.tareas),
+        )
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            self._volver_al_inicio()
+            return
+
+        dlg_registro = fitts_login_view.DialogoRegistroUsuario(self.view)
+        if dlg_registro.exec() != QDialog.DialogCode.Accepted:
+            self._volver_al_inicio()
+            return
+
+        registro = dlg_registro.datos_usuario or {}
+        self.datos_usuario = {
+            "nombre": registro.get("nombres", registro.get("nombre", "")),
+            "apellido": registro.get("apellidos", registro.get("apellido", "")),
+            "edad": registro.get("edad"),
+            "escolaridad": registro.get("escolaridad", ""),
+            "correo": registro.get("correo", ""),
+            "sitio_web": registro.get("sitio_web", ""),
+            "navegador": registro.get("navegador", ""),
+            "fecha_evaluacion": registro.get("fecha_evaluacion", ""),
+        }
+        self.usuario_actual = (
+            f"{self.datos_usuario['nombre']} {self.datos_usuario['apellido']}".strip()
+        )
+        if hasattr(self.view, "lbl_usuario_u"):
+            self.view.lbl_usuario_u.setText(f"👤  {self.usuario_actual}")
+        if MONGO_OK:
+            try:
+                fitts_db.login_usuario(self.datos_usuario)
+                self.mongo_activo = True
+            except Exception as ex:
+                fitts_toast.mostrar_toast(
+                    self.view,
+                    f"NO SE PUDO CONECTAR A MONGODB:\n{ex} — MODO LOCAL ACTIVADO",
+                    exito=False,
+                )
+        fitts_toast.mostrar_toast(self.view, "REGISTRO ÉXITOSO", exito=True)
+
+        dlg_info = fitts_login_view.DialogoInfoTiempo(self.view)
+        if dlg_info.exec() != QDialog.DialogCode.Accepted:
+            self._volver_al_inicio()
+
+    def _mostrar_tiempo_agotado(self):
+        fitts_login_view.DialogoTiempoAgotado(self.view).exec()
 
     # ── Sesión y Autenticación ─────────────────────────────────
     def _iniciar_sesion(self):
@@ -129,12 +180,25 @@ class FittsUsuarioViewModel(QObject):
             self.view, "Abrir JSON de tareas", "", "JSON (*.json)"
         )
         if not ruta:
-            return
+            return None
         self.dir_json = os.path.dirname(ruta)
-        with open(ruta, encoding="utf-8") as f:
-            data = json.load(f)
+        try:
+            with open(ruta, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            fitts_toast.mostrar_toast(
+                self.view, "IMPORTE UN JSON QUE NO ESTÉ VACÍO O CORRUPTO", exito=False
+            )
+            return False
 
         self.tareas = data.get("tareas", [])
+        self.conjunto_actual_id = None
+        self.conjunto_actual_nom = data.get("nombre_conjunto", "")
+        if not self.tareas:
+            fitts_toast.mostrar_toast(
+                self.view, "IMPORTE UN JSON QUE NO ESTÉ VACÍO O CORRUPTO", exito=False
+            )
+            return False
         self.pixmaps = {}
         self.resultados = []
         self.tareas_completadas = set()
@@ -149,35 +213,36 @@ class FittsUsuarioViewModel(QObject):
             self.pixmaps[t["imagen"]] = px if not px.isNull() else None
             self.view.lista_tareas.addItem(f"  {t['nombre']}")
 
-        if self.tareas:
-            self.view.lista_tareas.setCurrentRow(0)
+        self.view.lista_tareas.setCurrentRow(0)
+        return True
 
     def _cargar_mongodb(self):
         if not MONGO_OK:
-            return
+            fitts_toast.mostrar_toast(self.view, "MONGODB NO DISPONIBLE", exito=False)
+            return False
         try:
             conjuntos = fitts_db.listar_conjuntos()
         except Exception as ex:
             fitts_toast.mostrar_toast(
                 self.view, f"NO SE PUDO CONECTAR A MONGODB:\n{ex}", exito=False)
-            return
+            return False
         if not conjuntos:
             fitts_toast.mostrar_toast(
                 self.view, "NO HAY CONJUNTOS DE PRUEBA GUARDADOS EN MONGODB", exito=False)
-            return
+            return False
 
         dlg = fitts_login_view.SelectorConjuntoDialog(conjuntos, self.view)
         if dlg.exec() != QDialog.DialogCode.Accepted:
-            return
+            return None
         sel_id = dlg.conjunto_id_seleccionado
         if not sel_id:
-            return
+            return None
         try:
             conjunto = fitts_db.obtener_conjunto(sel_id)
         except Exception as ex:
             fitts_toast.mostrar_toast(
                 self.view, f"NO SE PUDO CARGAR EL CONJUNTO:\n{ex}", exito=False)
-            return
+            return False
 
         self.tareas = []
         self.pixmaps = {}
@@ -206,6 +271,7 @@ class FittsUsuarioViewModel(QObject):
 
         if self.tareas:
             self.view.lista_tareas.setCurrentRow(0)
+        return True
 
     # ── Navegación y Ejecución de Tareas ──────────────────────
     def _seleccionar_tarea(self, idx):
@@ -251,7 +317,9 @@ class FittsUsuarioViewModel(QObject):
         nombre = tarea.get("nombre", "")
 
         try:
-            dlg = fitts_login_view.DescripcionCountdownDialog(nombre, descripcion, parent=self.view)
+            dlg = fitts_login_view.DescripcionCountdownDialog(
+                nombre, descripcion, segundos=3, parent=self.view
+            )
             if dlg.exec() != QDialog.DialogCode.Accepted:
                 self.view.btn_iniciar.setEnabled(True)
                 if hasattr(self.view, "btn_cerrar"):
@@ -261,6 +329,7 @@ class FittsUsuarioViewModel(QObject):
             pass
 
         self.view.canvas.iniciar_directo()
+        self.view.btn_siguiente.setEnabled(True)
 
     def _repetir(self):
         idx = self.idx_actual
@@ -269,44 +338,39 @@ class FittsUsuarioViewModel(QObject):
             self._iniciar_prueba()
 
     def _siguiente_tarea(self):
+        if self.view.canvas.fase == self.view.canvas.FASE_MOVER:
+            self.view.canvas.finalizar()
         siguiente = self.idx_actual + 1
         if siguiente < len(self.tareas):
             self.view.lista_tareas.setCurrentRow(siguiente)
-        else:
-            fitts_toast.mostrar_toast(
-                self.view,
-                f"HAS COMPLETADO TODAS LAS TAREAS\nResultados registrados: {len(self.resultados)}")
+            return
+        dlg = fitts_login_view.DialogoFinalizado(self.view)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.view.btn_csv.setVisible(True)
+            self.view.btn_pdf.setVisible(True)
+            self.view.btn_csv.setEnabled(True)
+            self.view.btn_pdf.setEnabled(True)
 
     def _on_resultado(self, res: dict):
         self.resultados.append(res)
         self.tareas_completadas.add(self.idx_actual)
         self._actualizar_botones_reporte()
-        if hasattr(self.view, "btn_cerrar"):
-            self.view.btn_cerrar.setEnabled(True)
 
-        # Feedback de métricas
-        c_exito = "#3FB950"
-        c_rojo = "#DA3633"
-        c_amarillo = "#E3B341"
-
-        self.view.m_mtr.set(
-            f"{res['mt_real']:.0f}",
-            c_exito if res["exito"] else c_rojo
-        )
-        dif = res["delta"]
+        self.view.m_mtr.set(f"{res['mt_real']:.0f}")
+        diferencia = res["delta"]
         self.view.m_dif.set(
-            f"{dif:+.0f}",
-            c_exito if dif <= 0 else c_amarillo
+            f"{diferencia:+.0f}",
+            "#3FB950" if diferencia <= 0 else "#E3B341",
         )
+        self.view.btn_iniciar.setEnabled(True)
         self.view.btn_repetir.setEnabled(True)
         self.view.btn_siguiente.setEnabled(True)
 
-        # Guardar en MongoDB si hay sesión activa
         if self.mongo_activo and self.conjunto_actual_id:
             try:
                 resultado_clean = {
-                    k: v for k, v in res.items()
-                    if k not in ("heatmap", "trayectoria")
+                    clave: valor for clave, valor in res.items()
+                    if clave not in ("heatmap", "trayectoria", "tiempos_tray")
                 }
                 fitts_db.guardar_resultado(
                     self.conjunto_actual_id,
@@ -317,15 +381,11 @@ class FittsUsuarioViewModel(QObject):
             except Exception:
                 pass
 
-        # Marcar tarea completada en la lista
         item_lista = self.view.lista_tareas.item(self.idx_actual)
         if item_lista:
-            icono = "✓ " if res["exito"] else "✗ "
             nombre = self.tareas[self.idx_actual]["nombre"]
-            item_lista.setText(f"  {icono}{nombre}")
-            item_lista.setForeground(
-                QColor(c_exito if res["exito"] else c_rojo)
-            )
+            item_lista.setText(f"  ✓ {nombre}")
+            item_lista.setForeground(QColor("#3FB950"))
 
     # ── Reportes ──────────────────────────────────────────────
     def _actualizar_botones_reporte(self):
@@ -355,23 +415,40 @@ class FittsUsuarioViewModel(QObject):
             return
         try:
             import csv as csv_mod
-            encabezados = ["Tarea", "Resultado", "A (px)", "W (px)",
-                           "ID (bits)", "MT Teorico (ms)", "MT Real (ms)",
-                           "Delta (ms)", "Clics"]
             with open(ruta, "w", encoding="utf-8-sig", newline="") as f:
                 writer = csv_mod.writer(f)
-                writer.writerow(encabezados)
-                for r in self.resultados:
+                writer.writerow(["Prueba", self.conjunto_actual_nom or ""])
+                writer.writerow(["Usuario", self.usuario_actual or ""])
+                writer.writerow(["Fecha", datetime.now().strftime("%d/%m/%Y %H:%M:%S")])
+                writer.writerow([])
+                writer.writerow([
+                    "Tarea", "Inicio_X", "Inicio_Y", "Obj_X", "Obj_Y",
+                    "Obj_W", "Obj_H", "A (px)", "W (px)", "ID (bits)",
+                ])
+                for tarea in self.tareas:
                     writer.writerow([
-                        r["nombre"],
-                        "Exito" if r["exito"] else "Fallo",
-                        f"{r['A']:.1f}",
-                        r["W"],
-                        f"{r['ID']:.3f}",
-                        f"{r['mt_teorico']:.1f}",
-                        f"{r['mt_real']:.1f}",
-                        f"{r['delta']:+.1f}",
-                        r.get("cantidad_clics", len(r.get("clics_posiciones", []))),
+                        tarea.get("nombre", ""), tarea.get("ini_x", ""),
+                        tarea.get("ini_y", ""), tarea.get("obj_x", ""),
+                        tarea.get("obj_y", ""), tarea.get("obj_w", ""),
+                        tarea.get("obj_h", ""), tarea.get("A", ""),
+                        tarea.get("W", ""), tarea.get("ID", ""),
+                    ])
+                writer.writerow([])
+                writer.writerow([
+                    "Tarea", "Tiempo (ms)", "MT Teórico (ms)", "Δ (ms)",
+                    "Clics", "Puntos_Trayectoria", "Duración_Trayectoria (s)",
+                ])
+                for resultado in self.resultados:
+                    tiempos = resultado.get("tiempos_tray", [])
+                    duracion = tiempos[-1] if tiempos else resultado.get("mt_real", 0) / 1000
+                    writer.writerow([
+                        resultado.get("nombre", ""),
+                        f"{resultado.get('mt_real', 0):.1f}",
+                        f"{resultado.get('mt_teorico', 0):.1f}",
+                        f"{resultado.get('delta', 0):+.1f}",
+                        resultado.get("cantidad_clics", 0),
+                        len(resultado.get("trayectoria", [])),
+                        f"{duracion:.3f}",
                     ])
             fitts_toast.mostrar_toast(
                 self.view, f"REPORTE CSV GUARDADO EN:\n{ruta}")
@@ -423,24 +500,25 @@ class FittsUsuarioViewModel(QObject):
                 f"Generado: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')}", sub_style))
             elements.append(Spacer(1, 12))
 
-            # Tabla de resultados
-            encabezados = ["Tarea", "Resultado", "A (px)", "W (px)",
-                           "ID (bits)", "MT Teórico (ms)", "MT Real (ms)", "Δ (ms)"]
+            encabezados = [
+                "Tarea", "A (px)", "W (px)", "ID (bits)",
+                "MT Teórico (ms)", "MT Real (ms)", "Δ (ms)", "Clics",
+            ]
             data = [encabezados]
-            for r in self.resultados:
+            for resultado in self.resultados:
                 data.append([
-                    r["nombre"],
-                    "Éxito" if r["exito"] else "Fallo",
-                    f"{r['A']:.0f}",
-                    f"{r['W']}",
-                    f"{r['ID']:.3f}",
-                    f"{r['mt_teorico']:.1f}",
-                    f"{r['mt_real']:.0f}",
-                    f"{r['delta']:+.0f}",
+                    resultado["nombre"],
+                    f"{resultado['A']:.0f}",
+                    f"{resultado['W']}",
+                    f"{resultado['ID']:.3f}",
+                    f"{resultado['mt_teorico']:.1f}",
+                    f"{resultado['mt_real']:.0f}",
+                    f"{resultado['delta']:+.0f}",
+                    str(resultado.get("cantidad_clics", 0)),
                 ])
 
-            col_widths = [1.1*inch, 0.7*inch, 0.65*inch, 0.65*inch,
-                          0.7*inch, 1.05*inch, 0.9*inch, 0.65*inch]
+            col_widths = [1.6*inch, 0.7*inch, 0.6*inch, 0.7*inch,
+                          1.0*inch, 0.9*inch, 0.8*inch, 0.7*inch]
             tabla = Table(data, colWidths=col_widths, repeatRows=1)
 
             estilo_tabla = TableStyle([
@@ -458,35 +536,47 @@ class FittsUsuarioViewModel(QObject):
                 ('BOTTOMPADDING',(0, 0), (-1, -1), 6),
             ])
 
-            for i, r in enumerate(self.resultados, start=1):
-                if r["exito"]:
-                    estilo_tabla.add('TEXTCOLOR', (1, i), (1, i),
-                                    rl_colors.HexColor("#238636"))
-                else:
-                    estilo_tabla.add('TEXTCOLOR', (1, i), (1, i),
-                                    rl_colors.HexColor("#DA3633"))
-
             tabla.setStyle(estilo_tabla)
             elements.append(tabla)
             elements.append(Spacer(1, 18))
 
-            # Resumen
-            n_exitos = sum(1 for r in self.resultados if r["exito"])
             n_total = len(self.resultados)
-            avg_mt = sum(r["mt_real"] for r in self.resultados) / n_total
-            avg_delta = sum(r["delta"] for r in self.resultados) / n_total
-
+            tiempo_total = sum(resultado["mt_real"] for resultado in self.resultados)
             resumen_style = ParagraphStyle(
                 'Resumen', parent=styles['Normal'],
-                fontSize=10, spaceAfter=4,
+                fontSize=10, spaceAfter=14,
                 textColor=rl_colors.HexColor("#333333")
             )
-            elements.append(Paragraph(f"<b>Total pruebas:</b> {n_total}", resumen_style))
-            elements.append(Paragraph(f"<b>Éxitos:</b> {n_exitos} / {n_total}  "
-                                      f"({n_exitos/n_total*100:.0f}%)", resumen_style))
-            elements.append(Paragraph(f"<b>MT Real promedio:</b> {avg_mt:.1f} ms", resumen_style))
-            elements.append(Paragraph(f"<b>Δ promedio:</b> {avg_delta:+.1f} ms", resumen_style))
-            elements.append(Spacer(1, 24))
+            elements.append(Paragraph(
+                f"<b>Total de pruebas:</b> {n_total}  |  "
+                f"<b>Tiempo total:</b> {tiempo_total:.0f} ms",
+                resumen_style,
+            ))
+
+            detalle_style = ParagraphStyle(
+                'DetalleTitle', parent=styles['Heading2'],
+                fontSize=14, spaceAfter=8,
+                textColor=rl_colors.HexColor("#1F6FEB"),
+            )
+            elements.append(Paragraph("Detalle por Tarea", detalle_style))
+            detalle = [["Tarea", "Puntos Trayectoria", "Duración (s)", "Clics"]]
+            for resultado in self.resultados:
+                tiempos = resultado.get("tiempos_tray", [])
+                duracion = tiempos[-1] if tiempos else 0.0
+                detalle.append([
+                    resultado["nombre"],
+                    str(len(resultado.get("trayectoria", []))),
+                    f"{duracion:.3f}",
+                    str(resultado.get("cantidad_clics", 0)),
+                ])
+            tabla_detalle = Table(
+                detalle,
+                colWidths=[2.5*inch, 1.5*inch, 1.5*inch, 1.0*inch],
+                repeatRows=1,
+            )
+            tabla_detalle.setStyle(estilo_tabla)
+            elements.append(tabla_detalle)
+            elements.append(Spacer(1, 16))
 
             # Mapas de calor
             from reportlab.platypus import Image as RLImage
@@ -508,10 +598,10 @@ class FittsUsuarioViewModel(QObject):
                         fontSize=10, spaceAfter=6, spaceBefore=10,
                         textColor=rl_colors.HexColor("#333333")
                     )
-                    estado = "Éxito" if r["exito"] else "Fallo"
                     elements.append(Paragraph(
-                        f"<b>{r['nombre']}</b> — {estado}  |  "
-                        f"MT Real: {r['mt_real']:.0f}ms  |  Δ: {r['delta']:+.0f}ms",
+                        f"<b>{r['nombre']}</b> — "
+                        f"MT Real: {r['mt_real']:.0f}ms  |  "
+                        f"MT Teórico: {r['mt_teorico']:.0f}ms",
                         lbl_style))
 
                     img_width = 6.1 * inch

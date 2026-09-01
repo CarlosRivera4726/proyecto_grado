@@ -21,7 +21,7 @@ from PyQt6.QtGui import (
 )
 
 import view.fitts_toast as fitts_toast
-from view.fitts_icono import icono_fitts, icono_avanzar
+from view.fitts_icono import icono_fitts, icono_volver, icono_avanzar
 from model.fitts_model import calc_ID, calc_MT
 from config.theme import C, ESTILO_APP
 
@@ -34,6 +34,7 @@ ESTILO = ESTILO_APP
 # ─────────────────────────────────────────────────────────────
 class CanvasPrueba(QWidget):
     prueba_completada = pyqtSignal(dict)
+    tiempo_agotado = pyqtSignal()
 
     FASE_ESPERA = 0
     FASE_INICIO = 1
@@ -62,10 +63,19 @@ class CanvasPrueba(QWidget):
         self._lock_mouse     = False
         self._lock_pos       = QPoint(0, 0)
         self.clics           = []
+        self._visual_off     = True
         self.parpadeo        = True
         self._timer_p        = QTimer(self)
         self._timer_p.timeout.connect(self._tick_parpadeo)
         self._timer_p.start(500)
+        self._timer_timeout = QTimer(self)
+        self._timer_timeout.setSingleShot(True)
+        self._timer_timeout.timeout.connect(self._on_timeout)
+
+    def _on_timeout(self):
+        if self.fase == self.FASE_MOVER:
+            self._finalizar_tarea(timeout=True)
+            self.tiempo_agotado.emit()
 
     def _tick_parpadeo(self):
         self.parpadeo = not self.parpadeo
@@ -77,8 +87,10 @@ class CanvasPrueba(QWidget):
         self.fase            = self.FASE_ESPERA
         self.resultado       = None
         self.trayectoria     = []
+        self.tiempos_tray    = []
         self.clics           = []
         self._lock_mouse     = False
+        self._timer_timeout.stop()
         self._escalar()
         self.update()
 
@@ -88,13 +100,14 @@ class CanvasPrueba(QWidget):
         ix, iy = self.tarea["ini_x"], self.tarea["ini_y"]
         iw = self._a_widget(ix, iy)
         QCursor.setPos(self.mapToGlobal(iw))
-        self.t_inicio     = time.perf_counter()
+        self.t_inicio     = 0.0
         self.trayectoria  = [QPointF(ix, iy)]
-        self.tiempos_tray = [self.t_inicio]
+        self.tiempos_tray = [0.0]
         self.clics        = []
         self._lock_mouse  = False
         self.resultado    = None
         self.fase         = self.FASE_MOVER
+        self._timer_timeout.start(60000)
         self.update()
 
     def _escalar(self):
@@ -133,6 +146,9 @@ class CanvasPrueba(QWidget):
             QCursor.setPos(self.mapToGlobal(self._lock_pos))
             return
         if self.fase == self.FASE_MOVER:
+            if self.t_inicio == 0:
+                self.t_inicio = time.perf_counter()
+                self.tiempos_tray[0] = self.t_inicio
             pt = self._a_original(self.mouse_w)
             self.trayectoria.append(pt)
             self.tiempos_tray.append(time.perf_counter())
@@ -141,57 +157,78 @@ class CanvasPrueba(QWidget):
     def mousePressEvent(self, e):
         if not self.tarea:
             return
-        p = e.position().toPoint()
-        po = self._a_original(p)
-
         if self.fase == self.FASE_MOVER:
+            po = self._a_original(e.position().toPoint())
             self.clics.append((po.x(), po.y()))
-            ox = self.tarea["obj_x"]
-            oy = self.tarea["obj_y"]
-            ow = self.tarea["obj_w"]
-            oh = self.tarea["obj_h"]
-            exito = (ox <= po.x() <= ox + ow) and (oy <= po.y() <= oy + oh)
-
-            if exito:
-                t_fin     = time.perf_counter()
-                tiempo_ms = (t_fin - self.t_inicio) * 1000
-                self.trayectoria.append(po)
-                self.tiempos_tray.append(t_fin)
-
-                A  = self.tarea["A"]
-                W  = self.tarea["W"]
-                ID = calc_ID(A, W)
-                mt_t = calc_MT(A, W)
-
-                self.resultado = {
-                    "nombre":           self.tarea["nombre"],
-                    "exito":            exito,
-                    "A":                A,
-                    "W":                W,
-                    "ID":               ID,
-                    "mt_teorico":       mt_t,
-                    "mt_real":          tiempo_ms,
-                    "delta":            tiempo_ms - mt_t,
-                    "trayectoria":      [(p.x(), p.y()) for p in self.trayectoria],
-                    "clic_x":           po.x(),
-                    "clic_y":           po.y(),
-                    "clics_posiciones": self.clics,
-                    "cantidad_clics":   len(self.clics),
-                    "heatmap":          None,
-                }
-                hm_path = self._generar_heatmap()
-                if hm_path:
-                    self.resultado["heatmap"] = hm_path
-
-                self.fase = self.FASE_FIN
-                self.prueba_completada.emit(self.resultado)
-
             self.update()
+
+    def finalizar(self):
+        if self.fase == self.FASE_MOVER:
+            self._finalizar_tarea(timeout=False)
+
+    def _finalizar_tarea(self, timeout=False):
+        if not self.tarea:
+            return
+        t_fin = time.perf_counter()
+        tiempo_ms = (t_fin - self.t_inicio) * 1000 if self.t_inicio else 0
+        A = self.tarea.get("A", 0)
+        W = self.tarea.get("W", 0)
+        mt_t = calc_MT(A, W)
+        tiempos_relativos = [
+            t - self.t_inicio for t in self.tiempos_tray
+        ] if self.t_inicio else []
+        self.resultado = {
+            "nombre": self.tarea.get("nombre", ""),
+            "timeout": timeout,
+            "A": A,
+            "W": W,
+            "ID": calc_ID(A, W),
+            "mt_teorico": mt_t,
+            "mt_real": tiempo_ms,
+            "delta": tiempo_ms - mt_t,
+            "trayectoria": [(p.x(), p.y()) for p in self.trayectoria],
+            "tiempos_tray": tiempos_relativos,
+            "clic_x": 0,
+            "clic_y": 0,
+            "clics_posiciones": self.clics,
+            "cantidad_clics": len(self.clics),
+            "heatmap": None,
+        }
+        heatmap = self._generar_heatmap()
+        if heatmap:
+            self.resultado["heatmap"] = heatmap
+        self.fase = self.FASE_FIN
+        self._timer_timeout.stop()
+        self.prueba_completada.emit(self.resultado)
+
+    def _interpolate_trajectory(self, spacing=4.0):
+        puntos = [(p.x(), p.y()) for p in self.trayectoria]
+        tiempos = list(self.tiempos_tray)
+        if len(puntos) < 2:
+            return [(puntos[0][0], puntos[0][1], 0.0)] if puntos else []
+        interpolada = []
+        for i in range(1, len(puntos)):
+            x0, y0 = puntos[i - 1]
+            x1, y1 = puntos[i]
+            dt = tiempos[i] - tiempos[i - 1]
+            longitud = math.hypot(x1 - x0, y1 - y0)
+            pasos = max(1, int(longitud / spacing))
+            tiempo_segmento = dt / pasos
+            for paso in range(pasos):
+                factor = paso / pasos
+                interpolada.append((
+                    x0 + (x1 - x0) * factor,
+                    y0 + (y1 - y0) * factor,
+                    tiempo_segmento,
+                ))
+        interpolada.append((puntos[-1][0], puntos[-1][1], 0.0))
+        return interpolada
 
     def _generar_heatmap(self):
         if not self.pixmap_original or len(self.trayectoria) < 2:
             return None
 
+        trayectoria = self._interpolate_trajectory()
         orig_w = self.pixmap_original.width()
         orig_h = self.pixmap_original.height()
         scale = min(1.0, 600.0 / orig_w)
@@ -199,12 +236,11 @@ class CanvasPrueba(QWidget):
         h = int(orig_h * scale)
 
         heat = np.zeros((h, w), dtype=np.float64)
-        radio = max(12, int(25 * scale))
+        radio = max(20, int(50 * scale))
 
-        for i in range(1, len(self.trayectoria)):
-            px = self.trayectoria[i].x() * scale
-            py = self.trayectoria[i].y() * scale
-            dt = self.tiempos_tray[i] - self.tiempos_tray[i - 1]
+        for px_original, py_original, dt in trayectoria:
+            px = px_original * scale
+            py = py_original * scale
 
             cx, cy = int(px), int(py)
             x0 = max(0, cx - radio)
@@ -216,7 +252,7 @@ class CanvasPrueba(QWidget):
                 for xx in range(x0, x1):
                     d2 = (xx - cx)**2 + (yy - cy)**2
                     if d2 <= radio * radio:
-                        val = dt * math.exp(-d2 / (2.0 * (radio / 2.5)**2))
+                        val = dt * math.exp(-d2 / (2.0 * (radio / 2.0)**2))
                         heat[yy, xx] += val
 
         max_val = heat.max()
@@ -241,7 +277,7 @@ class CanvasPrueba(QWidget):
         for yy in range(h):
             for xx in range(w):
                 v = heat[yy, xx]
-                if v < 0.01:
+                if v < 0.005:
                     continue
                 if v < 0.5:
                     t = v / 0.5
@@ -279,60 +315,44 @@ class CanvasPrueba(QWidget):
         off = self._offset()
         p.drawPixmap(off, self.pixmap_scaled)
 
-        t = self.tarea
+        if self._visual_off:
+            return
 
+        t = self.tarea
         if self.fase == self.FASE_FIN:
-            ox = t["obj_x"]
-            oy = t["obj_y"]
-            ow = t["obj_w"]
-            oh = t["obj_h"]
+            ox, oy = t["obj_x"], t["obj_y"]
+            ow, oh = t["obj_w"], t["obj_h"]
             rw = QRect(
                 int(ox * self.escala + off.x()), int(oy * self.escala + off.y()),
-                int(ow * self.escala), int(oh * self.escala)
+                int(ow * self.escala), int(oh * self.escala),
             )
-            col_obj = QColor(
-                C['exito'] if (self.resultado and self.resultado["exito"]) else C['rojo']
-            )
-            col_obj.setAlpha(255)
+            col_obj = QColor(C['objetivo'])
             p.setPen(QPen(col_obj, 2))
             p.setBrush(QColor(col_obj.red(), col_obj.green(), col_obj.blue(), 50))
             p.drawRect(rw)
-            cx_w = rw.x() + rw.width() // 2
-            cy_w = rw.y() + rw.height() // 2
-            p.setPen(QPen(col_obj, 1))
-            p.drawLine(cx_w - 10, cy_w, cx_w + 10, cy_w)
-            p.drawLine(cx_w, cy_w - 10, cx_w, cy_w + 10)
 
         if len(self.trayectoria) >= 2:
-            color_tray = QColor(C['tray_fin'] if (self.resultado and self.resultado["exito"])
-                                else C['tray_fallo'] if self.resultado
-                                else C['tray_inicio'])
+            color_tray = QColor(C['tray_inicio'])
             for i in range(1, len(self.trayectoria)):
                 p0 = self.trayectoria[i - 1]
                 p1 = self.trayectoria[i]
-                alpha_tray = int(80 + 170 * i / len(self.trayectoria))
-                color_tray.setAlpha(alpha_tray)
+                color_tray.setAlpha(int(80 + 170 * i / len(self.trayectoria)))
                 p.setPen(QPen(color_tray, 2))
                 p.drawLine(
                     self._a_widget(p0.x(), p0.y()),
-                    self._a_widget(p1.x(), p1.y())
+                    self._a_widget(p1.x(), p1.y()),
                 )
 
-        if self.resultado:
-            cw = self._a_widget(self.resultado["clic_x"], self.resultado["clic_y"])
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(C['exito'] if self.resultado["exito"] else C['rojo']))
-            p.drawEllipse(cw, 6, 6)
-
         if self.fase == self.FASE_ESPERA:
-            self._instruccion(p, "Presiona  ▶ Iniciar Prueba  para comenzar")
+            self._instruccion(p, "Presiona  ▶ Iniciar Tarea  para comenzar")
         elif self.fase == self.FASE_MOVER:
             self._instruccion(p, "② ¡Mueve al OBJETIVO y haz clic lo más rápido posible!")
         elif self.fase == self.FASE_FIN and self.resultado:
-            exito = self.resultado["exito"]
-            msg   = f"{'✓ ÉXITO' if exito else '✗ FALLO'} — MT Real: {self.resultado['mt_real']:.0f} ms  |  MT Teórico: {self.resultado['mt_teorico']:.0f} ms"
-            color = C['exito'] if exito else C['rojo']
-            self._instruccion(p, msg, color)
+            msg = (
+                f"Tarea completada — MT Real: {self.resultado['mt_real']:.0f} ms  |  "
+                f"MT Teórico: {self.resultado['mt_teorico']:.0f} ms"
+            )
+            self._instruccion(p, msg, C['texto'])
 
         if self.fase == self.FASE_MOVER:
             mw = self.mouse_w
@@ -393,10 +413,9 @@ class FittsUsuarioView(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        # Barra superior
         barra = QWidget()
         barra.setObjectName("barra_usuario")
-        barra.setFixedHeight(56)
+        barra.setFixedHeight(70)
         barra.setStyleSheet(
             f"QWidget#barra_usuario{{background:{C['card']};border-bottom:none;}}"
         )
@@ -407,109 +426,84 @@ class FittsUsuarioView(QWidget):
         tit = QLabel("Módulo Usuario")
         tit.setStyleSheet(f"font-size:17px;font-weight:700;color:{C['texto']};")
 
+        self.btn_volver = QPushButton(" Volver al inicio")
+        self.btn_volver.setObjectName("gris")
+        self.btn_volver.setIcon(icono_volver("#111827"))
+        self.btn_volver.setIconSize(QSize(22, 22))
+        self.btn_volver.setFixedHeight(50)
+
         self.btn_cargar = QPushButton("📂  Cargar JSON de tareas")
         self.btn_cargar.setObjectName("azul")
-
+        self.btn_cargar.setVisible(False)
         self.btn_csv = QPushButton("📊  Generar reporte CSV")
         self.btn_csv.setObjectName("azul")
         self.btn_csv.setEnabled(False)
-
+        self.btn_csv.setVisible(False)
         self.btn_pdf = QPushButton("📄  Generar reporte PDF")
         self.btn_pdf.setObjectName("azul")
         self.btn_pdf.setEnabled(False)
-
+        self.btn_pdf.setVisible(False)
         self.btn_toggle_tareas = QPushButton("📋  Ocultar tareas")
         self.btn_toggle_tareas.setObjectName("gris")
-
+        self.btn_toggle_tareas.setVisible(False)
         self.btn_mongo_u = QPushButton("☁  Cargar desde MongoDB")
         self.btn_mongo_u.setObjectName("azul")
-
+        self.btn_mongo_u.setVisible(False)
         self.lbl_usuario_u = QLabel("")
+        self.lbl_usuario_u.setVisible(False)
         self.btn_cerrar = QPushButton("✖  Cerrar y Guardar")
         self.btn_cerrar.setObjectName("rojo")
-        self.btn_cerrar.setToolTip("Finalizar sesión y guardar todos los registros de evaluación en MongoDB")
+        self.btn_cerrar.setVisible(False)
 
         bl.addWidget(ico)
         bl.addSpacing(8)
         bl.addWidget(tit)
         bl.addStretch()
-        bl.addWidget(self.lbl_usuario_u)
-        bl.addWidget(self.btn_toggle_tareas)
         bl.addWidget(self.btn_csv)
         bl.addWidget(self.btn_pdf)
-        bl.addWidget(self.btn_mongo_u)
-        bl.addWidget(self.btn_cargar)
-        bl.addWidget(self.btn_cerrar)
+        bl.addWidget(self.btn_volver)
         root.addWidget(barra)
 
-        # Splitter principal
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.setStyleSheet(f"QSplitter::handle{{background:{C['borde']};width:2px;}}")
-        root.addWidget(splitter)
+        area = QWidget()
+        area.setMinimumWidth(500)
+        area_lay = QVBoxLayout(area)
+        area_lay.setContentsMargins(16, 16, 8, 16)
+        area_lay.setSpacing(10)
 
-        # ── Izquierda: canvas + controles ──
-        izq = QWidget()
-        izq.setMinimumWidth(500)
-        izq_lay = QVBoxLayout(izq)
-        izq_lay.setContentsMargins(16, 16, 8, 16)
-        izq_lay.setSpacing(10)
+        self.m_A = Metrica("Distancia A", "px", C['inicio'])
+        self.m_W = Metrica("Ancho W", "px", C['objetivo'])
+        self.m_ID = Metrica("Índice ID", "bits", C['amarillo'])
+        self.m_mtt = Metrica("MT Teórico", "ms", C['azul'])
+        self.m_mtr = Metrica("MT Real", "ms", C['verde'])
+        self.m_dif = Metrica("Δ (real−teór)", "ms", C['amarillo'])
+        for metrica in [self.m_A, self.m_W, self.m_ID, self.m_mtt, self.m_mtr, self.m_dif]:
+            metrica.setVisible(False)
 
-        # Métricas (usadas internamente)
-        self.m_A   = Metrica("Distancia A",   "px",   C['inicio'])
-        self.m_W   = Metrica("Ancho W",       "px",   C['objetivo'])
-        self.m_ID  = Metrica("Índice ID",     "bits", C['amarillo'])
-        self.m_mtt = Metrica("MT Teórico",    "ms",   C['azul'])
-        self.m_mtr = Metrica("MT Real",       "ms",   C['verde'])
-        self.m_dif = Metrica("Δ (real−teór)", "ms",   C['amarillo'])
-        for m in [self.m_A, self.m_W, self.m_ID, self.m_mtt, self.m_mtr, self.m_dif]:
-            m.setVisible(False)
-
-        # Canvas
         self.canvas = CanvasPrueba()
-        izq_lay.addWidget(self.canvas, 1)
+        area_lay.addWidget(self.canvas, 1)
 
-        # Controles inferiores
         fila_ctrl = QHBoxLayout()
+        fila_ctrl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.btn_iniciar = QPushButton("Iniciar tarea")
         self.btn_iniciar.setObjectName("verde")
         self.btn_iniciar.setEnabled(False)
-
         self.btn_repetir = QPushButton("Repetir")
         self.btn_repetir.setObjectName("gris")
         self.btn_repetir.setEnabled(False)
-
         self.btn_siguiente = QPushButton("Siguiente")
         self.btn_siguiente.setObjectName("azul")
-        self.btn_siguiente.setIcon(icono_avanzar(C['texto']))
+        self.btn_siguiente.setIcon(icono_avanzar("#111827"))
         self.btn_siguiente.setIconSize(QSize(20, 20))
         self.btn_siguiente.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.btn_siguiente.setEnabled(False)
-
         fila_ctrl.addWidget(self.btn_iniciar)
         fila_ctrl.addWidget(self.btn_repetir)
-        fila_ctrl.addStretch()
         fila_ctrl.addWidget(self.btn_siguiente)
-        izq_lay.addLayout(fila_ctrl)
+        area_lay.addLayout(fila_ctrl)
+        root.addWidget(area)
 
-        splitter.addWidget(izq)
-
-        # ── Derecha: lista de tareas ──
         self.panel_tareas = QWidget()
-        self.panel_tareas.setMinimumWidth(320)
-        self.panel_tareas.setMaximumWidth(420)
-        der_lay = QVBoxLayout(self.panel_tareas)
-        der_lay.setContentsMargins(8, 16, 16, 16)
-        der_lay.setSpacing(14)
-
-        lbl_t = QLabel("Tareas")
-        lbl_t.setStyleSheet("font-size:14px;font-weight:700;")
-        der_lay.addWidget(lbl_t)
-
         self.lista_tareas = QListWidget()
-        der_lay.addWidget(self.lista_tareas, 1)
-
-        splitter.addWidget(self.panel_tareas)
-        splitter.setSizes([820, 360])
 
 
 # ─────────────────────────────────────────────────────────────

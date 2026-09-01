@@ -21,7 +21,7 @@ import view.fitts_toast as fitts_toast
 from view.fitts_icono import icono_fitts, icono_volver
 from model.fitts_model import dist, w_menor, calc_ID, calc_MT
 from config.theme import (
-    C, ESTILO_APP, qss_btn_primario, qss_btn_secundario, qss_btn_mini,
+    C, ESTILO_APP, qss_btn_primario, qss_btn_secundario, qss_btn_mini, qss_card,
     CARD, BORDE, VERDE_TINTE,
 )
 
@@ -36,8 +36,8 @@ class TarjetaMetrica(QFrame):
     def __init__(self, titulo, unidad, color_val, parent=None):
         super().__init__(parent)
         self._color = color_val
-        self.setStyleSheet(f"background:{CARD};border:none;border-radius:10px;")
-        self.setFixedHeight(76)
+        self.setStyleSheet(qss_card(10))
+        self.setFixedHeight(78)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 8, 12, 8)
         lay.setSpacing(2)
@@ -51,7 +51,7 @@ class TarjetaMetrica(QFrame):
 
         self.lbl_v = QLabel("—")
         self.lbl_v.setStyleSheet(
-            f"color:{color_val};font-size:18px;font-weight:700;"
+            f"color:{color_val};font-size:20px;font-weight:700;"
             f"font-family:'Inter';border:none;"
         )
 
@@ -71,7 +71,7 @@ class TarjetaMetrica(QFrame):
     def reset(self):
         self.lbl_v.setText("—")
         self.lbl_v.setStyleSheet(
-            f"color:{self._color};font-size:18px;font-weight:700;"
+            f"color:{self._color};font-size:20px;font-weight:700;"
             f"font-family:'Inter';border:none;"
         )
 
@@ -93,10 +93,7 @@ class CanvasConfig(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.ArrowCursor)
-        self.setStyleSheet(
-            f"background:{C['fondo_card']};border-radius:10px;"
-            f"border:1px solid {C['borde']};"
-        )
+        self.setStyleSheet(f"background:{C['fondo_card']};border-radius:8px;")
 
 
         self.pixmap_original = None
@@ -107,6 +104,7 @@ class CanvasConfig(QWidget):
         self.drag_ini        = QPoint()
         self.drag_act        = QPoint()
         self.rect_objetivo   = None
+        self.rect_objetivo_w = None
         self.punto_inicio    = None
 
         self.parpadeo = True
@@ -118,6 +116,7 @@ class CanvasConfig(QWidget):
     def cargar_imagen(self, pixmap, rect_obj=None, punto_ini=None):
         self.pixmap_original = pixmap
         self.rect_objetivo   = rect_obj
+        self.rect_objetivo_w = None
         self.punto_inicio    = punto_ini
         self.modo            = self.MODO_NINGUNO
         self.setCursor(Qt.CursorShape.ArrowCursor)
@@ -126,12 +125,14 @@ class CanvasConfig(QWidget):
 
     def limpiar_anotaciones(self):
         self.rect_objetivo = None
+        self.rect_objetivo_w = None
         self.punto_inicio  = None
         self.modo          = self.MODO_NINGUNO
         self.setCursor(Qt.CursorShape.ArrowCursor)
         self.update()
 
     def resizeEvent(self, e):
+        self.rect_objetivo_w = None
         self._escalar()
         self.update()
 
@@ -196,12 +197,18 @@ class CanvasConfig(QWidget):
     def mouseReleaseEvent(self, e):
         if self.arrastrando and self.modo == self.MODO_OBJETIVO:
             self.arrastrando = False
+            posicion = e.position().toPoint()
             p1 = self._a_orig(self.drag_ini)
-            p2 = self._a_orig(e.position().toPoint())
+            p2 = self._a_orig(posicion)
             x, y = min(p1.x(), p2.x()), min(p1.y(), p2.y())
             w, h = abs(p2.x() - p1.x()), abs(p2.y() - p1.y())
             if w > 5 and h > 5:
                 self.rect_objetivo = QRect(x, y, w, h)
+                wx = min(self.drag_ini.x(), posicion.x())
+                wy = min(self.drag_ini.y(), posicion.y())
+                ww = abs(posicion.x() - self.drag_ini.x())
+                wh = abs(posicion.y() - self.drag_ini.y())
+                self.rect_objetivo_w = QRect(wx, wy, ww, wh)
             self._desactivar()
             self._emitir_si_lista()
         self.update()
@@ -257,10 +264,13 @@ class CanvasConfig(QWidget):
 
         if self.rect_objetivo:
             ro = self.rect_objetivo
-            rw = QRect(
-                int(ro.x() * self.escala + off.x()), int(ro.y() * self.escala + off.y()),
-                int(ro.width() * self.escala), int(ro.height() * self.escala),
-            )
+            if self.rect_objetivo_w:
+                rw = QRect(self.rect_objetivo_w)
+            else:
+                rw = QRect(
+                    int(ro.x() * self.escala + off.x()), int(ro.y() * self.escala + off.y()),
+                    int(ro.width() * self.escala), int(ro.height() * self.escala),
+                )
             p.setPen(QPen(QColor(0, 0, 0, 100), 1))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRect(rw.adjusted(-1, -1, 1, 1))
@@ -442,22 +452,9 @@ class FittsTesterView(QWidget):
         bcl.setSpacing(10)
 
         lbl_logo = QLabel()
-        lbl_logo.setPixmap(icono_fitts().pixmap(40, 40))
-        lbl_logo.setStyleSheet("padding-right: 16px;")
+        lbl_logo.setPixmap(icono_fitts().pixmap(44, 44))
+        lbl_logo.setStyleSheet("padding-right: 30px;")
         bcl.addWidget(lbl_logo)
-
-        lbl_title = QLabel("Módulo Tester")
-        lbl_title.setStyleSheet(
-            f"font-size:16px;font-weight:700;color:{C['texto']};padding-right:20px;"
-        )
-        bcl.addWidget(lbl_title)
-
-        # Separador vertical
-        sep_v = QFrame()
-        sep_v.setFixedSize(1, 30)
-        sep_v.setStyleSheet(f"background:{C['borde']};")
-        bcl.addWidget(sep_v)
-        bcl.addSpacing(10)
 
         # Paso 1
         paso1_w = QWidget()
@@ -473,8 +470,8 @@ class FittsTesterView(QWidget):
         paso1_lay.addWidget(self.btn_cargar)
         bcl.addWidget(paso1_w)
 
-        flecha1 = QLabel("›")
-        flecha1.setStyleSheet(f"color:{C['texto_sec']}; font-size:22px; font-weight:bold; margin: 0 6px;")
+        flecha1 = QLabel("➔")
+        flecha1.setStyleSheet(f"color:{C['texto_ter']}; font-size:24px; font-weight:bold; margin: 0 10px;")
         bcl.addWidget(flecha1)
 
         # Paso 2
@@ -486,8 +483,8 @@ class FittsTesterView(QWidget):
         self.btn_obj.setStyleSheet(qss_btn_secundario())
         paso2_lay.addWidget(self.btn_obj)
 
-        flecha2 = QLabel("›")
-        flecha2.setStyleSheet(f"color:{C['texto_sec']}; font-size:22px; font-weight:bold; margin: 0 6px;")
+        flecha2 = QLabel("➔")
+        flecha2.setStyleSheet(f"color:{C['texto_ter']}; font-size:24px; font-weight:bold; margin: 0 10px;")
         paso2_lay.addWidget(flecha2)
 
         self.btn_ini = QPushButton("Posición inicial")
