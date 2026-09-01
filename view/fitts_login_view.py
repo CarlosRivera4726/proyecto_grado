@@ -1,230 +1,120 @@
-import os
-import sys
-import csv
-import subprocess
 from datetime import datetime
+import csv
+import os
+import re
+import subprocess
+import sys
+
 from PyQt6.QtWidgets import (
     QWidget, QDialog, QVBoxLayout, QHBoxLayout, QLabel,
     QLineEdit, QPushButton, QListWidget, QListWidgetItem,
     QSpinBox, QComboBox, QDateEdit, QFormLayout, QFrame,
-    QGraphicsDropShadowEffect, QTableWidget, QTableWidgetItem,
-    QHeaderView, QSplitter, QFileDialog, QScrollArea
+    QGraphicsDropShadowEffect, QSizePolicy, QFileDialog,
+    QHeaderView, QSplitter, QTableWidget, QTableWidgetItem
 )
-from PyQt6.QtCore import Qt, QTimer, QDate, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, QDate, QSize, pyqtSignal
 from PyQt6.QtGui import QFont, QCursor, QColor
 
 import view.fitts_toast as fitts_toast
-from view.fitts_icono import icono_fitts
+from view.fitts_icono import icono_fitts, icono_volver, icono_avanzar
+from config.theme import (
+    ESTILO_DIALOGO, PRIMARIO, FONDO, CARD, BORDE, OSCURO, TEXTO, FUENTE, ERROR,
+    qss_titulo, qss_subtitulo, qss_mensaje_card,
+)
 
-ESTILO_BIENVENIDA = """
-/* Ventana raíz */
-QWidget#root {
-    background-color: #0A0E17;
-}
-
-/* Panel central moderno */
-QFrame#panel_central {
-    background-color: #111827;
-    border: 1px solid #1F2937;
-    border-radius: 16px;
-}
-
-/* Caja del logo */
-QFrame#logo_box {
-    background-color: #1E293B;
-    border: 1.5px solid #334155;
-    border-radius: 12px;
-}
-
-/* Tarjetas TESTER / USUARIO */
-QFrame#card {
-    background-color: #1E293B;
-    border: 1.5px solid #334155;
-    border-radius: 12px;
-}
-QFrame#card:hover {
-    background-color: #253349;
-    border-color: #3B82F6;
-}
-
-/* Etiqueta dentro de la tarjeta */
-QLabel#card_label {
-    color: #F8FAFC;
-    font-family: 'Inter';
-    font-size: 15px;
+ESTILO_BIENVENIDA = f"""
+QWidget#root {{
+    background-color: {OSCURO};
+}}
+QFrame#panel_central {{
+    background-color: {FONDO};
+    border: 1px solid {BORDE};
+    border-radius: 10px;
+}}
+QFrame#logo_box {{
+    background-color: {CARD};
+    border: 1px solid {BORDE};
+    border-radius: 8px;
+}}
+QFrame#card {{
+    background-color: {CARD};
+    border: 1px solid {BORDE};
+    border-radius: 6px;
+}}
+QFrame#card:hover {{
+    border-color: {PRIMARIO};
+    background-color: #F4F8FC;
+}}
+QLabel#card_label {{
+    color: {TEXTO};
+    font-family: {FUENTE};
+    font-size: 14px;
     font-weight: 700;
-    letter-spacing: 1.5px;
+    letter-spacing: 2px;
     background: transparent;
-}
-QLabel#card_sublabel {
-    color: #94A3B8;
-    font-family: 'Inter';
-    font-size: 11px;
-    font-weight: 500;
-    background: transparent;
-}
-
-/* Texto "FITTS" */
-QLabel#fitts_label {
+}}
+QLabel#fitts_label {{
     color: #FFFFFF;
-    font-family: 'Inter';
+    font-family: {FUENTE};
     font-size: 22px;
     font-weight: 900;
     letter-spacing: 3px;
     background: transparent;
-}
-QLabel#hero_sub {
-    color: #94A3B8;
-    font-family: 'Inter';
-    font-size: 13px;
-    font-weight: 500;
-    background: transparent;
-}
+}}
 """
 
-_ESTILO = """
-QDialog {
-    background-color: #111827;
-    color: #F8FAFC;
-    font-family: 'Inter';
-    border: 1px solid #1F2937;
-    border-radius: 12px;
-}
-QLabel {
-    color: #F8FAFC;
-    background: transparent;
-    font-size: 13px;
-}
-QLineEdit, QSpinBox, QComboBox, QDateEdit {
-    background-color: #1E293B;
-    border: 1.5px solid #334155;
-    border-radius: 8px;
-    color: #F8FAFC;
-    padding: 9px 12px;
-    font-size: 13px;
-    font-weight: 500;
-}
-QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QDateEdit:focus {
-    border-color: #3B82F6;
-    background-color: #0F172A;
-}
-QComboBox::drop-down {
-    border: none;
-    padding-right: 8px;
-}
-QComboBox QAbstractItemView {
-    background-color: #1E293B;
-    color: #F8FAFC;
-    selection-background-color: #2563EB;
-    border: 1px solid #334155;
-    border-radius: 6px;
-    padding: 4px;
-}
-QPushButton {
-    border-radius: 8px;
-    padding: 9px 18px;
-    font-size: 13px;
-    font-weight: 600;
-    border: none;
-    background-color: #2563EB;
-    color: #FFFFFF;
-}
-QPushButton:hover {
-    background-color: #3B82F6;
-}
-QPushButton:pressed {
-    background-color: #1D4ED8;
-}
-QPushButton#sec {
-    background-color: #1E293B;
-    color: #E2E8F0;
-    border: 1px solid #475569;
-}
-QPushButton#sec:hover {
-    background-color: #334155;
-    color: #FFFFFF;
-}
-QPushButton#btn_back {
-    background-color: #1E293B;
-    color: #94A3B8;
-    border: 1px solid #334155;
-    border-radius: 8px;
-    font-size: 14px;
-    font-weight: 700;
-    padding: 6px 12px;
-}
-QPushButton#btn_back:hover {
-    background-color: #334155;
-    color: #F8FAFC;
-    border-color: #3B82F6;
-}
-QPushButton#btn_eliminar {
-    background-color: #DC2626;
-    color: #FFFFFF;
-    border: none;
-}
-QPushButton#btn_eliminar:hover {
-    background-color: #EF4444;
-}
-QListWidget {
-    background-color: #1E293B;
-    border: 1.5px solid #334155;
-    border-radius: 8px;
-    color: #F8FAFC;
-}
-QListWidget::item {
-    padding: 10px 14px;
-    border-bottom: 1px solid #334155;
-}
-QListWidget::item:selected {
-    background-color: #2563EB;
-    color: #FFFFFF;
-    font-weight: 600;
-}
-QListWidget::item:hover {
-    background-color: #334155;
-}
-QTableWidget {
-    background-color: #1E293B;
-    border: 1px solid #334155;
-    border-radius: 8px;
-    gridline-color: #334155;
-    color: #F8FAFC;
-}
-QTableWidget::item {
-    padding: 6px;
-    color: #F8FAFC;
-}
-QTableWidget::item:selected {
-    background-color: #2563EB;
-    color: #FFFFFF;
-}
-QHeaderView::section {
-    background-color: #0F172A;
-    color: #94A3B8;
-    padding: 8px 10px;
-    border: none;
-    border-bottom: 1px solid #334155;
-    font-weight: 700;
-    font-size: 11px;
-}
-"""
+_ESTILO = ESTILO_DIALOGO
+
+
+class BotonVolver(QPushButton):
+    """Botón de retroceso estándar: icono lineal centrado, 40x40,
+    transparente con hover claro e icono primario al pasar el cursor."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("btn_back")
+        self.setToolTip("Volver")
+        self.setFixedSize(40, 40)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self._ico = icono_volver(TEXTO)
+        self._ico_h = icono_volver(PRIMARIO)
+        self.setIcon(self._ico)
+        self.setIconSize(QSize(24, 24))
+
+    def enterEvent(self, e):
+        self.setIcon(self._ico_h)
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self.setIcon(self._ico)
+        super().leaveEvent(e)
 
 
 
 def _fila_back(lay, on_click):
-    """Fila superior con botón ← (superior izquierda, separado de bordes)."""
+    """Fila superior con botón volver estándar (izquierda, 40x40)."""
     top = QHBoxLayout()
     top.setContentsMargins(0, 0, 0, 0)
-    btn = QPushButton("←")
-    btn.setObjectName("btn_back")
-    btn.setToolTip("Volver")
-    btn.setFixedSize(42, 42)
+    btn = BotonVolver()
     btn.clicked.connect(on_click)
     top.addWidget(btn, alignment=Qt.AlignmentFlag.AlignLeft)
     top.addStretch()
     lay.addLayout(top)
     return btn
+
+
+def _icono_avanzar():
+    """Icono de avance (suffix) a color de texto, 16x16."""
+    return icono_avanzar(TEXTO, 40)
+
+
+def _suffix_avanzar(btn):
+    """Añade flecha de avance como sufijo (texto izq, icono der)."""
+    btn.setIcon(_icono_avanzar())
+    btn.setIconSize(QSize(18, 18))
+    btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+
 
 
 class LoginDialog(QDialog):
@@ -244,11 +134,11 @@ class LoginDialog(QDialog):
         _fila_back(lay, self.reject)
 
         lbl_t = QLabel("Iniciar Sesión")
-        lbl_t.setStyleSheet("font-size:18px;font-weight:700;")
+        lbl_t.setStyleSheet(qss_titulo())
         lay.addWidget(lbl_t)
 
         lbl_s = QLabel("Ingresa tus datos para continuar.")
-        lbl_s.setStyleSheet("font-size:12px; font-family: 'Inter';")
+        lbl_s.setStyleSheet(qss_subtitulo())
         lbl_s.setWordWrap(True)
         lay.addWidget(lbl_s)
 
@@ -266,10 +156,10 @@ class LoginDialog(QDialog):
         
         self.cmb_escolaridad = QComboBox()
         self.cmb_escolaridad.addItems(["Primaria", "Secundaria", "Pregrado", "Posgrado", "Otro"])
-        
+
         self.inp_correo = QLineEdit()
         self.inp_sitioweb = QLineEdit()
-        
+
         self.cmb_navegador = QComboBox()
         self.cmb_navegador.addItems(["Chrome", "Firefox", "Edge", "Safari", "Opera", "Otro"])
         
@@ -290,10 +180,11 @@ class LoginDialog(QDialog):
         lay.addLayout(form_lay)
 
         fila = QHBoxLayout()
-        btn_cancelar = QPushButton("Cancelar")
+        btn_cancelar = QPushButton("Atrás")
         btn_cancelar.setObjectName("sec")
         btn_cancelar.clicked.connect(self.reject)
-        btn_entrar = QPushButton("Entrar →")
+        btn_entrar = QPushButton("Entrar")
+        _suffix_avanzar(btn_entrar)
         btn_entrar.clicked.connect(self._aceptar)
         fila.addWidget(btn_cancelar)
         fila.addStretch()
@@ -304,8 +195,8 @@ class LoginDialog(QDialog):
         nombre = self.inp_nombre.text().strip()
         if not nombre:
             fitts_toast.mostrar_toast(
-                self, "DEBE INGRESAR EL NOMBRE DEL USUARIO PARA CONTINUAR", exito=False)
-            self.inp_nombre.setStyleSheet(self.inp_nombre.styleSheet() + "border-color:#DA3633;")
+                self.parent() or self, "DEBE INGRESAR EL NOMBRE DEL USUARIO PARA CONTINUAR", exito=False)
+            self.inp_nombre.setStyleSheet(self.inp_nombre.styleSheet() + f"border-color:{ERROR};")
             return
         
         self.datos_usuario = {
@@ -338,7 +229,7 @@ class SelectorConjuntoDialog(QDialog):
         _fila_back(lay, self.reject)
 
         lbl = QLabel("Selecciona el conjunto de tareas a ejecutar:")
-        lbl.setStyleSheet("font-size:14px;font-weight:700;")
+        lbl.setStyleSheet(qss_titulo())
         lay.addWidget(lbl)
 
         self.lista = QListWidget()
@@ -362,10 +253,11 @@ class SelectorConjuntoDialog(QDialog):
         lay.addWidget(self.lista, 1)
 
         fila = QHBoxLayout()
-        btn_cancelar = QPushButton("Cancelar")
+        btn_cancelar = QPushButton("Atrás")
         btn_cancelar.setObjectName("sec")
         btn_cancelar.clicked.connect(self.reject)
-        btn_sel = QPushButton("Cargar Conjunto →")
+        btn_sel = QPushButton("Cargar conjunto")
+        _suffix_avanzar(btn_sel)
         btn_sel.clicked.connect(self._aceptar)
         fila.addWidget(btn_cancelar)
         fila.addStretch()
@@ -376,10 +268,114 @@ class SelectorConjuntoDialog(QDialog):
         item = self.lista.currentItem()
         if not item:
             fitts_toast.mostrar_toast(
-                self, "SELECCIONA UN CONJUNTO PARA CONTINUAR", exito=False)
+                self.parent() or self, "SELECCIONA UN CONJUNTO PARA CONTINUAR", exito=False)
             return
         self.conjunto_id_seleccionado = item.data(Qt.ItemDataRole.UserRole)
         self.accept()
+
+
+class DialogoInfoTiempo(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Información")
+        self.setFixedSize(500, 300)
+        self.setStyleSheet(_ESTILO)
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint)
+        self._build()
+
+    def _build(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 16, 28, 28)
+        lay.setSpacing(12)
+        _fila_back(lay, self.reject)
+
+        lbl_nom = QLabel("Información de tiempo")
+        lbl_nom.setStyleSheet(qss_titulo())
+        lay.addWidget(lbl_nom)
+
+        lbl_msg = QLabel(
+            "Cuando inicies una tarea, habrá un contador de 3 segundos antes de iniciar, si te demoras más de 1 minuto realizando la tarea la aplicación detendrá la prueba automáticamente, si esto pasa puedes repetir la tarea o ir a la siguiente"
+        )
+        lbl_msg.setWordWrap(True)
+        lbl_msg.setStyleSheet(qss_mensaje_card())
+        lay.addWidget(lbl_msg)
+
+        lay.addStretch()
+        fila = QHBoxLayout()
+        fila.addStretch()
+        btn_aceptar = QPushButton("Aceptar")
+        _suffix_avanzar(btn_aceptar)
+        btn_aceptar.clicked.connect(self.accept)
+        fila.addWidget(btn_aceptar)
+        lay.addLayout(fila)
+
+
+class DialogoTiempoAgotado(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Tiempo agotado")
+        self.setFixedSize(460, 260)
+        self.setStyleSheet(_ESTILO)
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint)
+        self._build()
+
+    def _build(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 16, 28, 28)
+        lay.setSpacing(12)
+        _fila_back(lay, self.reject)
+
+        lbl_nom = QLabel("Tiempo máximo")
+        lbl_nom.setStyleSheet(qss_titulo())
+        lay.addWidget(lbl_nom)
+
+        lbl_msg = QLabel("Se ha terminado el tiempo máximo para completar la tarea")
+        lbl_msg.setWordWrap(True)
+        lbl_msg.setStyleSheet(qss_mensaje_card())
+        lay.addWidget(lbl_msg)
+
+        lay.addStretch()
+        fila = QHBoxLayout()
+        fila.addStretch()
+        btn_ok = QPushButton("Aceptar")
+        btn_ok.clicked.connect(self.accept)
+        fila.addWidget(btn_ok)
+        lay.addLayout(fila)
+
+
+class DialogoFinalizado(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Finalizado")
+        self.setFixedSize(500, 300)
+        self.setStyleSheet(_ESTILO)
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint)
+        self._build()
+
+    def _build(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 16, 28, 28)
+        lay.setSpacing(12)
+        _fila_back(lay, self.reject)
+
+        lbl_main = QLabel("¡Has finalizado con éxito todas las tareas!")
+        lbl_main.setStyleSheet("font-size:18px; font-weight:800; color:#111827;")
+        lbl_main.setWordWrap(True)
+        lay.addWidget(lbl_main)
+
+        lbl_sub = QLabel("Por favor indícale a la persona encargada que has finalizado.")
+        lbl_sub.setStyleSheet(qss_subtitulo())
+        lbl_sub.setWordWrap(True)
+        lay.addWidget(lbl_sub)
+
+        lay.addStretch()
+        fila = QHBoxLayout()
+        fila.addStretch()
+        btn_sig = QPushButton("Siguiente")
+        _suffix_avanzar(btn_sig)
+        btn_sig.clicked.connect(self.accept)
+        fila.addWidget(btn_sig)
+        lay.addLayout(fila)
 
 
 class DescripcionCountdownDialog(QDialog):
@@ -395,49 +391,24 @@ class DescripcionCountdownDialog(QDialog):
         self._timer.timeout.connect(self._tick)
         self._build(tarea_nombre, descripcion)
 
+    def showEvent(self, e):
+        super().showEvent(e)
+        # Auto-iniciar cuenta regresiva al mostrar
+        QTimer.singleShot(0, self._iniciar_cuenta)
+
     def _build(self, nombre, descripcion):
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(32, 16, 32, 28)
-        lay.setSpacing(12)
-        _fila_back(lay, self.reject)
-
-        lbl_nombre = QLabel(nombre)
-        lbl_nombre.setStyleSheet("font-size:16px;font-weight:700;")
-        lay.addWidget(lbl_nombre)
-
-        lbl_sub = QLabel("DESCRIPCIÓN DE LA TAREA")
-        lbl_sub.setStyleSheet("font-size:10px;font-weight:700;letter-spacing:1px;font-family:'Inter';")
-        lay.addWidget(lbl_sub)
-
-        lbl_desc = QLabel(descripcion or "Sin descripción.")
-        lbl_desc.setWordWrap(True)
-        lbl_desc.setStyleSheet(
-            "font-size:13px;color:#000000;"
-            "padding:10px 14px;background:#FFFFFF;"
-            "border-radius:8px;border:3px solid #000000;"
-        )
-        lay.addWidget(lbl_desc)
-
-        lay.addStretch()
-
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
         self.lbl_countdown = QLabel("")
         self.lbl_countdown.setStyleSheet(
-            "font-size:52px;font-weight:700;color:#1F6FEB;"
+            f"font-size:120px;font-weight:800;color:{PRIMARIO};background:{FONDO};"
         )
         self.lbl_countdown.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_countdown.hide()
         lay.addWidget(self.lbl_countdown)
-
-        fila = QHBoxLayout()
-        self.btn_continuar = QPushButton("Entendido — Continuar →")
-        self.btn_continuar.clicked.connect(self._iniciar_cuenta)
-        fila.addStretch()
-        fila.addWidget(self.btn_continuar)
-        lay.addLayout(fila)
 
     def _iniciar_cuenta(self):
         self._restantes = self._segundos_total
-        self.btn_continuar.hide()
         self.lbl_countdown.setText(str(self._restantes))
         self.lbl_countdown.show()
         self._timer.start(1000)
@@ -457,70 +428,12 @@ class DialogoRegistrarPrueba(QDialog):
     antes de usar el dashboard. Resultado via self.nombre ("" si canceló).
     """
 
-    _ESTILO_MODAL = """
-    QDialog {
-        background-color: #D9D9D9;
-        font-family: 'Inter';
-    }
-    QLabel#titulo {
-        color: #000000;
-        font-size: 14px;
-        font-weight: 800;
-        background: transparent;
-    }
-    QLabel#sub {
-        color: #000000;
-        font-size: 11px;
-        font-weight: 500;
-    }
-    QLineEdit {
-        background-color: #FFFFFF;
-        color: #000000;
-        border: 2.5px solid #000000;
-        border-radius: 8px;
-        padding: 8px 12px;
-        font-size: 13px;
-        font-weight: 600;
-    }
-    QPushButton#btn_siguiente {
-        background-color: #000000;
-        color: #FFFFFF;
-        border: 3px solid #000000;
-        border-radius: 8px;
-        padding: 8px 22px;
-        font-size: 13px;
-        font-weight: 700;
-        letter-spacing: 1px;
-    }
-    QPushButton#btn_siguiente:hover { background-color: #333333; }
-    QPushButton#btn_cancelar {
-        background-color: #FFFFFF;
-        color: #000000;
-        border: 2.5px solid #000000;
-        border-radius: 8px;
-        padding: 8px 22px;
-        font-size: 13px;
-        font-weight: 700;
-    }
-    QPushButton#btn_cancelar:hover {
-        background-color: #000000;
-        color: #FFFFFF;
-    }
-    QPushButton#btn_back {
-        background-color: #000000;
-        color: #FFFFFF;
-        border: 3px solid #000000;
-        border-radius: 8px;
-        font-size: 15px;
-        font-weight: 700;
-    }
-    QPushButton#btn_back:hover { background-color: #333333; }
-    """
+    _ESTILO_MODAL = ESTILO_DIALOGO
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Tester — Registrar prueba")
-        self.setFixedSize(440, 245)
+        self.setFixedSize(440, 265)
         self.setStyleSheet(self._ESTILO_MODAL)
         self.setWindowFlags(
             Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
@@ -534,13 +447,13 @@ class DialogoRegistrarPrueba(QDialog):
         lay.setSpacing(12)
         _fila_back(lay, self.reject)
 
-        lbl = QLabel("REGISTRAR PRUEBA")
-        lbl.setObjectName("titulo")
+        lbl = QLabel("Registrar prueba")
+        lbl.setStyleSheet(qss_titulo())
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(lbl)
 
         sub = QLabel("Ingresa el nombre de la prueba: este nombre identificará\nlas métricas guardadas en MongoDB.")
-        sub.setObjectName("sub")
+        sub.setStyleSheet(qss_subtitulo())
         sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(sub)
 
@@ -550,14 +463,19 @@ class DialogoRegistrarPrueba(QDialog):
         lay.addWidget(self.inp)
 
         fila = QHBoxLayout()
-        btn_cancelar = QPushButton("Cancelar")
-        btn_cancelar.setObjectName("btn_cancelar")
+        fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        btn_cancelar = QPushButton("Atrás")
+        btn_cancelar.setObjectName("sec")
+        btn_cancelar.setFixedWidth(170)
         btn_cancelar.clicked.connect(self.reject)
-        btn_sig = QPushButton("Siguiente →")
-        btn_sig.setObjectName("btn_siguiente")
+
+        btn_sig = QPushButton("Siguiente")
+        _suffix_avanzar(btn_sig)
+        btn_sig.setFixedWidth(170)
         btn_sig.clicked.connect(self._siguiente)
+
         fila.addWidget(btn_cancelar)
-        fila.addStretch()
+        fila.addSpacing(20)
         fila.addWidget(btn_sig)
         lay.addLayout(fila)
 
@@ -567,9 +485,99 @@ class DialogoRegistrarPrueba(QDialog):
         nombre = self.inp.text().strip()
         if not nombre:
             fitts_toast.mostrar_toast(
-                self, "DEBE INGRESAR UN NOMBRE PRUEBA PARA PODER CONTINUAR", exito=False)
+                self.parent() or self, "DEBE INGRESAR UN NOMBRE PRUEBA PARA PODER CONTINUAR", exito=False)
             return
         self.nombre = nombre
+        self.accept()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  DIÁLOGO CARGAR DATOS — INICIO DEL FLUJO USUARIO
+# ─────────────────────────────────────────────────────────────────────────────
+class DialogoCargarDatos(QDialog):
+    """Primera pantalla del flujo usuario: CARGAR DATOS desde JSON o MongoDB.
+    ← → reject (volver al inicio). SIGUIENTE → accept (exige datos cargados)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Cargar Datos")
+        self.setFixedSize(560, 340)
+        self.setStyleSheet(_ESTILO)
+        self.setWindowFlags(
+            Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
+        )
+        self._build()
+
+    def _build(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 16, 28, 24)
+        lay.setSpacing(14)
+        _fila_back(lay, self.reject)
+
+        lbl = QLabel("Cargar datos")
+        lbl.setStyleSheet(qss_titulo())
+        lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(lbl)
+
+        cent = QVBoxLayout()
+        cent.setSpacing(14)
+        cent.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        btn_json = QPushButton("Cargar conjunto desde JSON")
+        btn_json.setFixedWidth(340)
+        btn_json.clicked.connect(self._cargar_json)
+        cent.addWidget(btn_json)
+
+        btn_mongo = QPushButton("Seleccionar conjunto desde MongoDB")
+        btn_mongo.setFixedWidth(340)
+        btn_mongo.clicked.connect(self._cargar_mongo)
+        cent.addWidget(btn_mongo)
+
+        lay.addLayout(cent, 1)
+
+        fila = QHBoxLayout()
+        fila.addStretch()
+        self.btn_siguiente = QPushButton("Siguiente")
+        _suffix_avanzar(self.btn_siguiente)
+        self.btn_siguiente.clicked.connect(self._siguiente)
+        fila.addWidget(self.btn_siguiente)
+        lay.addLayout(fila)
+
+    def _cargar_json(self):
+        parent = self.parent()
+        if not hasattr(parent, "_cargar_json"):
+            return
+        destino = parent or self
+        resultado = parent._cargar_json()
+        if resultado is True:
+            fitts_toast.mostrar_toast(
+                destino, "DATOS CARGADOS CON ÉXITO DESDE JSON")
+        elif resultado is None and not parent.tareas:
+            fitts_toast.mostrar_toast(
+                destino, "NO SE CARGARON DATOS", exito=False)
+
+    def _cargar_mongo(self):
+        parent = self.parent()
+        if not hasattr(parent, "_cargar_mongodb"):
+            return
+        destino = parent or self
+        resultado = parent._cargar_mongodb()
+        if resultado is True:
+            fitts_toast.mostrar_toast(
+                destino, "DATOS CARGADOS CON ÉXITO DESDE MONGODB")
+        elif resultado is None and not parent.tareas:
+            fitts_toast.mostrar_toast(
+                destino, "NO SE CARGARON DATOS", exito=False)
+
+    def _siguiente(self):
+        parent = self.parent()
+        destino = parent or self
+        if not parent or not parent.tareas:
+            fitts_toast.mostrar_toast(
+                destino,
+                "PRIMERO DEBES CARGAR UN CONJUNTO DESDE JSON O MONGODB",
+                exito=False)
+            return
         self.accept()
 
 
@@ -585,45 +593,8 @@ class DialogInicioTester(QDialog):
       None        → cerró sin elegir (volver al inicio)
     """
 
-    # Estilo propio del diálogo (sigue paleta del proyecto)
-    _ESTILO_MODAL = """
-    QDialog {
-        background-color: #D9D9D9;
-        font-family: 'Inter';
-    }
-    QLabel#titulo {
-        color: #000000;
-        font-size: 14px;
-        font-weight: 800;
-        background: transparent;
-    }
-    QPushButton#btn_back {
-        background-color: #000000;
-        color: #FFFFFF;
-        border: 3px solid #000000;
-        border-radius: 8px;
-        padding: 6px 14px;
-        font-size: 13px;
-        font-weight: 700;
-        max-width: 42px;
-        min-width: 42px;
-    }
-    QPushButton#btn_back:hover { background-color: #333333; }
-    QPushButton#btn_importar, QPushButton#btn_registrar {
-        background-color: #FFFFFF;
-        color: #000000;
-        border: 2.5px solid #000000;
-        border-radius: 8px;
-        padding: 10px 24px;
-        font-size: 13px;
-        font-weight: 700;
-        letter-spacing: 1px;
-    }
-    QPushButton#btn_importar:hover, QPushButton#btn_registrar:hover {
-        background-color: #000000;
-        color: #FFFFFF;
-    }
-    """
+    # Estilo propio del diálogo (usa el tema centralizado)
+    _ESTILO_MODAL = ESTILO_DIALOGO
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -642,18 +613,11 @@ class DialogInicioTester(QDialog):
         lay.setSpacing(16)
 
         # Fila superior: botón volver + (vacío)
-        top = QHBoxLayout()
-        btn_back = QPushButton("←")
-        btn_back.setObjectName("btn_back")
-        btn_back.setToolTip("Volver al inicio")
-        btn_back.clicked.connect(self.reject)
-        top.addWidget(btn_back)
-        top.addStretch()
-        lay.addLayout(top)
+        _fila_back(lay, self.reject)
 
         # Pregunta central
-        lbl = QLabel("¿DESEAS REGISTRAR O\nIMPORTAR UN CONJUNTO YA EXISTENTE?")
-        lbl.setObjectName("titulo")
+        lbl = QLabel("¿Deseas registrar o\nimportar un conjunto ya existente?")
+        lbl.setStyleSheet(qss_titulo())
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lbl.setWordWrap(True)
         lay.addWidget(lbl)
@@ -663,14 +627,14 @@ class DialogInicioTester(QDialog):
         fila_btn.setSpacing(20)
         fila_btn.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        btn_importar = QPushButton("IMPORTAR")
-        btn_importar.setObjectName("btn_importar")
-        btn_importar.setFixedWidth(140)
+        btn_importar = QPushButton("Importar")
+        btn_importar.setObjectName("sec")
+        btn_importar.setFixedWidth(170)
         btn_importar.clicked.connect(self._elegir_importar)
 
-        btn_registrar = QPushButton("REGISTRAR")
-        btn_registrar.setObjectName("btn_registrar")
-        btn_registrar.setFixedWidth(140)
+        btn_registrar = QPushButton("Registrar")
+        btn_registrar.setObjectName("sec")
+        btn_registrar.setFixedWidth(170)
         btn_registrar.clicked.connect(self._elegir_registrar)
 
         fila_btn.addWidget(btn_importar)
@@ -708,8 +672,8 @@ class DialogoConfirmarEliminar(QDialog):
         lay.setSpacing(12)
         _fila_back(lay, self.reject)
 
-        lbl = QLabel(f"¿ESTÁS SEGURO DE ELIMINAR LA TAREA - {nombre_tarea}?")
-        lbl.setStyleSheet("font-size:14px;font-weight:800;letter-spacing:0.5px;")
+        lbl = QLabel(f"¿Estás seguro de eliminar la tarea - {nombre_tarea}?")
+        lbl.setStyleSheet(qss_titulo())
         lbl.setWordWrap(True)
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(lbl)
@@ -718,9 +682,10 @@ class DialogoConfirmarEliminar(QDialog):
 
         fila = QHBoxLayout()
         fila.setAlignment(Qt.AlignmentFlag.AlignRight)
-        btn_volver = QPushButton("VOLVER")
+        btn_volver = QPushButton("Volver")
+        btn_volver.setObjectName("sec")
         btn_volver.clicked.connect(self.reject)
-        btn_eliminar = QPushButton("ELIMINAR")
+        btn_eliminar = QPushButton("Eliminar")
         btn_eliminar.setObjectName("btn_eliminar")
         btn_eliminar.clicked.connect(self.accept)
         fila.addWidget(btn_volver)
@@ -752,8 +717,8 @@ class DialogoExportarMongo(QDialog):
         lay.setSpacing(12)
         _fila_back(lay, self.reject)
 
-        lbl = QLabel("¿GUARDAR TAMBIEN CONJUNTO EN MongoDB?")
-        lbl.setStyleSheet("font-size:14px;font-weight:800;letter-spacing:0.5px;")
+        lbl = QLabel("¿Guardar también conjunto en MongoDB?")
+        lbl.setStyleSheet(qss_titulo())
         lbl.setWordWrap(True)
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(lbl)
@@ -762,9 +727,10 @@ class DialogoExportarMongo(QDialog):
 
         fila = QHBoxLayout()
         fila.setAlignment(Qt.AlignmentFlag.AlignRight)
-        btn_volver = QPushButton("VOLVER")
+        btn_volver = QPushButton("Volver")
+        btn_volver.setObjectName("sec")
         btn_volver.clicked.connect(self.reject)
-        btn_si = QPushButton("SI")
+        btn_si = QPushButton("Sí")
         btn_si.clicked.connect(self.accept)
         fila.addWidget(btn_volver)
         fila.addSpacing(10)
@@ -795,13 +761,13 @@ class DialogoRegistroExitoso(QDialog):
         lay.setSpacing(12)
         _fila_back(lay, self.accept)
 
-        lbl = QLabel("REGISTRO DE CONJUNTO EXITOSO")
-        lbl.setStyleSheet("font-size:15px;font-weight:800;color:#004F21;letter-spacing:0.5px;")
+        lbl = QLabel("Registro de conjunto exitoso")
+        lbl.setStyleSheet("font-size:15px;font-weight:800;color:#0F7B3F;letter-spacing:0.5px;")
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(lbl)
 
-        sub = QLabel("¿DESEAS VOLVER AL INICIO?")
-        sub.setStyleSheet("font-size:12px;font-weight:600;")
+        sub = QLabel("¿Deseas volver al inicio?")
+        sub.setStyleSheet(qss_subtitulo())
         sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(sub)
 
@@ -809,7 +775,7 @@ class DialogoRegistroExitoso(QDialog):
 
         fila = QHBoxLayout()
         fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        btn_volver = QPushButton("VOLVER AL INICIO")
+        btn_volver = QPushButton("Volver al inicio")
         btn_volver.clicked.connect(self.accept)
         fila.addWidget(btn_volver)
         lay.addLayout(fila)
@@ -821,34 +787,19 @@ class DialogoRegistroExitoso(QDialog):
 class RoleCard(QFrame):
     clicked = pyqtSignal()
 
-    def __init__(self, texto: str, subtitulo: str = "", icono: str = "", parent=None):
+    def __init__(self, texto: str, parent=None):
         super().__init__(parent)
         self.setObjectName("card")
-        self.setFixedSize(200, 150)
+        self.setFixedSize(160, 130)
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 18, 16, 18)
-        lay.setSpacing(6)
         lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-        if icono:
-            ico_lbl = QLabel(icono)
-            ico_lbl.setStyleSheet("font-size: 28px; background: transparent;")
-            ico_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            lay.addWidget(ico_lbl)
 
         lbl = QLabel(texto)
         lbl.setObjectName("card_label")
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(lbl)
-
-        if subtitulo:
-            sub = QLabel(subtitulo)
-            sub.setObjectName("card_sublabel")
-            sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            sub.setWordWrap(True)
-            lay.addWidget(sub)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -857,9 +808,9 @@ class RoleCard(QFrame):
 
     def enterEvent(self, event):
         fx = QGraphicsDropShadowEffect(self)
-        fx.setBlurRadius(24)
+        fx.setBlurRadius(18)
         fx.setOffset(0, 6)
-        fx.setColor(QColor(59, 130, 246, 90))
+        fx.setColor(QColor(0, 0, 0, 70))
         self.setGraphicsEffect(fx)
         super().enterEvent(event)
 
@@ -872,10 +823,6 @@ class RoleCard(QFrame):
 #  VISTA PRINCIPAL: FittsLoginView / Pantalla de Bienvenida
 # ─────────────────────────────────────────────────────────────────────────────
 class FittsLoginView(QWidget):
-    """
-    Vista pura para la pantalla de inicio y selección de rol (Tester / Usuario).
-    Solo construye maquetación visual y emite señales de interacción.
-    """
     tester_solicitado = pyqtSignal()
     usuario_solicitado = pyqtSignal()
 
@@ -887,32 +834,28 @@ class FittsLoginView(QWidget):
 
     def _build_ui(self):
         root_lay = QVBoxLayout(self)
-        root_lay.setContentsMargins(40, 40, 40, 40)
-        root_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root_lay.setContentsMargins(0, 0, 0, 0)
 
-        # Panel central moderno
         panel = QFrame()
         panel.setObjectName("panel_central")
-        panel.setMaximumWidth(680)
 
         panel_lay = QVBoxLayout(panel)
-        panel_lay.setContentsMargins(40, 44, 40, 44)
-        panel_lay.setSpacing(24)
+        panel_lay.setContentsMargins(0, 48, 0, 48)
+        panel_lay.setSpacing(36)
         panel_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        # Logo FITTS
         logo_box = QFrame()
         logo_box.setObjectName("logo_box")
-        logo_box.setFixedSize(110, 90)
+        logo_box.setFixedSize(120, 100)
 
         logo_lay = QVBoxLayout(logo_box)
         logo_lay.setContentsMargins(0, 0, 0, 0)
         logo_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         pill = QFrame(logo_box)
-        pill.setFixedSize(86, 40)
+        pill.setFixedSize(88, 42)
         pill.setStyleSheet(
-            "background-color: #2563EB; border-radius: 12px; border: none;"
+            f"background-color: {PRIMARIO}; border-radius: 14px; border: none;"
         )
 
         pill_lay = QVBoxLayout(pill)
@@ -927,65 +870,360 @@ class FittsLoginView(QWidget):
         logo_lay.addWidget(pill)
         panel_lay.addWidget(logo_box, alignment=Qt.AlignmentFlag.AlignHCenter)
 
-        # Título y subtítulo
-        tit_box = QVBoxLayout()
-        tit_box.setSpacing(4)
-        tit_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-        lbl_tit = QLabel("FITTS LAB")
-        lbl_tit.setStyleSheet(
-            "font-size: 22px; font-weight: 800; color: #F8FAFC; letter-spacing: 2px;"
-        )
-        lbl_tit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        tit_box.addWidget(lbl_tit)
-
-        lbl_sub = QLabel("Plataforma de Investigación y Evaluación de la Ley de Fitts")
-        lbl_sub.setObjectName("hero_sub")
-        lbl_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        tit_box.addWidget(lbl_sub)
-
-        panel_lay.addLayout(tit_box)
-        panel_lay.addSpacing(10)
-
-        # Fila de tarjetas de rol
         fila = QHBoxLayout()
-        fila.setSpacing(24)
+        fila.setSpacing(30)
         fila.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
-        self.card_tester = RoleCard(
-            "TESTER",
-            "Diseño y calibración de tareas",
-            "⚙️"
-        )
+        self.card_tester = RoleCard("TESTER")
         self.card_tester.clicked.connect(self.tester_solicitado.emit)
         fila.addWidget(self.card_tester)
 
-        self.card_usuario = RoleCard(
-            "USUARIO",
-            "Evaluación y métricas en tiempo real",
-            "🎯"
-        )
+        self.card_usuario = RoleCard("USUARIO")
         self.card_usuario.clicked.connect(self.usuario_solicitado.emit)
         fila.addWidget(self.card_usuario)
 
         panel_lay.addLayout(fila)
-        root_lay.addWidget(panel, alignment=Qt.AlignmentFlag.AlignCenter)
+        root_lay.addWidget(panel)
 
 
 BienvenidaWindow = FittsLoginView
 
 
+class DialogoDatosAdicionales(QDialog):
+    """Formulario de datos de prueba: SITIO WEB, NAVEGADOR, FECHA.
+    - ATRÁS vuelve al Formulario de Registro
+    - SIGUIENTE acepta y devuelve datos"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Formulario de Registro - Datos Prueba")
+        self.setFixedSize(500, 380)
+        self.setStyleSheet(_ESTILO)
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint)
+        self.datos = {}
+        self._build()
+
+    def closeEvent(self, e):
+        self.done(QDialog.DialogCode.Rejected)
+        e.accept()
+
+    def _build(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 16, 28, 24)
+        lay.setSpacing(12)
+        _fila_back(lay, self.reject)
+
+        titulo = QLabel("Datos prueba")
+        titulo.setStyleSheet("font-size:18px;font-weight:800; color:#111827;")
+        titulo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(titulo)
+
+        sub = QLabel("Información de la prueba")
+        sub.setStyleSheet(qss_subtitulo())
+        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(sub)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        self.inp_sitio = QLineEdit()
+        self.inp_sitio.setPlaceholderText("https://ejemplo.com")
+
+        self.cmb_navegador = QComboBox()
+        self.cmb_navegador.addItems(["Chrome","Firefox","Edge","Safari","Opera","Brave"])
+
+        self.date_eval = QDateEdit()
+        self.date_eval.setCalendarPopup(True)
+        self.date_eval.setDate(QDate.currentDate())
+
+        form.addRow("SITIO WEB A MEDIR", self.inp_sitio)
+        form.addRow("NAVEGADOR USADO", self.cmb_navegador)
+        form.addRow("FECHA DE EVALUACIÓN", self.date_eval)
+
+        lay.addLayout(form)
+        lay.addStretch()
+
+        fila = QHBoxLayout()
+        fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        btn_atras = QPushButton("Atrás")
+        btn_atras.setObjectName("sec")
+        btn_atras.setFixedWidth(170)
+        btn_atras.clicked.connect(self.reject)
+
+        btn_sig = QPushButton("Siguiente")
+        _suffix_avanzar(btn_sig)
+        btn_sig.setFixedWidth(170)
+        btn_sig.clicked.connect(self._validar)
+
+        fila.addWidget(btn_atras)
+        fila.addSpacing(20)
+        fila.addWidget(btn_sig)
+        lay.addLayout(fila)
+
+    def _validar(self):
+        ventana_modulo = self.parent() or self
+        sitio = self.inp_sitio.text().strip()
+        if not sitio:
+            fitts_toast.mostrar_toast(ventana_modulo, "COMPLETA EL CAMPO SITIO WEB A MEDIR", exito=False)
+            return
+        if " " in sitio:
+            fitts_toast.mostrar_toast(ventana_modulo, "FORMATO DE SITIO WEB INVÁLIDO, NO DEBE CONTENER ESPACIOS", exito=False)
+            return
+        patron = r'^https://.+\.com$'
+        if not re.match(patron, sitio):
+            fitts_toast.mostrar_toast(ventana_modulo, "FORMATO DE SITIO WEB INVALIDO, DEBE INICIAR CON https:// Y TERMINAR CON .com", exito=False)
+            return
+        navegador = self.cmb_navegador.currentText()
+        self.datos = {
+            "sitio_web": sitio,
+            "navegador": navegador,
+            "fecha_evaluacion": self.date_eval.date().toString("yyyy-MM-dd"),
+        }
+        self.accept()
+
+
 # ─────────────────────────────────────────────────────────────────────────────
-#  DIÁLOGO HISTORIAL DE PRUEBAS DE USUARIOS (TESTER)
+#  DIÁLOGO ESCOLARIDAD Y CORREO — paso intermedio del registro
 # ─────────────────────────────────────────────────────────────────────────────
+class DialogoEscolaridadCorreo(QDialog):
+    """Formulario intermedio: NIVEL DE ESCOLARIDAD, CORREO ELECTRÓNICO.
+    - ATRÁS vuelve al DialogoFormularioRegistro
+    - SIGUIENTE abre DialogoDatosAdicionales"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Formulario de Registro - Nivel de Escolaridad")
+        self.setFixedSize(460, 300)
+        self.setStyleSheet(_ESTILO)
+        self.setWindowFlags(
+            Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
+        )
+        self.datos = {}
+        self._build()
+
+    def closeEvent(self, e):
+        self.done(QDialog.DialogCode.Rejected)
+        e.accept()
+
+    def _build(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 16, 28, 24)
+        lay.setSpacing(12)
+        _fila_back(lay, self.reject)
+
+        titulo = QLabel("Nivel de escolaridad")
+        titulo.setStyleSheet("font-size:18px;font-weight:800; color:#111827;")
+        titulo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(titulo)
+
+        sub = QLabel("Datos académicos")
+        sub.setStyleSheet(qss_subtitulo())
+        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(sub)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        self.cmb_escolaridad = QComboBox()
+        self.cmb_escolaridad.addItems(["Primaria", "Secundaria", "Pregrado", "Posgrado", "Otro"])
+
+        self.inp_correo = QLineEdit()
+        self.inp_correo.setPlaceholderText("correo@ejemplo.com")
+
+        form.addRow("NIVEL DE ESCOLARIDAD", self.cmb_escolaridad)
+        form.addRow("CORREO ELECTRÓNICO", self.inp_correo)
+
+        lay.addLayout(form)
+        lay.addStretch()
+
+        fila = QHBoxLayout()
+        fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        btn_atras = QPushButton("Atrás")
+        btn_atras.setObjectName("sec")
+        btn_atras.setFixedWidth(170)
+        btn_atras.clicked.connect(self.reject)
+
+        btn_sig = QPushButton("Siguiente")
+        _suffix_avanzar(btn_sig)
+        btn_sig.setFixedWidth(170)
+        btn_sig.clicked.connect(self._validar)
+
+        fila.addWidget(btn_atras)
+        fila.addSpacing(20)
+        fila.addWidget(btn_sig)
+        lay.addLayout(fila)
+
+    def _validar(self):
+        ventana_modulo = self.parent() or self
+        if not self.inp_correo.text().strip():
+            fitts_toast.mostrar_toast(ventana_modulo, "COMPLETA EL CAMPO CORREO ELECTRÓNICO", exito=False)
+            return
+        correo = self.inp_correo.text().strip()
+        if " " in correo:
+            fitts_toast.mostrar_toast(ventana_modulo, "EL CORREO ELECTRÓNICO NO DEBE CONTENER ESPACIOS", exito=False)
+            return
+        patron_correo = r'^[\w\.-]+@(gmail\.com|unimayor\.edu\.co)$'
+        if not re.match(patron_correo, correo):
+            fitts_toast.mostrar_toast(ventana_modulo, "FORMATO DE CORREO ELECTRÓNICO INVÁLIDO, DEBE TERMINAR EN @gmail.com O @unimayor.edu.co", exito=False)
+            return
+        self.datos = {
+            "escolaridad": self.cmb_escolaridad.currentText(),
+            "correo": correo,
+        }
+        dlg = DialogoDatosAdicionales(self.parent() or self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.datos.update(dlg.datos)
+            self.accept()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  DIÁLOGO FORMULARIO DE REGISTRO — "FORMULARIO DE REGISTRO"
+# ─────────────────────────────────────────────────────────────────────────────
+class DialogoFormularioRegistro(QDialog):
+    """Formulario de registro con NOMBRES, APELLIDOS, EDAD.
+    - ATRÁS vuelve al DialogoRegistroUsuario
+    - SIGUIENTE acepta y devuelve datos"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Formulario de Registro")
+        self.setFixedSize(460, 360)
+        self.setStyleSheet(_ESTILO)
+        self.setWindowFlags(
+            Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
+        )
+        self.datos = {}
+        self._build()
+
+    def closeEvent(self, e):
+        self.done(QDialog.DialogCode.Rejected)
+        e.accept()
+
+    def _build(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 16, 28, 24)
+        lay.setSpacing(12)
+        _fila_back(lay, self.reject)
+
+        titulo = QLabel("Formulario de registro")
+        titulo.setStyleSheet("font-size:18px;font-weight:800; color:#111827;")
+        titulo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(titulo)
+
+        sub = QLabel("Datos personales")
+        sub.setStyleSheet(qss_subtitulo())
+        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(sub)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        self.inp_nombres = QLineEdit()
+        self.inp_apellidos = QLineEdit()
+        self.inp_edad = QSpinBox()
+        self.inp_edad.setRange(0, 120)
+        self.inp_edad.setValue(20)
+
+        form.addRow("NOMBRES", self.inp_nombres)
+        form.addRow("APELLIDOS", self.inp_apellidos)
+        form.addRow("EDAD", self.inp_edad)
+
+        lay.addLayout(form)
+        lay.addStretch()
+
+        fila = QHBoxLayout()
+        fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        btn_atras = QPushButton("Atrás")
+        btn_atras.setObjectName("sec")
+        btn_atras.setFixedWidth(170)
+        btn_atras.clicked.connect(self.reject)
+
+        btn_sig = QPushButton("Siguiente")
+        _suffix_avanzar(btn_sig)
+        btn_sig.setFixedWidth(170)
+        btn_sig.clicked.connect(self._validar)
+
+        fila.addWidget(btn_atras)
+        fila.addSpacing(20)
+        fila.addWidget(btn_sig)
+        lay.addLayout(fila)
+
+    def _validar(self):
+        ventana_modulo = self.parent() or self
+        if not self.inp_nombres.text().strip():
+            fitts_toast.mostrar_toast(ventana_modulo, "COMPLETA EL CAMPO NOMBRES", exito=False)
+            return
+        if not self.inp_apellidos.text().strip():
+            fitts_toast.mostrar_toast(ventana_modulo, "COMPLETA EL CAMPO APELLIDOS", exito=False)
+            return
+
+        self.datos = {
+            "nombres": self.inp_nombres.text().strip(),
+            "apellidos": self.inp_apellidos.text().strip(),
+            "edad": self.inp_edad.value(),
+        }
+
+        dlg = DialogoEscolaridadCorreo(self.parent() or self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.datos.update(dlg.datos)
+            self.accept()
+
+
+
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  DIÁLOGO REGISTRO DE USUARIO — "REGISTRE UN USUARIO"
+# ─────────────────────────────────────────────────────────────────────────────
+class DialogoRegistroUsuario(QDialog):
+    """Ventana que aparece tras pulsar SIGUIENTE en CARGAR DATOS.
+    Muestra el texto 'REGISTRE UN USUARIO' y un botón 'REGISTRAR USUARIO'
+    que abre el formulario de registro."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Registrar Usuario")
+        self.setFixedSize(420, 240)
+        self.setStyleSheet(_ESTILO)
+        self.setWindowFlags(
+            Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
+        )
+        self.datos_usuario = None
+        self._build()
+
+    def _build(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 16, 28, 24)
+        lay.setSpacing(12)
+        _fila_back(lay, self.reject)
+
+        lbl = QLabel("Registre un usuario")
+        lbl.setStyleSheet("font-size:16px;font-weight:800; color:#111827; letter-spacing:0.5px;")
+        lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(lbl)
+
+        lay.addStretch()
+
+        fila = QHBoxLayout()
+        fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        btn = QPushButton("Registrar usuario")
+        btn.setFixedWidth(200)
+        btn.clicked.connect(self._abrir_formulario)
+        fila.addWidget(btn)
+        lay.addLayout(fila)
+
+    def _abrir_formulario(self):
+        # pasar la ventana del módulo como padre del formulario para que los toast aparezcan ahí
+        dlg = DialogoFormularioRegistro(self.parent())
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.datos_usuario = dlg.datos
+            self.accept()
+
+
 class DialogoHistorialPruebasTester(QDialog):
-    """
-    Diálogo para que el Tester explore, filtre y visualice el historial de pruebas
-    realizadas por los usuarios en MongoDB, con opción de exportar reporte CSV y PDF.
-    """
     def __init__(self, sesiones: list, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Resultados de Pruebas de Usuarios — MongoDB")
+        self.setWindowTitle("Resultados de pruebas de usuarios — MongoDB")
         self.setMinimumSize(980, 640)
         self.setStyleSheet(_ESTILO)
         self.sesiones = sesiones or []
@@ -999,110 +1237,97 @@ class DialogoHistorialPruebasTester(QDialog):
         lay.setContentsMargins(20, 16, 20, 20)
         lay.setSpacing(12)
 
-        # Barra superior con título y buscador
         top_bar = QHBoxLayout()
-        btn_back = QPushButton("←")
-        btn_back.setObjectName("btn_back")
-        btn_back.setFixedSize(36, 36)
-        btn_back.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_back = BotonVolver()
         btn_back.clicked.connect(self.reject)
         top_bar.addWidget(btn_back)
         top_bar.addSpacing(10)
 
-        lbl_titulo = QLabel("📊 HISTORIAL DE PRUEBAS DE USUARIOS")
-        lbl_titulo.setStyleSheet("font-size:16px; font-weight:800; color:#F8FAFC; letter-spacing:0.5px;")
+        lbl_titulo = QLabel("Historial de pruebas de usuarios")
+        lbl_titulo.setStyleSheet(qss_titulo())
         top_bar.addWidget(lbl_titulo)
         top_bar.addStretch()
 
         self.inp_buscar = QLineEdit()
-        self.inp_buscar.setPlaceholderText("🔍 Buscar por usuario, correo o conjunto...")
+        self.inp_buscar.setPlaceholderText("Buscar por usuario, correo o conjunto...")
         self.inp_buscar.setFixedWidth(300)
         self.inp_buscar.textChanged.connect(self._filtrar_sesiones)
         top_bar.addWidget(self.inp_buscar)
         lay.addLayout(top_bar)
 
-        # Splitter Vertical: Arriba lista de sesiones, abajo detalle de tareas
         splitter = QSplitter(Qt.Orientation.Vertical)
 
-        # Panel Superior: Tabla de Sesiones
-        w_sup = QWidget()
-        lay_sup = QVBoxLayout(w_sup)
-        lay_sup.setContentsMargins(0, 0, 0, 0)
-        lay_sup.setSpacing(6)
-
-        lbl_ses = QLabel("SESIONES EVALUADAS")
-        lbl_ses.setStyleSheet("font-size:12px; font-weight:700; color:#94A3B8;")
-        lay_sup.addWidget(lbl_ses)
+        panel_sesiones = QWidget()
+        sesiones_lay = QVBoxLayout(panel_sesiones)
+        sesiones_lay.setContentsMargins(0, 0, 0, 0)
+        sesiones_lay.setSpacing(6)
+        lbl_sesiones = QLabel("Sesiones evaluadas")
+        lbl_sesiones.setStyleSheet(qss_subtitulo())
+        sesiones_lay.addWidget(lbl_sesiones)
 
         self.tabla_sesiones = QTableWidget()
         self.tabla_sesiones.setColumnCount(8)
         self.tabla_sesiones.setHorizontalHeaderLabels([
             "Fecha", "Usuario", "Correo", "Conjunto",
-            "Tareas", "Éxitos", "MT Real Prom.", "Δ Promedio"
+            "Tareas", "Éxitos", "MT real prom.", "Δ promedio",
         ])
-        self.tabla_sesiones.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.tabla_sesiones.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.tabla_sesiones.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        header = self.tabla_sesiones.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.tabla_sesiones.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.tabla_sesiones.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.tabla_sesiones.itemSelectionChanged.connect(self._on_sesion_seleccionada)
-        lay_sup.addWidget(self.tabla_sesiones)
-        splitter.addWidget(w_sup)
+        sesiones_lay.addWidget(self.tabla_sesiones)
+        splitter.addWidget(panel_sesiones)
 
-        # Panel Inferior: Detalle de la Sesión
-        w_inf = QWidget()
-        lay_inf = QVBoxLayout(w_inf)
-        lay_inf.setContentsMargins(0, 8, 0, 0)
-        lay_inf.setSpacing(8)
+        panel_detalle = QWidget()
+        detalle_lay = QVBoxLayout(panel_detalle)
+        detalle_lay.setContentsMargins(0, 8, 0, 0)
+        detalle_lay.setSpacing(8)
 
-        # Barra de metadata del usuario
         self.card_info = QFrame()
-        self.card_info.setStyleSheet("background-color:#111827; border:1px solid #334155; border-radius:8px; padding:8px 12px;")
-        lay_info = QHBoxLayout(self.card_info)
-        lay_info.setContentsMargins(8, 4, 8, 4)
-
+        self.card_info.setStyleSheet(
+            f"background:{CARD};border:1px solid {BORDE};border-radius:8px;padding:8px 12px;"
+        )
+        info_lay = QHBoxLayout(self.card_info)
+        info_lay.setContentsMargins(8, 4, 8, 4)
         self.lbl_info_usuario = QLabel("Seleccione una sesión para ver el desglose detallado.")
-        self.lbl_info_usuario.setStyleSheet("color:#CBD5E1; font-size:12px; font-weight:600;")
-        lay_info.addWidget(self.lbl_info_usuario)
-        lay_inf.addWidget(self.card_info)
+        self.lbl_info_usuario.setStyleSheet(f"color:{TEXTO};font-size:12px;font-weight:600;")
+        self.lbl_info_usuario.setWordWrap(True)
+        info_lay.addWidget(self.lbl_info_usuario)
+        detalle_lay.addWidget(self.card_info)
 
-        # Tabla de tareas individuales con Ley de Fitts
         self.tabla_tareas = QTableWidget()
         self.tabla_tareas.setColumnCount(9)
         self.tabla_tareas.setHorizontalHeaderLabels([
-            "Tarea", "Resultado", "A (px)", "W (px)",
-            "ID (bits)", "MT Teórico (ms)", "MT Real (ms)", "Δ (ms)", "Clics"
+            "Tarea", "Resultado", "A (px)", "W (px)", "ID (bits)",
+            "MT teórico (ms)", "MT real (ms)", "Δ (ms)", "Clics",
         ])
         self.tabla_tareas.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.tabla_tareas.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        lay_inf.addWidget(self.tabla_tareas)
-
-        splitter.addWidget(w_inf)
+        detalle_lay.addWidget(self.tabla_tareas)
+        splitter.addWidget(panel_detalle)
         splitter.setSizes([260, 260])
         lay.addWidget(splitter, 1)
 
-        # Barra de acciones inferiores
-        fila_btn = QHBoxLayout()
-        fila_btn.setSpacing(12)
-
-        self.btn_csv = QPushButton("📊  Exportar CSV de Sesión")
+        acciones = QHBoxLayout()
+        acciones.setSpacing(12)
+        self.btn_csv = QPushButton("Exportar CSV de sesión")
         self.btn_csv.setObjectName("sec")
         self.btn_csv.setEnabled(False)
         self.btn_csv.clicked.connect(self._exportar_csv)
-
-        self.btn_pdf = QPushButton("📄  Generar PDF de Sesión")
+        self.btn_pdf = QPushButton("Generar PDF de sesión")
         self.btn_pdf.setEnabled(False)
         self.btn_pdf.clicked.connect(self._generar_pdf)
-
         btn_cerrar = QPushButton("Cerrar")
         btn_cerrar.setObjectName("sec")
         btn_cerrar.clicked.connect(self.accept)
-
-        fila_btn.addWidget(self.btn_csv)
-        fila_btn.addWidget(self.btn_pdf)
-        fila_btn.addStretch()
-        fila_btn.addWidget(btn_cerrar)
-        lay.addLayout(fila_btn)
+        acciones.addWidget(self.btn_csv)
+        acciones.addWidget(self.btn_pdf)
+        acciones.addStretch()
+        acciones.addWidget(btn_cerrar)
+        lay.addLayout(acciones)
 
     def _cargar_sesiones(self):
         self.tabla_sesiones.setRowCount(0)
@@ -1111,56 +1336,48 @@ class DialogoHistorialPruebasTester(QDialog):
         self.btn_pdf.setEnabled(False)
         self.lbl_info_usuario.setText("Seleccione una sesión para ver el desglose detallado.")
 
-        for row, s in enumerate(self.sesiones_filtradas):
+        for row, sesion in enumerate(self.sesiones_filtradas):
             self.tabla_sesiones.insertRow(row)
-            fecha_str = ""
-            fecha_val = s.get("fecha")
-            if isinstance(fecha_val, datetime):
-                fecha_str = fecha_val.strftime("%d/%m/%Y %H:%M")
-            elif fecha_val:
-                fecha_str = str(fecha_val)[:16]
+            fecha = sesion.get("fecha")
+            if isinstance(fecha, datetime):
+                fecha_texto = fecha.strftime("%d/%m/%Y %H:%M")
+            else:
+                fecha_texto = str(fecha or "")[:16]
 
-            usuario = s.get("usuario", "Anónimo")
-            correo = s.get("correo", "—")
-            conjunto = s.get("conjunto_nombre", "—")
-
-            resumen = s.get("resumen", {})
-            tareas_lista = s.get("resultados", [])
-            total_t = resumen.get("total_tareas", len(tareas_lista))
-            exitos = resumen.get("exitos", sum(1 for r in tareas_lista if r.get("exito")))
-            mt_prom = resumen.get("mt_real_promedio", 0.0)
-            delta_prom = resumen.get("delta_promedio", 0.0)
-
-            items = [
-                fecha_str,
-                usuario,
-                correo,
-                conjunto,
-                str(total_t),
-                f"{exitos} / {total_t}",
-                f"{mt_prom:.1f} ms",
-                f"{delta_prom:+.1f} ms"
+            resultados = sesion.get("resultados", [])
+            resumen = sesion.get("resumen", {})
+            total = resumen.get("total_tareas", len(resultados))
+            exitos = resumen.get("exitos", sum(1 for resultado in resultados if resultado.get("exito")))
+            valores = [
+                fecha_texto,
+                sesion.get("usuario", "Anónimo"),
+                sesion.get("correo", "—"),
+                sesion.get("conjunto_nombre", "—"),
+                str(total),
+                f"{exitos} / {total}",
+                f"{resumen.get('mt_real_promedio', 0.0):.1f} ms",
+                f"{resumen.get('delta_promedio', 0.0):+.1f} ms",
             ]
-
-            for col, txt in enumerate(items):
-                item = QTableWidgetItem(txt)
-                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter if col in (0, 4, 5, 6, 7) else Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            for columna, texto in enumerate(valores):
+                item = QTableWidgetItem(texto)
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                self.tabla_sesiones.setItem(row, col, item)
+                if columna in (0, 4, 5, 6, 7):
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.tabla_sesiones.setItem(row, columna, item)
 
         if self.sesiones_filtradas:
             self.tabla_sesiones.selectRow(0)
 
     def _filtrar_sesiones(self, query: str):
-        q = query.strip().lower()
-        if not q:
+        query = query.strip().lower()
+        if not query:
             self.sesiones_filtradas = list(self.sesiones)
         else:
             self.sesiones_filtradas = [
-                s for s in self.sesiones
-                if q in s.get("usuario", "").lower()
-                or q in s.get("correo", "").lower()
-                or q in s.get("conjunto_nombre", "").lower()
+                sesion for sesion in self.sesiones
+                if query in str(sesion.get("usuario", "")).lower()
+                or query in str(sesion.get("correo", "")).lower()
+                or query in str(sesion.get("conjunto_nombre", "")).lower()
             ]
         self._cargar_sesiones()
 
@@ -1172,253 +1389,146 @@ class DialogoHistorialPruebasTester(QDialog):
             self.btn_pdf.setEnabled(False)
             return
 
-        idx = filas[0].row()
-        if idx < 0 or idx >= len(self.sesiones_filtradas):
+        indice = filas[0].row()
+        if not 0 <= indice < len(self.sesiones_filtradas):
             return
 
-        sesion = self.sesiones_filtradas[idx]
+        sesion = self.sesiones_filtradas[indice]
         self.sesion_seleccionada = sesion
         self.btn_csv.setEnabled(True)
         self.btn_pdf.setEnabled(True)
-
-        # Mostrar info de usuario
-        u = sesion.get("usuario", "—")
-        c = sesion.get("correo") or "—"
-        edad = sesion.get("edad") or "—"
-        esc = sesion.get("escolaridad") or "—"
-        nav = sesion.get("navegador") or "—"
-        sit = sesion.get("sitio_web") or "—"
-        fech_eval = sesion.get("fecha_evaluacion") or "—"
-
-        info_txt = (
-            f"👤 <b>Usuario:</b> {u}   |   "
-            f"✉ <b>Correo:</b> {c}   |   "
-            f"🎂 <b>Edad:</b> {edad}   |   "
-            f"🎓 <b>Escolaridad:</b> {esc}   |   "
-            f"🌐 <b>Navegador:</b> {nav}   |   "
-            f"🔗 <b>Sitio Web:</b> {sit}   |   "
-            f"📅 <b>Fecha Eval:</b> {fech_eval}"
+        self.lbl_info_usuario.setText(
+            f"<b>Usuario:</b> {sesion.get('usuario', '—')}   |   "
+            f"<b>Correo:</b> {sesion.get('correo') or '—'}   |   "
+            f"<b>Edad:</b> {sesion.get('edad') or '—'}   |   "
+            f"<b>Escolaridad:</b> {sesion.get('escolaridad') or '—'}   |   "
+            f"<b>Navegador:</b> {sesion.get('navegador') or '—'}   |   "
+            f"<b>Sitio web:</b> {sesion.get('sitio_web') or '—'}"
         )
-        self.lbl_info_usuario.setText(info_txt)
 
-        # Desglose de tareas
-        tareas = sesion.get("resultados", [])
         self.tabla_tareas.setRowCount(0)
-        for r_idx, t in enumerate(tareas):
-            self.tabla_tareas.insertRow(r_idx)
-            exito = t.get("exito", False)
-            res_str = "✓ Éxito" if exito else "✗ Fallo"
-            a_val = t.get("A", 0)
-            w_val = t.get("W", 0)
-            id_val = t.get("ID", 0)
-            mtt_val = t.get("mt_teorico", 0)
-            mtr_val = t.get("mt_real", 0)
-            delta_val = t.get("delta", 0)
-            clics_val = t.get("clics", 1)
-
-            fila_datos = [
-                t.get("nombre", f"Tarea {r_idx+1}"),
-                res_str,
-                f"{a_val:.0f}" if isinstance(a_val, (int, float)) else str(a_val),
-                f"{w_val:.0f}" if isinstance(w_val, (int, float)) else str(w_val),
-                f"{id_val:.3f}" if isinstance(id_val, (int, float)) else str(id_val),
-                f"{mtt_val:.1f}" if isinstance(mtt_val, (int, float)) else str(mtt_val),
-                f"{mtr_val:.0f}" if isinstance(mtr_val, (int, float)) else str(mtr_val),
-                f"{delta_val:+.0f}" if isinstance(delta_val, (int, float)) else str(delta_val),
-                str(clics_val),
+        for fila, tarea in enumerate(sesion.get("resultados", [])):
+            self.tabla_tareas.insertRow(fila)
+            exito = tarea.get("exito", False)
+            valores = [
+                tarea.get("nombre", f"Tarea {fila + 1}"),
+                "Éxito" if exito else "Fallo",
+                self._formatear_numero(tarea.get("A"), ".0f"),
+                self._formatear_numero(tarea.get("W"), ".0f"),
+                self._formatear_numero(tarea.get("ID"), ".3f"),
+                self._formatear_numero(tarea.get("mt_teorico"), ".1f"),
+                self._formatear_numero(tarea.get("mt_real"), ".0f"),
+                self._formatear_numero(tarea.get("delta"), "+.0f"),
+                str(tarea.get("clics", 1)),
             ]
-
-            for c_idx, val in enumerate(fila_datos):
-                item = QTableWidgetItem(val)
+            for columna, texto in enumerate(valores):
+                item = QTableWidgetItem(texto)
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                if c_idx == 1:
-                    item.setForeground(QColor("#10B981" if exito else "#EF4444"))
+                if columna == 1:
+                    item.setForeground(QColor("#0F7B3F" if exito else ERROR))
+                if columna > 0:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                elif c_idx > 1:
-                    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                self.tabla_tareas.setItem(r_idx, c_idx, item)
+                self.tabla_tareas.setItem(fila, columna, item)
+
+    @staticmethod
+    def _formatear_numero(valor, formato):
+        return format(valor, formato) if isinstance(valor, (int, float)) else str(valor or "")
 
     def _exportar_csv(self):
         if not self.sesion_seleccionada:
             return
-        s = self.sesion_seleccionada
-        usuario_slug = (s.get("usuario", "usuario")).replace(" ", "_")
-        sug_name = f"Reporte_{usuario_slug}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
-
-        ruta, _ = QFileDialog.getSaveFileName(self, "Exportar Reporte CSV", sug_name, "CSV (*.csv)")
+        sesion = self.sesion_seleccionada
+        usuario = str(sesion.get("usuario", "usuario")).replace(" ", "_")
+        nombre = f"Reporte_{usuario}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+        ruta, _ = QFileDialog.getSaveFileName(self, "Exportar reporte CSV", nombre, "CSV (*.csv)")
         if not ruta:
             return
-
         try:
-            with open(ruta, "w", encoding="utf-8-sig", newline="") as f:
-                w = csv.writer(f)
-                # Datos de cabecera
-                w.writerow(["FITTS LAB - REPORTE DE EVALUACIÓN DE USUARIO"])
-                w.writerow(["Usuario", s.get("usuario", "")])
-                w.writerow(["Correo", s.get("correo", "")])
-                w.writerow(["Edad", s.get("edad", "")])
-                w.writerow(["Escolaridad", s.get("escolaridad", "")])
-                w.writerow(["Navegador", s.get("navegador", "")])
-                w.writerow(["Sitio Web", s.get("sitio_web", "")])
-                w.writerow(["Conjunto de Pruebas", s.get("conjunto_nombre", "")])
-                w.writerow(["Fecha de Registro", str(s.get("fecha", ""))[:19]])
-                w.writerow([])
-
-                # Resumen
-                res = s.get("resumen", {})
-                w.writerow(["RESUMEN DE MÉTRICAS"])
-                w.writerow(["Total Tareas", res.get("total_tareas", "")])
-                w.writerow(["Éxitos", res.get("exitos", "")])
-                w.writerow(["Fallos", res.get("fallos", "")])
-                w.writerow(["Tasa Éxito (%)", res.get("tasa_exito_pct", "")])
-                w.writerow(["MT Real Promedio (ms)", res.get("mt_real_promedio", "")])
-                w.writerow(["MT Teórico Promedio (ms)", res.get("mt_teorico_promedio", "")])
-                w.writerow(["Δ Promedio (ms)", res.get("delta_promedio", "")])
-                w.writerow([])
-
-                # Tabla detallada
-                w.writerow(["Tarea", "Resultado", "A (px)", "W (px)", "ID (bits)", "MT Teórico (ms)", "MT Real (ms)", "Delta (ms)", "Clics"])
-                for t in s.get("resultados", []):
-                    w.writerow([
-                        t.get("nombre", ""),
-                        "Éxito" if t.get("exito") else "Fallo",
-                        t.get("A", ""),
-                        t.get("W", ""),
-                        t.get("ID", ""),
-                        t.get("mt_teorico", ""),
-                        t.get("mt_real", ""),
-                        t.get("delta", ""),
-                        t.get("clics", 1),
+            with open(ruta, "w", encoding="utf-8-sig", newline="") as archivo:
+                writer = csv.writer(archivo)
+                writer.writerow(["FITTS LAB - REPORTE DE EVALUACIÓN DE USUARIO"])
+                for etiqueta, clave in (
+                    ("Usuario", "usuario"), ("Correo", "correo"),
+                    ("Edad", "edad"), ("Escolaridad", "escolaridad"),
+                    ("Navegador", "navegador"), ("Sitio web", "sitio_web"),
+                    ("Conjunto de pruebas", "conjunto_nombre"),
+                ):
+                    writer.writerow([etiqueta, sesion.get(clave, "")])
+                writer.writerow([])
+                writer.writerow([
+                    "Tarea", "Resultado", "A (px)", "W (px)", "ID (bits)",
+                    "MT teórico (ms)", "MT real (ms)", "Delta (ms)", "Clics",
+                ])
+                for tarea in sesion.get("resultados", []):
+                    writer.writerow([
+                        tarea.get("nombre", ""), "Éxito" if tarea.get("exito") else "Fallo",
+                        tarea.get("A", ""), tarea.get("W", ""), tarea.get("ID", ""),
+                        tarea.get("mt_teorico", ""), tarea.get("mt_real", ""),
+                        tarea.get("delta", ""), tarea.get("clics", 1),
                     ])
-
             fitts_toast.mostrar_toast(self, f"CSV EXPORTADO EXITOSAMENTE:\n{os.path.basename(ruta)}")
-        except Exception as ex:
-            fitts_toast.mostrar_toast(self, f"ERROR AL EXPORTAR CSV:\n{ex}", exito=False)
+        except Exception as exc:
+            fitts_toast.mostrar_toast(self, f"ERROR AL EXPORTAR CSV:\n{exc}", exito=False)
 
     def _generar_pdf(self):
         if not self.sesion_seleccionada:
             return
-        s = self.sesion_seleccionada
-        usuario_slug = (s.get("usuario", "usuario")).replace(" ", "_")
-        sug_name = f"Reporte_Fitts_{usuario_slug}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
-
-        ruta, _ = QFileDialog.getSaveFileName(self, "Guardar Reporte PDF", sug_name, "PDF (*.pdf)")
+        sesion = self.sesion_seleccionada
+        usuario = str(sesion.get("usuario", "usuario")).replace(" ", "_")
+        nombre = f"Reporte_Fitts_{usuario}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
+        ruta, _ = QFileDialog.getSaveFileName(self, "Guardar reporte PDF", nombre, "PDF (*.pdf)")
         if not ruta:
             return
-
         try:
-            from reportlab.lib.pagesizes import LETTER
             from reportlab.lib import colors as rl_colors
+            from reportlab.lib.pagesizes import LETTER
+            from reportlab.lib.styles import getSampleStyleSheet
             from reportlab.lib.units import inch
-            from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
-            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+            from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-            doc = SimpleDocTemplate(ruta, pagesize=LETTER,
-                                    topMargin=0.6*inch, bottomMargin=0.6*inch,
-                                    leftMargin=0.6*inch, rightMargin=0.6*inch)
-            styles = getSampleStyleSheet()
-            elements = []
-
-            # Título principal
-            tit_style = ParagraphStyle(
-                'Tit', parent=styles['Title'],
-                fontSize=18, spaceAfter=4,
-                textColor=rl_colors.HexColor("#1F6FEB")
-            )
-            elements.append(Paragraph("Fitts Lab — Reporte de Evaluación de Usuario", tit_style))
-
-            sub_style = ParagraphStyle(
-                'Sub', parent=styles['Normal'],
-                fontSize=9, spaceAfter=14,
-                textColor=rl_colors.HexColor("#555555")
-            )
-            elements.append(Paragraph(f"Generado: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')}  |  Conjunto: <b>{s.get('conjunto_nombre', '')}</b>", sub_style))
-
-            # Tabla de datos del usuario
-            u_data = [
-                [Paragraph("<b>Usuario:</b> " + str(s.get("usuario", "")), styles['Normal']),
-                 Paragraph("<b>Correo:</b> " + str(s.get("correo", "—")), styles['Normal'])],
-                [Paragraph("<b>Edad:</b> " + str(s.get("edad", "—")), styles['Normal']),
-                 Paragraph("<b>Escolaridad:</b> " + str(s.get("escolaridad", "—")), styles['Normal'])],
-                [Paragraph("<b>Navegador:</b> " + str(s.get("navegador", "—")), styles['Normal']),
-                 Paragraph("<b>Sitio Web:</b> " + str(s.get("sitio_web", "—")), styles['Normal'])],
+            estilos = getSampleStyleSheet()
+            elementos = [
+                Paragraph("Fitts Lab — Reporte de evaluación de usuario", estilos["Title"]),
+                Paragraph(
+                    f"Usuario: <b>{sesion.get('usuario', '')}</b> | "
+                    f"Conjunto: <b>{sesion.get('conjunto_nombre', '')}</b>",
+                    estilos["Normal"],
+                ),
+                Spacer(1, 14),
             ]
-            t_user = Table(u_data, colWidths=[3.4*inch, 3.4*inch])
-            t_user.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, -1), rl_colors.HexColor("#F1F5F9")),
-                ('BOX', (0, 0), (-1, -1), 0.5, rl_colors.HexColor("#CBD5E1")),
-                ('TOPPADDING', (0, 0), (-1, -1), 5),
-                ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
-            ]))
-            elements.append(t_user)
-            elements.append(Spacer(1, 14))
-
-            # Tabla de tareas
-            encabezados = ["Tarea", "Resultado", "A (px)", "W (px)", "ID (bits)", "MT Teór (ms)", "MT Real (ms)", "Δ (ms)", "Clics"]
-            data_t = [encabezados]
-            for t in s.get("resultados", []):
-                data_t.append([
-                    t.get("nombre", ""),
-                    "Éxito" if t.get("exito") else "Fallo",
-                    f"{t.get('A', 0):.0f}",
-                    f"{t.get('W', 0):.0f}",
-                    f"{t.get('ID', 0):.3f}",
-                    f"{t.get('mt_teorico', 0):.1f}",
-                    f"{t.get('mt_real', 0):.0f}",
-                    f"{t.get('delta', 0):+.0f}",
-                    str(t.get("clics", 1)),
+            datos = [[
+                "Tarea", "Resultado", "A", "W", "ID", "MT teórico", "MT real", "Δ", "Clics",
+            ]]
+            for tarea in sesion.get("resultados", []):
+                datos.append([
+                    tarea.get("nombre", ""), "Éxito" if tarea.get("exito") else "Fallo",
+                    tarea.get("A", ""), tarea.get("W", ""), tarea.get("ID", ""),
+                    tarea.get("mt_teorico", ""), tarea.get("mt_real", ""),
+                    tarea.get("delta", ""), tarea.get("clics", 1),
                 ])
-
-            col_w = [1.3*inch, 0.7*inch, 0.6*inch, 0.6*inch, 0.7*inch, 0.95*inch, 0.85*inch, 0.6*inch, 0.5*inch]
-            t_res = Table(data_t, colWidths=col_w, repeatRows=1)
-            estilo_res = TableStyle([
-                ('BACKGROUND', (0, 0), (-1, 0), rl_colors.HexColor("#1F6FEB")),
-                ('TEXTCOLOR', (0, 0), (-1, 0), rl_colors.white),
-                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-                ('FONTSIZE', (0, 0), (-1, -1), 8),
-                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                ('GRID', (0, 0), (-1, -1), 0.5, rl_colors.HexColor("#CCCCCC")),
-                ('ROWBACKGROUNDS', (0, 1), (-1, -1), [rl_colors.HexColor("#F8F9FA"), rl_colors.white]),
-                ('TOPPADDING', (0, 0), (-1, -1), 5),
-                ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
-            ])
-            for i, t in enumerate(s.get("resultados", []), start=1):
-                if t.get("exito"):
-                    estilo_res.add('TEXTCOLOR', (1, i), (1, i), rl_colors.HexColor("#10B981"))
-                else:
-                    estilo_res.add('TEXTCOLOR', (1, i), (1, i), rl_colors.HexColor("#EF4444"))
-            t_res.setStyle(estilo_res)
-            elements.append(t_res)
-            elements.append(Spacer(1, 14))
-
-            # Resumen global
-            res = s.get("resumen", {})
-            res_style = ParagraphStyle(
-                'Res', parent=styles['Normal'],
-                fontSize=9, spaceAfter=3,
-                textColor=rl_colors.HexColor("#333333")
-            )
-            elements.append(Paragraph(f"<b>Total pruebas:</b> {res.get('total_tareas', len(s.get('resultados', [])))}  |  "
-                                      f"<b>Éxitos:</b> {res.get('exitos', 0)} ({res.get('tasa_exito_pct', 0):.1f}%)  |  "
-                                      f"<b>Fallos:</b> {res.get('fallos', 0)}", res_style))
-            elements.append(Paragraph(f"<b>MT Real promedio:</b> {res.get('mt_real_promedio', 0):.1f} ms  |  "
-                                      f"<b>MT Teórico promedio:</b> {res.get('mt_teorico_promedio', 0):.1f} ms  |  "
-                                      f"<b>Δ promedio:</b> {res.get('delta_promedio', 0):+.1f} ms", res_style))
-
-            doc.build(elements)
+            tabla = Table(datos, repeatRows=1)
+            tabla.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), rl_colors.HexColor(PRIMARIO)),
+                ("TEXTCOLOR", (0, 0), (-1, 0), rl_colors.white),
+                ("GRID", (0, 0), (-1, -1), 0.5, rl_colors.HexColor(BORDE)),
+                ("FONTSIZE", (0, 0), (-1, -1), 8),
+                ("ALIGN", (1, 0), (-1, -1), "CENTER"),
+            ]))
+            elementos.append(tabla)
+            SimpleDocTemplate(
+                ruta, pagesize=LETTER, topMargin=0.6 * inch, bottomMargin=0.6 * inch,
+                leftMargin=0.6 * inch, rightMargin=0.6 * inch,
+            ).build(elementos)
             fitts_toast.mostrar_toast(self, f"REPORTE PDF GENERADO EXITOSAMENTE:\n{os.path.basename(ruta)}")
-
-            if sys.platform == 'win32':
+            if sys.platform == "win32":
                 os.startfile(ruta)
-            elif sys.platform == 'darwin':
-                subprocess.Popen(['open', ruta])
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", ruta])
             else:
-                subprocess.Popen(['xdg-open', ruta])
-
+                subprocess.Popen(["xdg-open", ruta])
         except ImportError:
-            fitts_toast.mostrar_toast(self, "SE REQUIERE LA LIBRERIA 'REPORTLAB' PARA GENERAR PDFs\nInstálala con: pip install reportlab", exito=False)
-        except Exception as ex:
-            fitts_toast.mostrar_toast(self, f"NO SE PUDO GENERAR EL PDF:\n{ex}", exito=False)
-
-
+            fitts_toast.mostrar_toast(
+                self, "SE REQUIERE LA LIBRERÍA 'REPORTLAB' PARA GENERAR PDF", exito=False
+            )
+        except Exception as exc:
+            fitts_toast.mostrar_toast(self, f"NO SE PUDO GENERAR EL PDF:\n{exc}", exito=False)

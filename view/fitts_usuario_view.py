@@ -15,76 +15,17 @@ from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QFrame, QSizePolicy, QSplitter, QListWidget
 )
-from PyQt6.QtCore import Qt, QRect, QPoint, QPointF, pyqtSignal, QTimer
+from PyQt6.QtCore import Qt, QRect, QPoint, QPointF, QSize, pyqtSignal, QTimer
 from PyQt6.QtGui import (
     QPainter, QColor, QPen, QFont, QPixmap, QCursor
 )
 
-from view.fitts_icono import icono_fitts
+import view.fitts_toast as fitts_toast
+from view.fitts_icono import icono_fitts, icono_avanzar
 from model.fitts_model import calc_ID, calc_MT
+from config.theme import C, ESTILO_APP
 
-# ─────────────────────────────────────────────────────────────
-#  PALETA / ESTILOS
-# ─────────────────────────────────────────────────────────────
-C = dict(
-    fondo="#0A0E17", panel="#111827", card="#1E293B", borde="#334155",
-    azul="#2563EB", azul_h="#3B82F6", verde="#10B981", verde_h="#059669",
-    rojo="#EF4444", amarillo="#F59E0B", texto="#F8FAFC", texto_sec="#94A3B8",
-    objetivo="#F87171", inicio="#60A5FA", exito="#34D399",
-    tray_inicio="#60A5FA", tray_fin="#34D399", tray_fallo="#F87171",
-)
-
-ESTILO = f"""
-QMainWindow, QWidget {{
-    background-color: {C['fondo']}; color: {C['texto']};
-    font-family: 'Inter'; font-size: 13px;
-}}
-QLabel {{ color: {C['texto']}; background: transparent; }}
-QPushButton {{
-    border-radius: 7px; padding: 8px 18px;
-    font-size: 13px; font-weight: 600; border: none;
-}}
-QPushButton#azul  {{ background: {C['azul']};  color: white; }}
-QPushButton#azul:hover  {{ background: {C['azul_h']}; }}
-QPushButton#verde {{ background: {C['verde']}; color: white; }}
-QPushButton#verde:hover {{ background: {C['verde_h']}; }}
-QPushButton#rojo  {{ background: {C['rojo']};  color: white; }}
-QPushButton#rojo:hover  {{ background: #DC2626; }}
-QPushButton#gris  {{ background: {C['card']};  color: {C['texto']}; border: 1px solid {C['borde']}; }}
-QPushButton#gris:hover {{ background: #334155; color: {C['texto']}; }}
-QPushButton:disabled {{ background: {C['card']}; color: {C['texto_sec']}; opacity: 0.6; }}
-QTableWidget {{
-    background: {C['panel']}; border: 1px solid {C['borde']};
-    border-radius: 8px; gridline-color: {C['borde']};
-}}
-QTableWidget::item {{ padding: 6px; color: {C['texto']}; }}
-QTableWidget::item:selected {{ background: {C['azul']}; color: white; }}
-QHeaderView::section {{
-    background: #0F172A; color: {C['texto_sec']};
-    padding: 8px 10px; border: none; border-bottom: 1px solid {C['borde']};
-    font-weight: 700; font-size: 11px; letter-spacing: 0.5px;
-}}
-QGroupBox {{
-    border: 1px solid {C['borde']}; border-radius: 8px;
-    margin-top: 10px; padding-top: 8px;
-    color: {C['texto_sec']}; font-weight: 700; font-size: 11px;
-}}
-QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 6px; }}
-QListWidget {{
-    background: {C['card']}; border: 1px solid {C['borde']};
-    border-radius: 8px; color: {C['texto']};
-}}
-QListWidget::item {{ padding: 10px 14px; border-bottom: 1px solid {C['borde']}; }}
-QListWidget::item:selected {{ background: {C['azul']}; color: white; font-weight: 600; }}
-QListWidget::item:hover {{ background: #334155; }}
-QScrollBar:vertical {{
-    background: {C['panel']}; width: 8px; border-radius: 4px;
-}}
-QScrollBar::handle:vertical {{
-    background: {C['borde']}; border-radius: 4px; min-height: 30px;
-}}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
-"""
+ESTILO = ESTILO_APP
 
 
 
@@ -325,6 +266,7 @@ class CanvasPrueba(QWidget):
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         p.fillRect(self.rect(), QColor(C['fondo']))
 
         if not self.pixmap_scaled or not self.tarea:
@@ -399,8 +341,8 @@ class CanvasPrueba(QWidget):
             p.drawLine(mw.x(), mw.y() - 10, mw.x(), mw.y() + 10)
 
     def _instruccion(self, p, texto, color=None):
-        p.setBrush(QColor(0, 0, 0, 170))
-        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(C['card']))
+        p.setPen(QPen(QColor(C['borde']), 1))
         p.drawRoundedRect(10, self.height() - 44, self.width() - 20, 34, 6, 6)
         p.setPen(QColor(color or C['texto']))
         p.setFont(QFont("Inter", 11, QFont.Weight.Bold))
@@ -415,8 +357,7 @@ class Metrica(QFrame):
     def __init__(self, titulo, unidad, color, parent=None):
         super().__init__(parent)
         self.setStyleSheet(
-            f"QFrame{{background:{C['card']};border:1px solid {C['borde']};"
-            f"border-left:3px solid {color};border-radius:8px;}}"
+            f"QFrame{{background:{C['card']};border:none;border-radius:10px;}}"
         )
         lay = QVBoxLayout(self)
         lay.setSpacing(2)
@@ -454,27 +395,27 @@ class FittsUsuarioView(QWidget):
 
         # Barra superior
         barra = QWidget()
-        barra.setFixedHeight(54)
-        barra.setStyleSheet(f"background:{C['panel']};border-bottom:1px solid {C['borde']};")
+        barra.setFixedHeight(56)
+        barra.setStyleSheet(f"background:{C['card']};border-bottom:none;")
         bl = QHBoxLayout(barra)
         bl.setContentsMargins(20, 0, 20, 0)
         ico = QLabel()
         ico.setPixmap(icono_fitts().pixmap(38, 38))
         tit = QLabel("Módulo Usuario")
-        tit.setStyleSheet(f"font-size:16px;font-weight:700;color:{C['texto']};")
+        tit.setStyleSheet(f"font-size:17px;font-weight:700;color:{C['texto']};")
 
-        self.btn_cargar = QPushButton("📂  Cargar JSON de Tareas")
+        self.btn_cargar = QPushButton("📂  Cargar JSON de tareas")
         self.btn_cargar.setObjectName("azul")
 
-        self.btn_csv = QPushButton("📊  GENERAR REPORTE CSV")
+        self.btn_csv = QPushButton("📊  Generar reporte CSV")
         self.btn_csv.setObjectName("azul")
         self.btn_csv.setEnabled(False)
 
-        self.btn_pdf = QPushButton("📄  GENERAR REPORTE PDF")
+        self.btn_pdf = QPushButton("📄  Generar reporte PDF")
         self.btn_pdf.setObjectName("azul")
         self.btn_pdf.setEnabled(False)
 
-        self.btn_toggle_tareas = QPushButton("📋  Ocultar Tareas")
+        self.btn_toggle_tareas = QPushButton("📋  Ocultar tareas")
         self.btn_toggle_tareas.setObjectName("gris")
 
         self.btn_mongo_u = QPushButton("☁  Cargar desde MongoDB")
@@ -526,16 +467,19 @@ class FittsUsuarioView(QWidget):
 
         # Controles inferiores
         fila_ctrl = QHBoxLayout()
-        self.btn_iniciar = QPushButton("▶  Iniciar Prueba")
+        self.btn_iniciar = QPushButton("Iniciar tarea")
         self.btn_iniciar.setObjectName("verde")
         self.btn_iniciar.setEnabled(False)
 
-        self.btn_repetir = QPushButton("↺  Repetir")
+        self.btn_repetir = QPushButton("Repetir")
         self.btn_repetir.setObjectName("gris")
         self.btn_repetir.setEnabled(False)
 
-        self.btn_siguiente = QPushButton("Siguiente →")
+        self.btn_siguiente = QPushButton("Siguiente")
         self.btn_siguiente.setObjectName("azul")
+        self.btn_siguiente.setIcon(icono_avanzar(C['texto']))
+        self.btn_siguiente.setIconSize(QSize(20, 20))
+        self.btn_siguiente.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.btn_siguiente.setEnabled(False)
 
         fila_ctrl.addWidget(self.btn_iniciar)

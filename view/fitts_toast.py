@@ -12,6 +12,8 @@ from PyQt6.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve, pyqtSigna
 from PyQt6.QtWidgets import QLabel, QGraphicsOpacityEffect
 from PyQt6.QtGui import QFont
 
+from config.theme import ERROR, EXITO
+
 
 class _Puente(QObject):
     """Mueve el cierre del toast al hilo de la interfaz (Qt)."""
@@ -71,15 +73,14 @@ def _mostrar_ahora(ventana, mensaje: str, exito: bool):
     toast.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
     if exito:
-        fondo = "#064E3B"
-        borde_color = "#10B981"
-        texto_color = "#ECFDF5"
+        fondo = EXITO
+        borde_color = EXITO
         icono = "✓  "
     else:
-        fondo = "#7F1D1D"
-        borde_color = "#EF4444"
-        texto_color = "#FEF2F2"
+        fondo = ERROR
+        borde_color = ERROR
         icono = "⚠  "
+    texto_color = "#FFFFFF"
 
     if not mensaje.startswith("✓") and not mensaje.startswith("⚠") and not mensaje.startswith("✗"):
         toast.setText(f"{icono}{mensaje}")
