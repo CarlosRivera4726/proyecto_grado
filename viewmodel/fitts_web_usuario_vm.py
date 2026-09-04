@@ -76,6 +76,11 @@ class FittsWebUsuarioViewModel(QObject):
 
         self._tarea_activa = False
 
+        # Sondeo periódico de respaldo para capturar el clic del usuario
+        self._poll_timer = QTimer(self)
+        self._poll_timer.setInterval(50)
+        self._poll_timer.timeout.connect(self._poll_click_usuario)
+
         # Configuración del canal WebEngine
         self.channel = QWebChannel(self.view.web_view.page())
         self.bridge = FittsWebUserBridge(self)
@@ -227,13 +232,34 @@ class FittsWebUsuarioViewModel(QObject):
         self.view.web_view.page().runJavaScript("if (window.fittsStartTask) window.fittsStartTask();")
 
         self._tarea_activa = True
+        self._poll_timer.start(50)
         self.view.set_estado_activo()
         fitts_toast.mostrar_toast(self.view, "¡MUÉVETE Y HAZ CLIC EN EL OBJETIVO!")
+
+    def _poll_click_usuario(self):
+        if not self._tarea_activa:
+            self._poll_timer.stop()
+            return
+        script_poll = """(function() {
+            if (window.__lastUserClick) {
+                var c = window.__lastUserClick;
+                window.__lastUserClick = null;
+                return c;
+            }
+            return null;
+        })()"""
+        self.view.web_view.page().runJavaScript(script_poll, self._on_poll_click_resultado)
+
+    def _on_poll_click_resultado(self, res):
+        if res and isinstance(res, dict) and self._tarea_activa:
+            self._poll_timer.stop()
+            self._on_clic_usuario(res)
 
     def _on_clic_usuario(self, datos: dict):
         if not self._tarea_activa:
             return
 
+        self._poll_timer.stop()
         self._tarea_activa = False
         hit = datos.get("hit", False)
         duracion_ms = float(datos.get("duration_ms", 0.0))

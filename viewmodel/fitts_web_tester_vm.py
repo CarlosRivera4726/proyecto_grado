@@ -8,6 +8,7 @@ Orquesta la lógica del Tester en el navegador:
 - Persistencia de conjuntos de tareas web en MongoDB Atlas y exportación JSON.
 """
 
+from PyQt6.QtCore import QTimer
 import json
 import os
 from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, QUrl
@@ -67,7 +68,11 @@ class FittsWebTesterViewModel(QObject):
         self.punto_inicio = None
         self.metricas_actuales = {"A": 0.0, "W": 0.0, "ID": 0.0, "mt_teorico": 0.0}
 
-        # Configuración del canal WebEngine
+        # Configuración del canal WebEngine y sondeo periódico de respaldo
+        self._poll_timer = QTimer(self)
+        self._poll_timer.setInterval(100)
+        self._poll_timer.timeout.connect(self._poll_inspeccion)
+
         self.channel = QWebChannel(self.view.web_view.page())
         self.bridge = FittsWebBridge(self)
         self.channel.registerObject("fittsBridge", self.bridge)
@@ -131,22 +136,56 @@ class FittsWebTesterViewModel(QObject):
         self.view.web_view.page().runJavaScript(JS_TESTER_INSPECTOR)
 
     def _activar_marcar_objetivo(self):
-        js = "if (window.fittsSetMode) window.fittsSetMode('inspect_target');"
-        self.view.web_view.page().runJavaScript(js)
+        # Asegurar inyección del script en la página actual activa
+        self.view.web_view.page().runJavaScript(JS_TESTER_INSPECTOR)
+        self.view.web_view.page().runJavaScript("window.fittsSetMode('inspect_target');")
+        self._poll_timer.start(100)
         fitts_toast.mostrar_toast(
             self.view,
             "MODO OBJETIVO: HAZ CLIC SOBRE EL ELEMENTO DESEADO EN LA PÁGINA"
         )
 
     def _activar_marcar_inicio(self):
-        js = "if (window.fittsSetMode) window.fittsSetMode('pick_start');"
-        self.view.web_view.page().runJavaScript(js)
+        # Asegurar inyección del script en la página actual activa
+        self.view.web_view.page().runJavaScript(JS_TESTER_INSPECTOR)
+        self.view.web_view.page().runJavaScript("window.fittsSetMode('pick_start');")
+        self._poll_timer.start(100)
         fitts_toast.mostrar_toast(
             self.view,
             "MODO INICIO: HAZ CLIC EN EL PUNTO DE LA PÁGINA DONDE COMENZARÁ EL MOUSE"
         )
 
+    def _poll_inspeccion(self):
+        """Sondeo periódico de alta fiabilidad para capturar la selección del DOM."""
+        script_poll = """(function() {
+            if (window.__lastSelectedElement) {
+                var el = window.__lastSelectedElement;
+                window.__lastSelectedElement = null;
+                return { type: 'element', data: el };
+            }
+            if (window.__lastStartPoint) {
+                var pt = window.__lastStartPoint;
+                window.__lastStartPoint = null;
+                return { type: 'start', data: pt };
+            }
+            return null;
+        })()"""
+        self.view.web_view.page().runJavaScript(script_poll, self._on_poll_resultado)
+
+    def _on_poll_resultado(self, res):
+        if not res or not isinstance(res, dict):
+            return
+        tipo = res.get("type")
+        datos = res.get("data")
+        if tipo == "element" and datos:
+            self._poll_timer.stop()
+            self._on_elemento_seleccionado(datos)
+        elif tipo == "start" and datos:
+            self._poll_timer.stop()
+            self._on_punto_inicio_seleccionado(datos)
+
     def _limpiar_seleccion(self):
+        self._poll_timer.stop()
         self.elemento_activo = None
         self.punto_inicio = None
         self.metricas_actuales = {"A": 0.0, "W": 0.0, "ID": 0.0, "mt_teorico": 0.0}
