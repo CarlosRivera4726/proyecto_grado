@@ -28,13 +28,14 @@ class TarjetaModalidad(QFrame):
         super().__init__(parent)
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.setFixedSize(220, 160)
+        self.setObjectName("tarjeta")
         self.setStyleSheet(f"""
-            QFrame {{
+            QFrame#tarjeta {{
                 background-color: {CARD};
                 border: 2px solid {BORDE};
                 border-radius: 12px;
             }}
-            QFrame:hover {{
+            QFrame#tarjeta:hover {{
                 border-color: {PRIMARIO};
                 background-color: #F4F8FC;
             }}
@@ -48,17 +49,20 @@ class TarjetaModalidad(QFrame):
         lbl_ico = QLabel(icono_texto)
         lbl_ico.setStyleSheet(f"font-size: 32px; background: transparent; color: {PRIMARIO};")
         lbl_ico.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl_ico.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         lay.addWidget(lbl_ico)
 
         lbl_tit = QLabel(titulo)
         lbl_tit.setStyleSheet(f"font-size: 14px; font-weight: 800; color: {TEXTO}; background: transparent;")
         lbl_tit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl_tit.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         lay.addWidget(lbl_tit)
 
         lbl_sub = QLabel(subtitulo)
         lbl_sub.setWordWrap(True)
         lbl_sub.setStyleSheet(f"font-size: 11px; color: {TEXTO_SEC}; background: transparent;")
         lbl_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl_sub.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         lay.addWidget(lbl_sub)
 
     def mousePressEvent(self, e):

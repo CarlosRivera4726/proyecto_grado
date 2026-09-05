@@ -118,6 +118,21 @@ JS_TESTER_INSPECTOR = r"""
         (document.body || document.documentElement).appendChild(startDot);
     }
 
+    var svgOverlay = document.getElementById('__fitts_svg_overlay');
+    if (!svgOverlay) {
+        svgOverlay = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svgOverlay.id = '__fitts_svg_overlay';
+        svgOverlay.style.position = 'fixed';
+        svgOverlay.style.top = '0';
+        svgOverlay.style.left = '0';
+        svgOverlay.style.width = '100vw';
+        svgOverlay.style.height = '100vh';
+        svgOverlay.style.pointerEvents = 'none';
+        svgOverlay.style.zIndex = '2147483645';
+        svgOverlay.style.display = 'none';
+        (document.body || document.documentElement).appendChild(svgOverlay);
+    }
+
     // Selector CSS único y limpio
     function getCssSelector(el) {
         if (!(el instanceof Element)) return '';
@@ -157,7 +172,10 @@ JS_TESTER_INSPECTOR = r"""
         document.addEventListener('mouseover', function(e) {
             if (window.__fittsMode !== 'inspect_target') return;
             var el = e.target;
-            if (!el || el === highlightBox || el === tagBadge || el === startDot) return;
+            if (!el || el === highlightBox || el === tagBadge || el === startDot || el === svgOverlay) return;
+            
+            var interactive = el.closest('button, a, input, select, textarea, [role="button"], [role="link"], [tabindex]');
+            if (interactive) { el = interactive; }
 
             var rect = el.getBoundingClientRect();
             highlightBox.style.left = rect.left + 'px';
@@ -176,18 +194,37 @@ JS_TESTER_INSPECTOR = r"""
         }, true);
     }
 
+    // Bloquear eventos interactivos (navegación por JS, focus, etc.)
+    function eatTesterEvent(e) {
+        if (window.__fittsMode !== 'none') {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    }
+    if (!window.__fittsTesterBlockersAttached) {
+        window.__fittsTesterBlockersAttached = true;
+        document.addEventListener('mousedown', eatTesterEvent, true);
+        document.addEventListener('mouseup', eatTesterEvent, true);
+        document.addEventListener('pointerdown', eatTesterEvent, true);
+        document.addEventListener('pointerup', eatTesterEvent, true);
+        document.addEventListener('dblclick', eatTesterEvent, true);
+    }
+
     // Manejador de clics en fase de captura
     if (!window.__fittsTesterClickAttached) {
         window.__fittsTesterClickAttached = true;
         document.addEventListener('click', function(e) {
             if (window.__fittsMode === 'none') return;
 
-            if (window.__fittsMode === 'inspect_target') {
-                e.preventDefault();
-                e.stopPropagation();
+            e.preventDefault();
+            e.stopPropagation();
 
+            if (window.__fittsMode === 'inspect_target') {
                 var el = e.target;
-                if (!el || el === highlightBox || el === tagBadge || el === startDot) return;
+                if (!el || el === highlightBox || el === tagBadge || el === startDot || el === svgOverlay) return;
+                
+                var interactive = el.closest('button, a, input, select, textarea, [role="button"], [role="link"], [tabindex]');
+                if (interactive) { el = interactive; }
 
                 var rect = el.getBoundingClientRect();
                 var selector = getCssSelector(el);
@@ -228,9 +265,6 @@ JS_TESTER_INSPECTOR = r"""
             }
 
             if (window.__fittsMode === 'pick_start') {
-                e.preventDefault();
-                e.stopPropagation();
-
                 var startPayload = {
                     x: Math.round(e.clientX),
                     y: Math.round(e.clientY),
@@ -257,6 +291,7 @@ JS_TESTER_INSPECTOR = r"""
 
     window.fittsSetMode = function(mode) {
         window.__fittsMode = mode;
+        if (svgOverlay) svgOverlay.style.display = 'none';
         if (mode === 'inspect_target') {
             document.body.style.cursor = 'crosshair';
             highlightBox.style.display = 'none';
@@ -272,11 +307,54 @@ JS_TESTER_INSPECTOR = r"""
         highlightBox.style.display = 'none';
         tagBadge.style.display = 'none';
         startDot.style.display = 'none';
+        if (svgOverlay) svgOverlay.style.display = 'none';
         window.__lastSelectedElement = null;
         window.__lastStartPoint = null;
         document.body.style.cursor = 'default';
         var marked = document.querySelectorAll('[data-fitts-target]');
         marked.forEach(function(m) { m.removeAttribute('data-fitts-target'); });
+    };
+
+    window.fittsRenderTask = function(startX, startY, targetX, targetY, targetW, targetH, metricsText) {
+        if (svgOverlay) {
+            svgOverlay.innerHTML = '';
+            svgOverlay.style.display = 'block';
+        }
+        
+        startDot.style.left = startX + 'px';
+        startDot.style.top = startY + 'px';
+        startDot.style.display = 'block';
+
+        highlightBox.style.left = targetX + 'px';
+        highlightBox.style.top = targetY + 'px';
+        highlightBox.style.width = targetW + 'px';
+        highlightBox.style.height = targetH + 'px';
+        highlightBox.style.border = '3px solid #0F7B3F';
+        highlightBox.style.backgroundColor = 'rgba(15, 123, 63, 0.25)';
+        highlightBox.style.display = 'block';
+
+        tagBadge.innerText = metricsText;
+        tagBadge.style.left = targetX + 'px';
+        tagBadge.style.top = Math.max(4, targetY - 26) + 'px';
+        tagBadge.style.backgroundColor = '#0F7B3F';
+        tagBadge.style.display = 'block';
+
+        if (svgOverlay) {
+            var targetCX = targetX + (targetW / 2);
+            var targetCY = targetY + (targetH / 2);
+            
+            var line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+            line.setAttribute("x1", startX);
+            line.setAttribute("y1", startY);
+            line.setAttribute("x2", targetCX);
+            line.setAttribute("y2", targetCY);
+            line.setAttribute("stroke", "#D97706");
+            line.setAttribute("stroke-width", "3");
+            line.setAttribute("stroke-dasharray", "5,5");
+            svgOverlay.appendChild(line);
+        }
+        
+        window.__fittsMode = 'none';
     };
 })();
 """
@@ -290,6 +368,8 @@ JS_USUARIO_RUNNER = r"""
     window.__fittsCurrentTarget = null;
     window.__fittsStartTime = 0;
     window.__lastUserClick = null;
+    window.__fittsTrajectory = [];
+    window.__fittsTotalClicks = 0;
 
     window.fittsArmTask = function(selector, targetId) {
         window.__fittsTargetSelector = selector;
@@ -319,16 +399,54 @@ JS_USUARIO_RUNNER = r"""
         window.__fittsUserActive = true;
         window.__fittsStartTime = performance.now();
         window.__lastUserClick = null;
+        window.__fittsTrajectory = [];
+        window.__fittsTotalClicks = 0;
     };
 
     window.fittsStopTask = function() {
         window.__fittsUserActive = false;
     };
 
+    function eatUserEvent(e) {
+        if (window.__fittsUserActive) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    }
+    if (!window.__fittsUserBlockersAttached) {
+        window.__fittsUserBlockersAttached = true;
+        document.addEventListener('mousedown', eatUserEvent, true);
+        document.addEventListener('mouseup', eatUserEvent, true);
+        document.addEventListener('pointerdown', eatUserEvent, true);
+        document.addEventListener('pointerup', eatUserEvent, true);
+        document.addEventListener('dblclick', eatUserEvent, true);
+    }
+
+    if (!window.__fittsUserMoveAttached) {
+        window.__fittsUserMoveAttached = true;
+        document.addEventListener('mousemove', function(e) {
+            if (!window.__fittsUserActive) return;
+            var now = performance.now();
+            var duration = now - window.__fittsStartTime;
+            // Solo guardar 1 punto cada ~20ms para no saturar memoria/puente
+            var last = window.__fittsTrajectory[window.__fittsTrajectory.length - 1];
+            if (!last || (duration - last.t > 20)) {
+                window.__fittsTrajectory.push({
+                    x: Math.round(e.pageX),
+                    y: Math.round(e.pageY),
+                    t: Math.round(duration) / 1000.0 // Convertir a segundos para el Python
+                });
+            }
+        }, true);
+    }
+
     if (!window.__fittsUserClickAttached) {
         window.__fittsUserClickAttached = true;
         document.addEventListener('click', function(e) {
             if (!window.__fittsUserActive) return;
+
+            e.preventDefault();
+            e.stopPropagation();
 
             var now = performance.now();
             var duration = now - window.__fittsStartTime;
@@ -348,20 +466,22 @@ JS_USUARIO_RUNNER = r"""
                 }
             }
 
+            window.__fittsTotalClicks++;
+
             var eventData = {
                 hit: hit,
                 duration_ms: Math.round(duration),
                 click_x: Math.round(e.clientX),
                 click_y: Math.round(e.clientY),
-                target_found: !!targetEl
+                target_found: !!targetEl,
+                click_count: window.__fittsTotalClicks,
+                trajectory: window.__fittsTrajectory
             };
 
             window.__lastUserClick = eventData;
-            window.__fittsUserActive = false;
 
             if (hit) {
-                e.preventDefault();
-                e.stopPropagation();
+                window.__fittsUserActive = false;
             }
 
             if (window.fittsUserBridge && window.fittsUserBridge.onTargetClicked) {
@@ -370,4 +490,81 @@ JS_USUARIO_RUNNER = r"""
         }, true);
     }
 })();
+"""
+
+# SCRIPT HEATMAPPER: Dibuja un mapa de calor en el DOM usando la trayectoria y lógica adaptada
+JS_HEATMAPPER = r"""
+window.fittsGenerateHeatmapper = function() {
+    var trajectory = window.__fittsTrajectory || [];
+    if (trajectory.length < 2) return null;
+    
+    var sw = document.documentElement.scrollWidth;
+    var sh = document.documentElement.scrollHeight;
+    
+    var canvasId = '__fitts_heatmapper_canvas';
+    var oldCanvas = document.getElementById(canvasId);
+    if (oldCanvas) oldCanvas.remove();
+    
+    var canvas = document.createElement('canvas');
+    canvas.id = canvasId;
+    canvas.width = sw;
+    canvas.height = sh;
+    canvas.style.position = 'absolute';
+    canvas.style.top = '0';
+    canvas.style.left = '0';
+    canvas.style.zIndex = '999999';
+    canvas.style.pointerEvents = 'none';
+    
+    var ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, sw, sh);
+    ctx.filter = 'blur(15px)';
+    
+    var alpha = 0.5;
+    for (var i = 0; i < trajectory.length; i++) {
+        var pt = trajectory[i];
+        ctx.fillStyle = "rgba(0, 0, 0, " + alpha + ")";
+        ctx.beginPath();
+        // trajectory points are saved as absolute coordinates (pageX, pageY)
+        ctx.arc(pt.x, pt.y, 25, 0, 2 * Math.PI);
+        ctx.fill();
+    }
+    
+    var levels = 256;
+    var gradientCanvas = document.createElement('canvas');
+    gradientCanvas.width = 1;
+    gradientCanvas.height = levels;
+    var gradientCtx = gradientCanvas.getContext('2d');
+    var gradientColors = {
+        0.4: 'blue',
+        0.5: 'cyan',
+        0.6: 'lime',
+        0.8: 'yellow',
+        1.0: 'red'
+    };
+    var gradient = gradientCtx.createLinearGradient(0, 0, 0, levels);
+    for (var pos in gradientColors) {
+        gradient.addColorStop(Number(pos), gradientColors[pos]);
+    }
+    gradientCtx.fillStyle = gradient;
+    gradientCtx.fillRect(0, 0, 1, levels);
+    var gradientPixels = gradientCtx.getImageData(0, 0, 1, levels).data;
+    
+    var imageData = ctx.getImageData(0, 0, sw, sh);
+    var pixels = imageData.data;
+    var len = pixels.length / 4;
+    while (len--) {
+        var idx = len * 4 + 3;
+        var a = pixels[idx] / 256;
+        if (a > 0) {
+            var colorOffset = Math.floor(a * 255);
+            pixels[idx - 3] = gradientPixels[colorOffset * 4];
+            pixels[idx - 2] = gradientPixels[colorOffset * 4 + 1];
+            pixels[idx - 1] = gradientPixels[colorOffset * 4 + 2];
+        }
+    }
+    ctx.putImageData(imageData, 0, 0);
+    
+    document.body.appendChild(canvas);
+    return canvas;
+};
 """

@@ -461,15 +461,14 @@ class FittsTesterViewModel(QObject):
                     break
                 continue
             if not self._flujo_registrar_prueba():
-                return
+                continue
             break
 
         self._iniciar_sesion()
 
     def _flujo_registrar_prueba(self):
-        dlg = fitts_login_view.DialogoRegistrarPrueba(self.view)
+        dlg = fitts_login_view.DialogoRegistrarPrueba(parent=self.view)
         if dlg.exec() != QDialog.DialogCode.Accepted:
-            self._volver_al_inicio()
             return False
         self.nombre_prueba = dlg.nombre
         self.usuario_actual = dlg.nombre

@@ -430,15 +430,20 @@ class DialogoRegistrarPrueba(QDialog):
 
     _ESTILO_MODAL = ESTILO_DIALOGO
 
-    def __init__(self, parent=None):
+    def __init__(self, es_web=False, parent=None):
         super().__init__(parent)
+        self.es_web = es_web
         self.setWindowTitle("Tester — Registrar prueba")
-        self.setFixedSize(440, 265)
+        if self.es_web:
+            self.setFixedSize(440, 400)
+        else:
+            self.setFixedSize(440, 320)
         self.setStyleSheet(self._ESTILO_MODAL)
         self.setWindowFlags(
             Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
         )
         self.nombre = ""
+        self.url = ""
         self._build()
 
     def _build(self):
@@ -457,10 +462,29 @@ class DialogoRegistrarPrueba(QDialog):
         sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(sub)
 
+        sub_nombre = QLabel("Nombre de la prueba:")
+        sub_nombre.setStyleSheet(qss_subtitulo())
+        sub_nombre.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        lay.addWidget(sub_nombre)
+
         self.inp = QLineEdit()
         self.inp.setPlaceholderText("Ej: Prueba página principal v1")
-        self.inp.returnPressed.connect(self._siguiente)
         lay.addWidget(self.inp)
+
+        if self.es_web:
+            sub_url = QLabel("Enlace URL de la página a evaluar:")
+            sub_url.setStyleSheet(qss_subtitulo())
+            sub_url.setAlignment(Qt.AlignmentFlag.AlignLeft)
+            lay.addWidget(sub_url)
+            
+            self.inp_url = QLineEdit()
+            self.inp_url.setPlaceholderText("Ej: https://ejemplo.com")
+            self.inp_url.returnPressed.connect(self._siguiente)
+            lay.addWidget(self.inp_url)
+        else:
+            self.inp.returnPressed.connect(self._siguiente)
+
+        lay.addStretch(1)
 
         fila = QHBoxLayout()
         fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -488,6 +512,13 @@ class DialogoRegistrarPrueba(QDialog):
                 self.parent() or self, "DEBE INGRESAR UN NOMBRE PRUEBA PARA PODER CONTINUAR", exito=False)
             return
         self.nombre = nombre
+        if self.es_web:
+            url = self.inp_url.text().strip()
+            if not url:
+                fitts_toast.mostrar_toast(
+                    self.parent() or self, "DEBE INGRESAR UNA URL PARA PODER CONTINUAR", exito=False)
+                return
+            self.url = url
         self.accept()
 
 
@@ -601,7 +632,7 @@ class DialogInicioTester(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Tester — Inicio")
+        self.setWindowTitle("Inicio Tester")
         self.setFixedSize(460, 200)
         self.setStyleSheet(self._ESTILO_MODAL)
         self.setWindowFlags(
@@ -897,13 +928,14 @@ class DialogoDatosAdicionales(QDialog):
     - ATRÁS vuelve al Formulario de Registro
     - SIGUIENTE acepta y devuelve datos"""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, url_predefinida=""):
         super().__init__(parent)
         self.setWindowTitle("Formulario de Registro - Datos Prueba")
         self.setFixedSize(500, 380)
         self.setStyleSheet(_ESTILO)
         self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint)
         self.datos = {}
+        self.url_predefinida = url_predefinida
         self._build()
 
     def closeEvent(self, e):
@@ -931,6 +963,8 @@ class DialogoDatosAdicionales(QDialog):
 
         self.inp_sitio = QLineEdit()
         self.inp_sitio.setPlaceholderText("https://ejemplo.com")
+        if self.url_predefinida:
+            self.inp_sitio.setText(self.url_predefinida)
 
         self.cmb_navegador = QComboBox()
         self.cmb_navegador.addItems(["Chrome","Firefox","Edge","Safari","Opera","Brave"])
@@ -972,9 +1006,9 @@ class DialogoDatosAdicionales(QDialog):
         if " " in sitio:
             fitts_toast.mostrar_toast(ventana_modulo, "FORMATO DE SITIO WEB INVÁLIDO, NO DEBE CONTENER ESPACIOS", exito=False)
             return
-        patron = r'^https://.+\.com$'
+        patron = r'^https://.+\.(com|org|gov)$'
         if not re.match(patron, sitio):
-            fitts_toast.mostrar_toast(ventana_modulo, "FORMATO DE SITIO WEB INVALIDO, DEBE INICIAR CON https:// Y TERMINAR CON .com", exito=False)
+            fitts_toast.mostrar_toast(ventana_modulo, "FORMATO DE SITIO WEB INVALIDO, DEBE INICIAR CON https:// Y TERMINAR CON .com, .org o .gov", exito=False)
             return
         navegador = self.cmb_navegador.currentText()
         self.datos = {
@@ -993,7 +1027,7 @@ class DialogoEscolaridadCorreo(QDialog):
     - ATRÁS vuelve al DialogoFormularioRegistro
     - SIGUIENTE abre DialogoDatosAdicionales"""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, url_predefinida=""):
         super().__init__(parent)
         self.setWindowTitle("Formulario de Registro - Nivel de Escolaridad")
         self.setFixedSize(460, 300)
@@ -1002,6 +1036,7 @@ class DialogoEscolaridadCorreo(QDialog):
             Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
         )
         self.datos = {}
+        self.url_predefinida = url_predefinida
         self._build()
 
     def closeEvent(self, e):
@@ -1073,7 +1108,7 @@ class DialogoEscolaridadCorreo(QDialog):
             "escolaridad": self.cmb_escolaridad.currentText(),
             "correo": correo,
         }
-        dlg = DialogoDatosAdicionales(self.parent() or self)
+        dlg = DialogoDatosAdicionales(self.parent() or self, self.url_predefinida)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.datos.update(dlg.datos)
             self.accept()
@@ -1087,7 +1122,7 @@ class DialogoFormularioRegistro(QDialog):
     - ATRÁS vuelve al DialogoRegistroUsuario
     - SIGUIENTE acepta y devuelve datos"""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, url_predefinida=""):
         super().__init__(parent)
         self.setWindowTitle("Formulario de Registro")
         self.setFixedSize(460, 360)
@@ -1096,6 +1131,7 @@ class DialogoFormularioRegistro(QDialog):
             Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
         )
         self.datos = {}
+        self.url_predefinida = url_predefinida
         self._build()
 
     def closeEvent(self, e):
@@ -1166,7 +1202,7 @@ class DialogoFormularioRegistro(QDialog):
             "edad": self.inp_edad.value(),
         }
 
-        dlg = DialogoEscolaridadCorreo(self.parent() or self)
+        dlg = DialogoEscolaridadCorreo(self.parent() or self, self.url_predefinida)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.datos.update(dlg.datos)
             self.accept()
@@ -1183,7 +1219,7 @@ class DialogoRegistroUsuario(QDialog):
     Muestra el texto 'REGISTRE UN USUARIO' y un botón 'REGISTRAR USUARIO'
     que abre el formulario de registro."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, url_predefinida=""):
         super().__init__(parent)
         self.setWindowTitle("Registrar Usuario")
         self.setFixedSize(420, 240)
@@ -1192,6 +1228,7 @@ class DialogoRegistroUsuario(QDialog):
             Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
         )
         self.datos_usuario = None
+        self.url_predefinida = url_predefinida
         self._build()
 
     def _build(self):
@@ -1217,7 +1254,7 @@ class DialogoRegistroUsuario(QDialog):
 
     def _abrir_formulario(self):
         # pasar la ventana del módulo como padre del formulario para que los toast aparezcan ahí
-        dlg = DialogoFormularioRegistro(self.parent())
+        dlg = DialogoFormularioRegistro(self.parent(), self.url_predefinida)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.datos_usuario = dlg.datos
             self.accept()

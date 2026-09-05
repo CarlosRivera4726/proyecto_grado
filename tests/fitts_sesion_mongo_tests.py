@@ -10,6 +10,12 @@ from unittest.mock import patch, MagicMock
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtCore import Qt, QPointF
 from PyQt6.QtGui import QColor, QPixmap
+try:
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
+except ImportError:
+    pass
+
+
 
 import db.fitts_db as fitts_db
 from view.fitts_usuario_view import CanvasPrueba, FittsUsuarioView
@@ -18,6 +24,9 @@ from view.fitts_tester_view import FittsTesterView
 from viewmodel.fitts_tester_vm import FittsTesterViewModel
 import view.fitts_login_view as fitts_login_view
 from config.theme import CARD, ERROR, PRIMARIO
+from viewmodel.fitts_navigation import FittsNavigationController
+
+
 
 
 class FittsSesionMongoTests(unittest.TestCase):

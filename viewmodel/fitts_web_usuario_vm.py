@@ -8,15 +8,13 @@ Controla el flujo de ejecución de pruebas en el navegador web:
 - Persistencia de resultados en MongoDB Atlas y exportación de reportes (PDF / CSV).
 """
 
-from PyQt6.QtWidgets import QVBoxLayout
-from PyQt6.QtWidgets import QLabel
-from PyQt6.QtWidgets import QPushButton
-from PyQt6.QtWidgets import QHBoxLayout
+from PyQt6.QtWidgets import QVBoxLayout, QLabel, QPushButton, QHBoxLayout, QFrame
 import json
 import os
 import csv
 import subprocess
 import sys
+import time
 from datetime import datetime
 
 from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, QTimer, QPoint, QUrl
@@ -25,15 +23,19 @@ from PyQt6.QtGui import QCursor
 from PyQt6.QtWebChannel import QWebChannel
 
 from model.fitts_model import FittsModel
-from model.fitts_web_scripts import QWEBCHANNEL_JS, JS_USUARIO_RUNNER
+from model.fitts_web_scripts import QWEBCHANNEL_JS, JS_USUARIO_RUNNER, JS_HEATMAPPER
 import view.fitts_toast as fitts_toast
 
+import view.fitts_login_view as fitts_login_view
 try:
     import db.fitts_db as fitts_db
-    import view.fitts_login_view as fitts_login_view
     MONGO_OK = True
 except ImportError:
-    MONGO_OK = False
+    try:
+        import db as fitts_db
+        MONGO_OK = True
+    except ImportError:
+        MONGO_OK = False
 
 
 class FittsWebUserBridge(QObject):
@@ -98,10 +100,20 @@ class FittsWebUsuarioViewModel(QObject):
 
         if tareas:
             self.tareas = tareas
+            self._aplicar_resolucion_tester()
             self._cargar_tarea_actual()
         else:
             # Solicitar carga de tareas si no fueron inyectadas
             self._abrir_selector_tareas()
+
+    def _aplicar_resolucion_tester(self):
+        if not self.tareas:
+            return
+        primera = self.tareas[0]
+        w = primera.get("resolucion_w")
+        h = primera.get("resolucion_h")
+        if w and h:
+            self.view.web_view.setFixedSize(w, h)
 
     def _abrir_selector_tareas(self):
         ruta, _ = QFileDialog.getOpenFileName(
@@ -119,6 +131,36 @@ class FittsWebUsuarioViewModel(QObject):
                 fitts_toast.mostrar_toast(self.view, "EL ARCHIVO NO CONTIENE TAREAS", exito=False)
                 self._volver_al_inicio()
                 return
+
+            url_predefinida = ""
+            if self.tareas and "url" in self.tareas[0]:
+                url_predefinida = self.tareas[0]["url"]
+
+            dlg_registro = fitts_login_view.DialogoRegistroUsuario(self.view, url_predefinida)
+            if dlg_registro.exec() != QDialog.DialogCode.Accepted:
+                self._volver_al_inicio()
+                return
+
+            registro = dlg_registro.datos_usuario or {}
+            self.datos_usuario = {
+                "nombre": registro.get("nombres", registro.get("nombre", "")),
+                "apellido": registro.get("apellidos", registro.get("apellido", "")),
+                "edad": registro.get("edad"),
+                "escolaridad": registro.get("escolaridad", ""),
+                "correo": registro.get("correo", ""),
+                "sitio_web": registro.get("sitio_web", ""),
+                "navegador": registro.get("navegador", ""),
+                "fecha_evaluacion": registro.get("fecha_evaluacion", ""),
+            }
+            if MONGO_OK:
+                try:
+                    fitts_db.login_usuario(self.datos_usuario)
+                except Exception as ex:
+                    print("Error registrando usuario web en MongoDB:", ex)
+                    
+            fitts_toast.mostrar_toast(self.view, "REGISTRO ÉXITOSO", exito=True)
+
+            self._aplicar_resolucion_tester()
             self._cargar_tarea_actual()
         except Exception as exc:
             fitts_toast.mostrar_toast(self.view, f"ERROR AL CARGAR TAREAS: {exc}", exito=False)
@@ -138,10 +180,11 @@ class FittsWebUsuarioViewModel(QObject):
         self.view.solicitar_volver.connect(self._volver_al_inicio)
 
     def _cargar_tarea_actual(self):
-        if not self.tareas or self.idx_actual >= len(self.tareas):
+        if self.idx_actual >= len(self.tareas):
             self._finalizar_sesion()
             return
-
+            
+        self._clics_tarea_actual = 0
         tarea = self.tareas[self.idx_actual]
         url = tarea.get("url", "about:blank")
 
@@ -205,6 +248,7 @@ class FittsWebUsuarioViewModel(QObject):
             return
 
         self._conteo_segundos = 5
+        self._clics_tarea_actual = 0
         self.view.set_estado_conteo(self._conteo_segundos)
         self._timer_conteo.start()
 
@@ -232,6 +276,7 @@ class FittsWebUsuarioViewModel(QObject):
         self.view.web_view.page().runJavaScript("if (window.fittsStartTask) window.fittsStartTask();")
 
         self._tarea_activa = True
+        self._tiempo_inicio_tarea = time.time()
         self._poll_timer.start(50)
         self.view.set_estado_activo()
         fitts_toast.mostrar_toast(self.view, "¡MUÉVETE Y HAZ CLIC EN EL OBJETIVO!")
@@ -259,39 +304,21 @@ class FittsWebUsuarioViewModel(QObject):
         if not self._tarea_activa:
             return
 
-        self._poll_timer.stop()
-        self._tarea_activa = False
         hit = datos.get("hit", False)
         duracion_ms = float(datos.get("duration_ms", 0.0))
-
-        tarea = self.tareas[self.idx_actual]
-        mt_teorico = float(tarea.get("mt_teorico", 0.0))
-        delta = duracion_ms - mt_teorico
-
-        # Registrar resultado de la tarea
-        resultado = {
-            "nombre": tarea.get("nombre", f"Tarea {self.idx_actual + 1}"),
-            "tipo": "web",
-            "url": tarea.get("url", ""),
-            "selector_css": tarea.get("selector_css", ""),
-            "exito": hit,
-            "A": tarea.get("A", 0.0),
-            "W": tarea.get("W", 0.0),
-            "ID": tarea.get("ID", 0.0),
-            "mt_teorico": mt_teorico,
-            "mt_real": round(duracion_ms, 2),
-            "delta": round(delta, 2),
-            "clics": 1,
-            "timeout": False
-        }
-        self.resultados.append(resultado)
-
-        self.view.set_estado_completado(hit, duracion_ms, mt_teorico)
+        clics = datos.get("click_count", self._clics_tarea_actual + 1)
+        tray = datos.get("trajectory", [])
+        
+        self._clics_tarea_actual = clics
 
         if hit:
-            fitts_toast.mostrar_toast(self.view, f"¡OBJETIVO ALCANZADO! MT Real: {duracion_ms:.0f} ms")
+            self._tarea_activa = False
+            self.view.web_view.page().runJavaScript("if (window.fittsStopTask) window.fittsStopTask();")
+            
+            tarea = self.tareas[self.idx_actual]
+            self._iniciar_captura_completa(tarea, duracion_ms, hit=True)
         else:
-            fitts_toast.mostrar_toast(self.view, "CLIC FUERA DEL OBJETIVO", exito=False)
+            pass
 
     def _repetir_tarea(self):
         # Si ya se había registrado resultado para esta tarea, quitarlo
@@ -304,6 +331,159 @@ class FittsWebUsuarioViewModel(QObject):
         fitts_toast.mostrar_toast(self.view, "TAREA REINICIADA: PRESIONA 'INICIAR TAREA' CUANDO ESTÉS LISTO")
 
     def _siguiente_tarea(self):
+        if self._tarea_activa:
+            self._poll_timer.stop()
+            self._tarea_activa = False
+            self.view.web_view.page().runJavaScript("if (window.fittsStopTask) window.fittsStopTask();")
+            
+            duracion_ms = (time.time() - getattr(self, '_tiempo_inicio_tarea', time.time())) * 1000.0
+            tarea = self.tareas[self.idx_actual]
+            self._iniciar_captura_completa(tarea, duracion_ms, hit=False)
+        else:
+            self.idx_actual += 1
+            if self.idx_actual < len(self.tareas):
+                self._cargar_tarea_actual()
+            else:
+                self._finalizar_sesion()
+
+    def _iniciar_captura_completa(self, tarea, duracion_ms, hit):
+        # Bloquear la interfaz mientras se captura para evitar clicks multiples
+        from PyQt6.QtWidgets import QApplication
+        from PyQt6.QtCore import Qt, QTimer
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        self.view.setEnabled(False)
+
+        import os
+        h2c_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'model', 'html2canvas.min.js')
+        h2c_script = ""
+        try:
+            with open(h2c_path, 'r', encoding='utf-8') as f:
+                h2c_script = f.read()
+        except Exception as e:
+            print("No se pudo leer html2canvas.min.js:", e)
+
+        js_prepare = JS_HEATMAPPER + "\n" + h2c_script + """
+        \n(function(){
+            window.__fittsHtml2CanvasData = null;
+            if (window.fittsGenerateHeatmapper) {
+                try { window.fittsGenerateHeatmapper(); } catch(e) { console.error(e); }
+            }
+            if (typeof html2canvas !== 'undefined') {
+                html2canvas(document.documentElement, {
+                    logging: false,
+                    useCORS: true,
+                    allowTaint: true,
+                    width: document.documentElement.scrollWidth,
+                    height: document.documentElement.scrollHeight,
+                    windowWidth: document.documentElement.scrollWidth,
+                    windowHeight: document.documentElement.scrollHeight,
+                    x: 0,
+                    y: 0,
+                    scrollX: 0,
+                    scrollY: 0
+                }).then(function(canvas) {
+                    try {
+                        window.__fittsHtml2CanvasData = canvas.toDataURL('image/png');
+                    } catch(e) {
+                        console.error("Fallo al exportar canvas:", e);
+                        window.__fittsHtml2CanvasData = 'error';
+                    }
+                }).catch(function(e) {
+                    console.error("Fallo html2canvas:", e);
+                    window.__fittsHtml2CanvasData = 'error';
+                });
+            } else {
+                window.__fittsHtml2CanvasData = 'error';
+            }
+            
+            return {
+                trajectory: window.__fittsTrajectory || [],
+                click_count: window.__fittsTotalClicks || 0
+            };
+        })();
+        """
+        
+        def on_prepared(res):
+            if not res:
+                self._restore_ui_and_finish(tarea, duracion_ms, hit, self.view.web_view.grab(), [], getattr(self, '_clics_tarea_actual', 0))
+                return
+                
+            tray = res.get('trajectory', [])
+            clics = res.get('click_count', self._clics_tarea_actual)
+            
+            self._h2c_intentos = 0
+            
+            def check_canvas():
+                self._h2c_intentos += 1
+                if self._h2c_intentos > 50: # Timeout 5 segundos
+                    print("Timeout esperando html2canvas")
+                    self._restore_ui_and_finish(tarea, duracion_ms, hit, self.view.web_view.grab(), tray, clics)
+                    return
+                    
+                self.view.web_view.page().runJavaScript("window.__fittsHtml2CanvasData", on_canvas_data)
+                
+            def on_canvas_data(data):
+                if data == 'error':
+                    print("html2canvas falló. Usando fallback.")
+                    self._restore_ui_and_finish(tarea, duracion_ms, hit, self.view.web_view.grab(), tray, clics)
+                elif isinstance(data, str) and data.startswith('data:image'):
+                    import base64
+                    from PyQt6.QtGui import QPixmap
+                    try:
+                        img_data = base64.b64decode(data.split(',')[1])
+                        pixmap = QPixmap()
+                        if not pixmap.loadFromData(img_data):
+                            raise ValueError("Failed to load pixmap from base64 data")
+                        self._restore_ui_and_finish(tarea, duracion_ms, hit, pixmap, tray, clics)
+                    except Exception as e:
+                        print("Error decoding base64 image or loading pixmap:", e)
+                        self._restore_ui_and_finish(tarea, duracion_ms, hit, self.view.web_view.grab(), tray, clics)
+                else:
+                    QTimer.singleShot(100, check_canvas)
+                    
+            check_canvas()
+            
+        self.view.web_view.page().runJavaScript(js_prepare, on_prepared)
+
+    def _restore_ui_and_finish(self, tarea, duracion_ms, hit, full_pixmap, tray, clics):
+        from PyQt6.QtWidgets import QApplication
+        self.view.setEnabled(True)
+        QApplication.restoreOverrideCursor()
+        self._finalizar_tarea_con_captura(tarea, duracion_ms, hit, full_pixmap, tray, clics)
+
+    def _finalizar_tarea_con_captura(self, tarea, duracion_ms, hit, full_pixmap, tray, clics):
+        mt_teorico = float(tarea.get("mt_teorico", 0.0))
+        delta = duracion_ms - mt_teorico
+        
+        import tempfile
+        import os
+        fd, path = tempfile.mkstemp(suffix='.png', prefix='heatmap_web_')
+        os.close(fd)
+        if full_pixmap and not full_pixmap.isNull():
+            full_pixmap.save(path, "PNG")
+            ruta_hm = path
+        else:
+            ruta_hm = None
+            fitts_toast.mostrar_toast(self.view, "No se pudo capturar la captura de pantalla completa. Se generará reporte sin imagen.", exito=False)
+
+        resultado = {
+            "nombre": tarea.get("nombre", f"Tarea {self.idx_actual + 1}"),
+            "tipo": "web",
+            "url": tarea.get("url", ""),
+            "selector_css": tarea.get("selector_css", ""),
+            "exito": hit,
+            "A": tarea.get("A", 0.0),
+            "W": tarea.get("W", 0.0),
+            "ID": tarea.get("ID", 0.0),
+            "mt_teorico": mt_teorico,
+            "mt_real": round(duracion_ms, 2),
+            "delta": round(delta, 2),
+            "clics": clics,
+            "timeout": not hit,
+            "heatmap": ruta_hm
+        }
+        self.resultados.append(resultado)
+        
         self.idx_actual += 1
         if self.idx_actual < len(self.tareas):
             self._cargar_tarea_actual()
@@ -334,51 +514,111 @@ class FittsWebUsuarioViewModel(QObject):
 
     def _mostrar_dialogo_resumen(self, sesion_id=None):
         dlg = QDialog(self.view)
-        dlg.setWindowTitle("Fitts Lab — Resumen de Evaluación Web")
-        dlg.setFixedSize(620, 480)
+        dlg.setWindowTitle("Resumen de Evaluación Web")
+        dlg.setFixedSize(500, 360)
+        dlg.setStyleSheet("""
+            QDialog {
+                background-color: #F9FAFB;
+            }
+            QLabel {
+                font-family: 'Inter', 'Segoe UI', sans-serif;
+            }
+        """)
+        
         lay = QVBoxLayout(dlg)
-        lay.setContentsMargins(20, 20, 20, 20)
-        lay.setSpacing(12)
+        lay.setContentsMargins(30, 30, 30, 30)
+        lay.setSpacing(15)
 
         lbl_tit = QLabel("¡Evaluación Web Finalizada!")
-        lbl_tit.setStyleSheet("font-size: 18px; font-weight: 800; color: #111827;")
+        lbl_tit.setStyleSheet("font-size: 22px; font-weight: bold; color: #111827; margin-bottom: 10px;")
         lay.addWidget(lbl_tit)
 
         # Cálculo de promedios
         total = len(self.resultados)
-        exitos = sum(1 for r in self.resultados if r.get("exito"))
         mt_real_prom = sum(r.get("mt_real", 0) for r in self.resultados) / max(1, total)
         mt_teorico_prom = sum(r.get("mt_teorico", 0) for r in self.resultados) / max(1, total)
-        tasa_exito = (exitos / total) * 100 if total > 0 else 0.0
 
-        lbl_res = QLabel(
-            f"Usuario: <b>{self.datos_usuario.get('nombre', 'Anónimo')}</b><br>"
-            f"Conjunto: <b>{self.conjunto_nombre}</b><br>"
-            f"Tareas evaluadas: <b>{total}</b> | Éxitos: <b>{exitos} ({tasa_exito:.1f}%)</b><br>"
-            f"MT Real promedio: <b>{mt_real_prom:.1f} ms</b> | MT Teórico promedio: <b>{mt_teorico_prom:.1f} ms</b>"
-        )
-        lbl_res.setStyleSheet("font-size: 13px; color: #4B5563; line-height: 1.4;")
-        lay.addWidget(lbl_res)
+        card = QFrame()
+        card.setObjectName("MainCard")
+        card.setStyleSheet("""
+            #MainCard {
+                background-color: #FFFFFF;
+                border-radius: 12px;
+                border: 1px solid #E5E7EB;
+            }
+        """)
+        card_lay = QVBoxLayout(card)
+        card_lay.setContentsMargins(20, 20, 20, 20)
+        card_lay.setSpacing(10)
+
+        lbl_user = QLabel(f"<span style='color: #6B7280; font-size: 13px;'>Usuario:</span> <br><b style='font-size: 15px; color: #1F2937;'>{self.datos_usuario.get('nombre', 'Anónimo')}</b>")
+        lbl_conj = QLabel(f"<span style='color: #6B7280; font-size: 13px;'>Conjunto Web:</span> <br><b style='font-size: 15px; color: #1F2937;'>{self.conjunto_nombre}</b>")
+        
+        fila_info = QHBoxLayout()
+        fila_info.addWidget(lbl_user)
+        fila_info.addWidget(lbl_conj)
+        card_lay.addLayout(fila_info)
+
+        from PyQt6.QtCore import Qt
+        line = QFrame()
+        line.setFrameShape(QFrame.Shape.HLine)
+        line.setStyleSheet("border: 1px solid #F3F4F6; margin: 5px 0;")
+        card_lay.addWidget(line)
+
+        lbl_mt_real = QLabel(f"<span style='color: #6B7280; font-size: 13px;'>MT Real Promedio:</span> <br><b style='font-size: 15px; color: #2563EB;'>{mt_real_prom:.1f} ms</b>")
+        lbl_mt_teo = QLabel(f"<span style='color: #6B7280; font-size: 13px;'>MT Teórico Promedio:</span> <br><b style='font-size: 15px; color: #059669;'>{mt_teorico_prom:.1f} ms</b>")
+
+        fila_mt = QHBoxLayout()
+        fila_mt.addWidget(lbl_mt_real)
+        fila_mt.addWidget(lbl_mt_teo)
+        card_lay.addLayout(fila_mt)
+
+        lay.addWidget(card)
+        lay.addStretch()
 
         # Botones de exportación de reporte
         fila_btn = QHBoxLayout()
-        btn_pdf = QPushButton("📄 Generar Reporte PDF")
-        btn_pdf.setStyleSheet("background-color: #0A66C2; color: #FFFFFF; font-weight: bold; border-radius: 6px; padding: 8px 14px;")
+        fila_btn.setSpacing(10)
+        
+        btn_pdf = QPushButton("Generar PDF")
+        btn_pdf.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_pdf.setStyleSheet("""
+            QPushButton {
+                background-color: #2563EB; color: #FFFFFF; font-weight: bold; font-size: 14px;
+                border-radius: 8px; padding: 10px 0; border: none;
+            }
+            QPushButton:hover { background-color: #1D4ED8; }
+        """)
         btn_pdf.clicked.connect(lambda: self._generar_pdf(dlg))
         fila_btn.addWidget(btn_pdf)
 
-        btn_csv = QPushButton("📊 Exportar CSV")
-        btn_csv.setStyleSheet("background-color: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 6px; padding: 8px 14px;")
+        btn_csv = QPushButton("Exportar CSV")
+        btn_csv.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_csv.setStyleSheet("""
+            QPushButton {
+                background-color: #FFFFFF; color: #374151; font-weight: bold; font-size: 14px;
+                border: 1px solid #D1D5DB; border-radius: 8px; padding: 10px 0;
+            }
+            QPushButton:hover { background-color: #F3F4F6; }
+        """)
         btn_csv.clicked.connect(lambda: self._exportar_csv(dlg))
         fila_btn.addWidget(btn_csv)
 
-        btn_cerrar = QPushButton("Volver al Inicio")
-        btn_cerrar.setStyleSheet("background-color: #F3F4F6; border-radius: 6px; padding: 8px 14px;")
+        btn_cerrar = QPushButton("Volver al inicio")
+        btn_cerrar.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_cerrar.setStyleSheet("""
+            QPushButton {
+                background-color: #EF4444; color: #FFFFFF; font-weight: bold; font-size: 14px;
+                border: none; border-radius: 8px; padding: 10px 0;
+            }
+            QPushButton:hover { background-color: #DC2626; }
+        """)
         btn_cerrar.clicked.connect(lambda: (dlg.accept(), self._volver_al_inicio()))
         fila_btn.addWidget(btn_cerrar)
 
         lay.addLayout(fila_btn)
         dlg.exec()
+
 
     def _generar_pdf(self, parent_dlg):
         nombre_usr = str(self.datos_usuario.get("nombre", "usuario")).replace(" ", "_")
@@ -391,45 +631,171 @@ class FittsWebUsuarioViewModel(QObject):
         try:
             from reportlab.lib import colors as rl_colors
             from reportlab.lib.pagesizes import LETTER
-            from reportlab.lib.styles import getSampleStyleSheet
+            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
             from reportlab.lib.units import inch
-            from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+            from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle, Image as RLImage, PageBreak
 
             estilos = getSampleStyleSheet()
-            elementos = [
-                Paragraph("Fitts Lab — Reporte de Evaluación de Usabilidad Web", estilos["Title"]),
-                Paragraph(
-                    f"Usuario: <b>{self.datos_usuario.get('nombre', '')}</b> | "
-                    f"Conjunto Web: <b>{self.conjunto_nombre}</b>",
-                    estilos["Normal"],
-                ),
-                Spacer(1, 14),
+            
+            title_style = ParagraphStyle(
+                'CustomTitle', parent=estilos['Title'],
+                fontSize=22, textColor=rl_colors.HexColor("#111827"),
+                spaceAfter=5, fontName="Helvetica-Bold"
+            )
+            subtitle_style = ParagraphStyle(
+                'SubTitle', parent=estilos['Title'], 
+                fontSize=14, textColor=rl_colors.HexColor("#4B5563"), 
+                spaceAfter=25, fontName="Helvetica"
+            )
+            h2_style = ParagraphStyle(
+                'CustomH2', parent=estilos['Heading2'],
+                fontSize=14, textColor=rl_colors.HexColor("#111827"),
+                spaceAfter=12, spaceBefore=20, fontName="Helvetica-Bold",
+                borderPadding=6, backColor=rl_colors.HexColor("#F7F7F8")
+            )
+
+            elementos = []
+            
+            # Encabezado
+            elementos.append(Paragraph("<b>Reporte de Evaluación - Ley de Fitts</b>", title_style))
+            elementos.append(Paragraph("Módulo de Evaluación Web", subtitle_style))
+            
+            # Información General (en una tabla)
+            info_data = [
+                ["Información del Participante", ""],
+                ["Nombre Completo:", f"{self.datos_usuario.get('nombre', '')} {self.datos_usuario.get('apellido', '')}"],
+                ["Edad / Escolaridad:", f"{self.datos_usuario.get('edad', 'N/A')} años / {self.datos_usuario.get('escolaridad', 'N/A')}"],
+                ["Correo Electrónico:", f"{self.datos_usuario.get('correo', 'N/A')}"],
+                ["Información de la Prueba", ""],
+                ["Conjunto de Tareas:", f"{self.conjunto_nombre}"],
+                ["Navegador Utilizado:", f"{self.datos_usuario.get('navegador', 'N/A')}"],
+                ["Fecha de Evaluación:", f"{self.datos_usuario.get('fecha_evaluacion', datetime.now().strftime('%Y-%m-%d'))}"],
             ]
-            datos = [["Tarea", "Resultado", "A (px)", "W (px)", "ID (bits)", "MT Teórico (ms)", "MT Real (ms)", "Δ (ms)"]]
+            
+            info_table = Table(info_data, colWidths=[2.5*inch, 4.4*inch])
+            info_table.setStyle(TableStyle([
+                # Secciones headers
+                ('SPAN', (0, 0), (1, 0)),
+                ('SPAN', (0, 4), (1, 4)),
+                ('BACKGROUND', (0, 0), (1, 0), rl_colors.HexColor("#E5E7EB")),
+                ('BACKGROUND', (0, 4), (1, 4), rl_colors.HexColor("#E5E7EB")),
+                ('TEXTCOLOR', (0, 0), (1, 0), rl_colors.HexColor("#111827")),
+                ('TEXTCOLOR', (0, 4), (1, 4), rl_colors.HexColor("#111827")),
+                ('FONTNAME', (0, 0), (1, 0), 'Helvetica-Bold'),
+                ('FONTNAME', (0, 4), (1, 4), 'Helvetica-Bold'),
+                ('ALIGN', (0, 0), (1, 0), 'CENTER'),
+                ('ALIGN', (0, 4), (1, 4), 'CENTER'),
+                ('BOTTOMPADDING', (0, 0), (1, 0), 6),
+                ('BOTTOMPADDING', (0, 4), (1, 4), 6),
+                # Datos
+                ('FONTNAME', (0, 1), (0, 3), 'Helvetica-Bold'),
+                ('FONTNAME', (0, 5), (0, 7), 'Helvetica-Bold'),
+                ('TEXTCOLOR', (0, 1), (1, -1), rl_colors.HexColor("#4B5563")),
+                ('ALIGN', (0, 1), (0, -1), 'RIGHT'),
+                ('ALIGN', (1, 1), (1, -1), 'LEFT'),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('LINEBELOW', (0, 1), (1, 3), 0.5, rl_colors.HexColor("#F7F7F8")),
+                ('LINEBELOW', (0, 5), (1, 7), 0.5, rl_colors.HexColor("#F7F7F8")),
+                ('BOTTOMPADDING', (0, 1), (-1, -1), 5),
+                ('TOPPADDING', (0, 1), (-1, -1), 5),
+            ]))
+            elementos.append(info_table)
+            elementos.append(Spacer(1, 20))
+
+            # Resumen de Resultados
+            elementos.append(Paragraph("Resultados por Tarea", h2_style))
+            
+            datos = [["Tarea", "A (px)", "W (px)", "ID (bits)", "MT Teo.", "MT Real", "Clics"]]
             for r in self.resultados:
-                res_str = "Éxito" if r.get("exito") else "Fallo"
                 datos.append([
-                    r.get("nombre", ""),
-                    res_str,
+                    r.get("nombre", "")[:15] + ("..." if len(r.get("nombre", "")) > 15 else ""),
                     f"{r.get('A', 0):.1f}",
                     f"{r.get('W', 0):.1f}",
                     f"{r.get('ID', 0):.2f}",
-                    f"{r.get('mt_teorico', 0):.1f}",
-                    f"{r.get('mt_real', 0):.1f}",
-                    f"{r.get('delta', 0):.1f}"
+                    f"{r.get('mt_teorico', 0):.0f}ms",
+                    f"{r.get('mt_real', 0):.0f}ms",
+                    str(r.get("clics", 0))
                 ])
 
-            tabla = Table(datos, repeatRows=1)
-            tabla.setStyle(TableStyle([
+            tabla_res = Table(datos, repeatRows=1, colWidths=[1.8*inch, 0.7*inch, 0.7*inch, 0.7*inch, 0.8*inch, 0.8*inch, 0.8*inch])
+            tabla_res.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), rl_colors.HexColor("#0A66C2")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), rl_colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ("ALIGN", (0, 0), (-1, 0), 'CENTER'),
+                ("BOTTOMPADDING", (0, 0), (-1, 0), 8),
+                ("TOPPADDING", (0, 0), (-1, 0), 8),
+                
                 ("GRID", (0, 0), (-1, -1), 0.5, rl_colors.HexColor("#E5E7EB")),
-                ("FONTSIZE", (0, 0), (-1, -1), 8),
+                ("FONTSIZE", (0, 0), (-1, -1), 9),
                 ("ALIGN", (1, 0), (-1, -1), "CENTER"),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [rl_colors.HexColor("#F7F7F8"), rl_colors.white])
             ]))
-            elementos.append(tabla)
-            SimpleDocTemplate(ruta, pagesize=LETTER, topMargin=0.6 * inch, bottomMargin=0.6 * inch,
-                              leftMargin=0.6 * inch, rightMargin=0.6 * inch).build(elementos)
+
+            elementos.append(tabla_res)
+            elementos.append(PageBreak())
+
+            # Mapas de calor
+            heatmaps_incluidos = False
+            for idx, r in enumerate(self.resultados):
+                hm = r.get("heatmap")
+                if hm and os.path.exists(hm):
+                    if not heatmaps_incluidos:
+                        elementos.append(Paragraph("Mapas de Calor y Análisis Visual", h2_style))
+                        heatmaps_incluidos = True
+
+                    task_title = ParagraphStyle('TaskTitle', parent=estilos['Heading3'], textColor=rl_colors.HexColor("#111827"), spaceBefore=15, spaceAfter=5)
+                    elementos.append(Paragraph(f"<b>Tarea {idx+1}:</b> {r.get('nombre', '')}", task_title))
+                    
+                    meta_style = ParagraphStyle('Meta', parent=estilos['Normal'], fontSize=9, textColor=rl_colors.HexColor("#6B7280"), spaceAfter=10)
+                    elementos.append(Paragraph(f"<b>URL:</b> {r.get('url', 'N/A')} <br/> <b>Selector:</b> {r.get('selector_css', 'N/A')}", meta_style))
+
+                    stats = f"<b>MT Real:</b> {r.get('mt_real', 0):.0f} ms &nbsp;&nbsp;|&nbsp;&nbsp; <b>MT Teórico:</b> {r.get('mt_teorico', 0):.0f} ms &nbsp;&nbsp;|&nbsp;&nbsp; <b>Clics:</b> {r.get('clics', 0)}"
+                    elementos.append(Paragraph(stats, ParagraphStyle('Stats', parent=estilos['Normal'], fontSize=10, textColor=rl_colors.HexColor("#4B5563"), spaceAfter=10)))
+
+                    img_width = 6.5 * inch
+                    from PIL import Image as PILImage
+                    pil_img = PILImage.open(hm)
+                    iw, ih = pil_img.size
+                    pil_img.close()
+                    aspect = ih / iw
+                    img_height = img_width * aspect
+                    if img_height > 6.0 * inch:
+                        img_height = 6.0 * inch
+                        img_width = img_height / aspect
+
+                    img_table = Table([[RLImage(hm, width=img_width, height=img_height)]], colWidths=[img_width+4])
+                    img_table.setStyle(TableStyle([
+                        ('BOX', (0,0), (-1,-1), 1, rl_colors.HexColor("#cbd5e1")),
+                        ('ALIGN', (0,0), (-1,-1), 'CENTER'),
+                        ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+                        ('BOTTOMPADDING', (0,0), (-1,-1), 2),
+                        ('TOPPADDING', (0,0), (-1,-1), 2),
+                        ('LEFTPADDING', (0,0), (-1,-1), 2),
+                        ('RIGHTPADDING', (0,0), (-1,-1), 2),
+                    ]))
+                    
+                    elementos.append(img_table)
+                    elementos.append(Spacer(1, 20))
+
+            def add_page_number(canvas_obj, doc):
+                canvas_obj.saveState()
+                canvas_obj.setFont('Helvetica', 9)
+                canvas_obj.setFillColor(rl_colors.HexColor("#94a3b8"))
+                page_num = f"Página {doc.page}"
+                canvas_obj.drawRightString(7.7*inch, 0.4*inch, page_num)
+                canvas_obj.drawString(0.8*inch, 0.4*inch, "Generado por Fitts Web Evaluator")
+                canvas_obj.setStrokeColor(rl_colors.HexColor("#e2e8f0"))
+                canvas_obj.line(0.8*inch, 0.6*inch, 7.7*inch, 0.6*inch)
+                canvas_obj.restoreState()
+
+            doc = SimpleDocTemplate(
+                ruta, pagesize=LETTER,
+                topMargin=0.8 * inch, bottomMargin=0.9 * inch,
+                leftMargin=0.8 * inch, rightMargin=0.8 * inch
+            )
+            doc.build(elementos, onFirstPage=add_page_number, onLaterPages=add_page_number)
 
             fitts_toast.mostrar_toast(parent_dlg, f"PDF GENERADO:\n{os.path.basename(ruta)}")
             if sys.platform == "win32":
@@ -445,25 +811,20 @@ class FittsWebUsuarioViewModel(QObject):
             return
 
         try:
-            with open(ruta, "w", encoding="utf-8-sig", newline="") as archivo:
-                writer = csv.writer(archivo)
-                writer.writerow(["FITTS LAB - REPORTE DE EVALUACIÓN WEB"])
-                writer.writerow(["Usuario", self.datos_usuario.get("nombre", "")])
-                writer.writerow(["Conjunto", self.conjunto_nombre])
-                writer.writerow([])
-                writer.writerow(["Tarea", "Resultado", "URL", "Selector", "A", "W", "ID", "MT Teórico", "MT Real", "Delta"])
+            with open(ruta, mode='w', newline='', encoding='utf-8') as archivo_csv:
+                writer = csv.writer(archivo_csv)
+                writer.writerow(["Tarea", "Exito", "A_px", "W_px", "ID_bits", "MT_teorico_ms", "MT_real_ms", "Delta_ms", "Clics"])
                 for r in self.resultados:
                     writer.writerow([
                         r.get("nombre", ""),
-                        "Éxito" if r.get("exito") else "Fallo",
-                        r.get("url", ""),
-                        r.get("selector_css", ""),
-                        r.get("A", ""),
-                        r.get("W", ""),
-                        r.get("ID", ""),
-                        r.get("mt_teorico", ""),
-                        r.get("mt_real", ""),
-                        r.get("delta", "")
+                        "Si" if r.get("exito") else "No",
+                        r.get("A", 0),
+                        r.get("W", 0),
+                        r.get("ID", 0),
+                        r.get("mt_teorico", 0),
+                        r.get("mt_real", 0),
+                        r.get("delta", 0),
+                        r.get("clics", 0)
                     ])
             fitts_toast.mostrar_toast(parent_dlg, f"CSV EXPORTADO:\n{os.path.basename(ruta)}")
         except Exception as exc:

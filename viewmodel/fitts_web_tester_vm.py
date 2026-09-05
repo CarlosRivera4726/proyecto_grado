@@ -12,7 +12,7 @@ from PyQt6.QtCore import QTimer
 import json
 import os
 from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, QUrl
-from PyQt6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
+from PyQt6.QtWidgets import QFileDialog, QInputDialog, QMessageBox, QDialog
 from PyQt6.QtWebChannel import QWebChannel
 
 from model.fitts_model import dist, w_menor, calc_ID, calc_MT, FittsModel
@@ -67,6 +67,7 @@ class FittsWebTesterViewModel(QObject):
         self.elemento_activo = None
         self.punto_inicio = None
         self.metricas_actuales = {"A": 0.0, "W": 0.0, "ID": 0.0, "mt_teorico": 0.0}
+        self._editando_idx = None
 
         # Configuración del canal WebEngine y sondeo periódico de respaldo
         self._poll_timer = QTimer(self)
@@ -82,9 +83,67 @@ class FittsWebTesterViewModel(QObject):
 
     def arrancar(self, usuario="Tester"):
         self.usuario_actual = usuario or "Tester"
-        # Cargar página inicial por defecto
-        url_inicial = self.view.inp_url.text().strip() or "https://www.google.com"
-        self._navegar_a_url(url_inicial)
+        self._mostrar_dialogo_inicio()
+
+    def _mostrar_dialogo_inicio(self):
+        if not hasattr(fitts_login_view, "DialogInicioTester"):
+            url_inicial = "https://www.google.com"
+            self._navegar_a_url(url_inicial)
+            return
+
+        while True:
+            dlg = fitts_login_view.DialogInicioTester(self.view)
+            resultado = dlg.exec()
+            if resultado == QDialog.DialogCode.Rejected or dlg.eleccion is None:
+                self._volver_al_inicio()
+                return
+            if dlg.eleccion == "importar":
+                if self._cargar_conjunto_inicio():
+                    break
+                continue
+            if not self._flujo_registrar_prueba():
+                continue
+            break
+
+    def _cargar_conjunto_inicio(self):
+        ruta, _ = QFileDialog.getOpenFileName(self.view, "Cargar Conjunto Web desde JSON", "", "JSON (*.json)")
+        if not ruta:
+            return False
+        try:
+            with open(ruta, "r", encoding="utf-8") as f:
+                doc = json.load(f)
+            tareas_cargadas = doc.get("tareas", [])
+            if not tareas_cargadas:
+                fitts_toast.mostrar_toast(self.view, "EL ARCHIVO NO CONTIENE TAREAS VÁLIDAS", exito=False)
+                return False
+
+            self.tareas = tareas_cargadas
+            self.nombre_conjunto = doc.get("nombre", os.path.splitext(os.path.basename(ruta))[0])
+            self.view.refrescar_lista_tareas(self.tareas)
+
+            primera_url = self.tareas[0].get("url")
+            if primera_url:
+                self._navegar_a_url(primera_url)
+
+            fitts_toast.mostrar_toast(self.view, f"CONJUNTO '{self.nombre_conjunto}' CARGADO ({len(self.tareas)} tareas)")
+            return True
+        except Exception as exc:
+            fitts_toast.mostrar_toast(self.view, f"ERROR AL CARGAR JSON: {exc}", exito=False)
+            return False
+
+    def _flujo_registrar_prueba(self):
+        dlg = fitts_login_view.DialogoRegistrarPrueba(es_web=True, parent=self.view)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return False
+        self.nombre_conjunto = dlg.nombre
+        self.usuario_actual = dlg.nombre
+        url = dlg.url.strip() or "https://www.google.com"
+        self._navegar_a_url(url)
+        fitts_toast.mostrar_toast(
+            self.view,
+            "SIGA LOS PASOS DE LA PARTE SUPERIOR,\n"
+            "PARA PODER GUARDAR LAS MÉTRICAS DE CADA TAREA")
+        return True
 
     def _conectar_eventos(self):
         # Eventos de WebEngine
@@ -102,19 +161,20 @@ class FittsWebTesterViewModel(QObject):
         self.view.solicitar_limpiar.connect(self._limpiar_seleccion)
         self.view.solicitar_anadir_tarea.connect(self._anadir_tarea)
         self.view.solicitar_eliminar_tarea.connect(self._eliminar_tarea)
-        self.view.solicitar_guardar_mongo.connect(self._guardar_mongo)
-        self.view.solicitar_exportar_json.connect(self._exportar_json)
-        self.view.solicitar_cargar_conjunto.connect(self._cargar_conjunto)
+        self.view.solicitar_editar_tarea.connect(self._editar_tarea)
+        self.view.solicitar_exportar_y_guardar.connect(self._exportar_y_guardar)
         self.view.solicitar_volver.connect(self._volver_al_inicio)
 
     def _navegar_a_url(self, url: str):
+        if not url: return
         if not (url.startswith("http://") or url.startswith("https://") or url.startswith("file://")):
             url = "https://" + url
         self.view.web_view.setUrl(QUrl(url))
 
     def _on_url_cambiada(self, qurl: QUrl):
         nueva_url = qurl.toString()
-        self.view.inp_url.setText(nueva_url)
+        if hasattr(self.view, 'inp_url'):
+            self.view.inp_url.setText(nueva_url)
 
     def _on_pagina_cargada(self, ok: bool):
         if not ok:
@@ -197,7 +257,6 @@ class FittsWebTesterViewModel(QObject):
 
     def _on_elemento_seleccionado(self, datos: dict):
         self.elemento_activo = datos
-        self.view.actualizar_elemento_seleccionado(datos)
 
         # Sugerir nombre y descripción por defecto basados en el elemento
         texto_elem = datos.get("text", "").strip()
@@ -211,8 +270,6 @@ class FittsWebTesterViewModel(QObject):
 
         if not self.view.inp_tarea_nom.text().strip():
             self.view.inp_tarea_nom.setText(nombre_sug)
-        if not self.view.inp_tarea_desc.text().strip():
-            self.view.inp_tarea_desc.setText(desc_sug)
 
         self._calcular_metricas()
         fitts_toast.mostrar_toast(self.view, f"ELEMENTO SELECCIONADO: <{datos.get('tag')}>")
@@ -221,7 +278,6 @@ class FittsWebTesterViewModel(QObject):
         x = datos.get("x", 0)
         y = datos.get("y", 0)
         self.punto_inicio = (x, y)
-        self.view.actualizar_punto_inicio(x, y)
         self._calcular_metricas()
         fitts_toast.mostrar_toast(self.view, f"PUNTO DE INICIO FIJADO EN ({x}, {y})")
 
@@ -261,15 +317,15 @@ class FittsWebTesterViewModel(QObject):
             fitts_toast.mostrar_toast(self.view, "DEBES SELECCIONAR UN ELEMENTO OBJETIVO (DOM)", exito=False)
             return
 
+        view_size = self.view.web_view.size()
+        
         if not self.punto_inicio:
             # Si no marcó inicio, usar el centro inferior del viewport como punto por defecto
-            view_size = self.view.web_view.size()
             self.punto_inicio = (view_size.width() // 2, view_size.height() - 40)
-            self.view.actualizar_punto_inicio(self.punto_inicio[0], self.punto_inicio[1])
             self._calcular_metricas()
 
         nombre = self.view.inp_tarea_nom.text().strip() or f"Tarea Web {len(self.tareas) + 1}"
-        descripcion = self.view.inp_tarea_desc.text().strip() or "Interactúa con el elemento objetivo"
+        descripcion = ""
 
         url_actual = self.view.web_view.url().toString()
 
@@ -289,6 +345,8 @@ class FittsWebTesterViewModel(QObject):
             "obj_h": self.elemento_activo.get("height", 1),
             "ini_x": self.punto_inicio[0],
             "ini_y": self.punto_inicio[1],
+            "resolucion_w": view_size.width(),
+            "resolucion_h": view_size.height(),
             "A": round(self.metricas_actuales["A"], 2),
             "W": round(self.metricas_actuales["W"], 2),
             "ID": round(self.metricas_actuales["ID"], 4),
@@ -297,10 +355,16 @@ class FittsWebTesterViewModel(QObject):
             "descripcion": descripcion
         }
 
-        self.tareas.append(tarea)
+        if self._editando_idx is not None:
+            self.tareas.insert(self._editando_idx, tarea)
+            self._editando_idx = None
+            self.view.btn_anadir_tarea.setText("➕ Añadir Tarea al Conjunto")
+        else:
+            self.tareas.append(tarea)
+            
         self.view.refrescar_lista_tareas(self.tareas)
         self._limpiar_seleccion()
-        fitts_toast.mostrar_toast(self.view, f"TAREA '{nombre}' AÑADIDA CON ÉXITO")
+        fitts_toast.mostrar_toast(self.view, f"TAREA '{nombre}' GUARDADA CON ÉXITO")
 
     def _eliminar_tarea(self, idx: int):
         if 0 <= idx < len(self.tareas):
@@ -308,36 +372,55 @@ class FittsWebTesterViewModel(QObject):
             self.view.refrescar_lista_tareas(self.tareas)
             fitts_toast.mostrar_toast(self.view, f"TAREA '{eliminada.get('nombre')}' ELIMINADA")
 
-    def _guardar_mongo(self):
+    def _editar_tarea(self, idx: int):
+        if 0 <= idx < len(self.tareas):
+            t = self.tareas[idx]
+            self.view.inp_tarea_nom.setText(t.get("nombre", ""))
+            
+            self.metricas_actuales = {
+                "A": t.get("A", 0),
+                "W": t.get("W", 0),
+                "ID": t.get("ID", 0),
+                "mt_teorico": t.get("mt_teorico", 0)
+            }
+            self.view.actualizar_metricas_fitts(t.get("A", 0), t.get("W", 0), t.get("ID", 0), t.get("mt_teorico", 0))
+            
+            self._editando_idx = idx
+            self.view.btn_anadir_tarea.setText("💾 Guardar Cambios")
+            self.tareas.pop(idx)
+            self.view.refrescar_lista_tareas(self.tareas)
+            
+            self.punto_inicio = (t.get("ini_x", 0), t.get("ini_y", 0))
+            self.elemento_activo = {
+                "tag": t.get("elemento_info", {}).get("tag", ""),
+                "id": t.get("elemento_info", {}).get("id", ""),
+                "classes": t.get("elemento_info", {}).get("classes", ""),
+                "text": t.get("elemento_info", {}).get("text", ""),
+                "selector": t.get("selector_css", ""),
+                "x": t.get("obj_x", 0),
+                "y": t.get("obj_y", 0),
+                "width": t.get("obj_w", 1),
+                "height": t.get("obj_h", 1)
+            }
+
+            metrics_text = f"W: {t.get('W', 0)}px | A: {t.get('A', 0)}px | ID: {t.get('ID', 0)}"
+            js_call = (
+                f"if (window.fittsRenderTask) window.fittsRenderTask("
+                f"{self.punto_inicio[0]}, {self.punto_inicio[1]}, "
+                f"{self.elemento_activo['x']}, {self.elemento_activo['y']}, "
+                f"{self.elemento_activo['width']}, {self.elemento_activo['height']}, "
+                f"'{metrics_text}');"
+            )
+            self.view.web_view.page().runJavaScript(js_call)
+            
+            fitts_toast.mostrar_toast(self.view, f"EDITANDO TAREA '{t.get('nombre')}'")
+
+    def _exportar_y_guardar(self):
         if not self.tareas:
             fitts_toast.mostrar_toast(self.view, "EL CONJUNTO NO TIENE TAREAS PARA GUARDAR", exito=False)
             return
 
-        if not MONGO_OK:
-            fitts_toast.mostrar_toast(self.view, "NO HAY CONEXIÓN DISPONIBLE A MONGODB", exito=False)
-            return
-
-        sug_nom = self.nombre_conjunto or "Conjunto Web Fitts"
-        nombre, ok = QInputDialog.getText(
-            self.view, "Guardar Conjunto en MongoDB",
-            "Ingresa el nombre para este conjunto de pruebas web:",
-            text=sug_nom
-        )
-        if not ok or not nombre.strip():
-            return
-
-        try:
-            cid = fitts_db.guardar_conjunto(nombre.strip(), self.tareas, self.usuario_actual)
-            self.nombre_conjunto = nombre.strip()
-            fitts_toast.mostrar_toast(self.view, f"CONJUNTO '{nombre}' GUARDADO EN MONGODB (ID: {cid[:8]}...)")
-        except Exception as exc:
-            fitts_toast.mostrar_toast(self.view, f"ERROR AL GUARDAR EN MONGODB: {exc}", exito=False)
-
-    def _exportar_json(self):
-        if not self.tareas:
-            fitts_toast.mostrar_toast(self.view, "EL CONJUNTO NO TIENE TAREAS PARA EXPORTAR", exito=False)
-            return
-
+        # 1. Exportar JSON
         sug_nom = (self.nombre_conjunto or "conjunto_fitts_web").lower().replace(" ", "_") + ".json"
         ruta, _ = QFileDialog.getSaveFileName(self.view, "Exportar Conjunto a JSON", sug_nom, "JSON (*.json)")
         if not ruta:
@@ -355,32 +438,33 @@ class FittsWebTesterViewModel(QObject):
             fitts_toast.mostrar_toast(self.view, f"CONJUNTO EXPORTADO A:\n{os.path.basename(ruta)}")
         except Exception as exc:
             fitts_toast.mostrar_toast(self.view, f"ERROR AL EXPORTAR JSON: {exc}", exito=False)
-
-    def _cargar_conjunto(self):
-        # Diálogo para seleccionar JSON local
-        ruta, _ = QFileDialog.getOpenFileName(self.view, "Cargar Conjunto Web desde JSON", "", "JSON (*.json)")
-        if not ruta:
             return
+
+        # 2. Guardar MongoDB
+        if not MONGO_OK:
+            fitts_toast.mostrar_toast(self.view, "NO HAY CONEXIÓN A MONGODB PARA GUARDAR EN LA NUBE", exito=False)
+            return
+
+        nombre_bd = self.nombre_conjunto or "Conjunto Web Fitts"
         try:
-            with open(ruta, "r", encoding="utf-8") as f:
-                doc = json.load(f)
-            tareas_cargadas = doc.get("tareas", [])
-            if not tareas_cargadas:
-                fitts_toast.mostrar_toast(self.view, "EL ARCHIVO NO CONTIENE TAREAS VÁLIDAS", exito=False)
-                return
-
-            self.tareas = tareas_cargadas
-            self.nombre_conjunto = doc.get("nombre", os.path.splitext(os.path.basename(ruta))[0])
-            self.view.refrescar_lista_tareas(self.tareas)
-
-            # Si la primera tarea tiene URL, navegar a ella
-            primera_url = self.tareas[0].get("url")
-            if primera_url:
-                self._navegar_a_url(primera_url)
-
-            fitts_toast.mostrar_toast(self.view, f"CONJUNTO '{self.nombre_conjunto}' CARGADO ({len(self.tareas)} tareas)")
+            cid = fitts_db.guardar_conjunto(nombre_bd.strip(), self.tareas, self.usuario_actual)
+            self.nombre_conjunto = nombre_bd.strip()
+            fitts_toast.mostrar_toast(self.view, f"CONJUNTO '{nombre_bd.strip()}' GUARDADO EN MONGODB (ID: {cid[:8]}...)")
         except Exception as exc:
-            fitts_toast.mostrar_toast(self.view, f"ERROR AL CARGAR JSON: {exc}", exito=False)
+            fitts_toast.mostrar_toast(self.view, f"ERROR AL GUARDAR EN MONGODB: {exc}", exito=False)
+
+    def _limpiar_datos(self):
+        self.tareas = []
+        self.nombre_conjunto = ""
+        self._editando_idx = None
+        self._limpiar_seleccion()
+        self.view.refrescar_lista_tareas(self.tareas)
+        self.view.inp_tarea_nom.clear()
+        if hasattr(self.view, 'inp_url'):
+            self.view.inp_url.clear()
+        self.view.btn_anadir_tarea.setText("➕ Añadir Tarea al Conjunto")
+        self.view.actualizar_metricas_fitts(0, 0, 0, 0)
+        self._navegar_a_url("https://www.google.com")
 
     def _volver_al_inicio(self):
         if self.tareas:
@@ -391,4 +475,5 @@ class FittsWebTesterViewModel(QObject):
             )
             if reply != QMessageBox.StandardButton.Yes:
                 return
+        self._limpiar_datos()
         self.volver_a_inicio.emit()

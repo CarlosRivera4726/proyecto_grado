@@ -40,6 +40,8 @@ class FittsWebTesterView(QWidget):
     solicitar_exportar_json = pyqtSignal()
     solicitar_cargar_conjunto = pyqtSignal()
     solicitar_eliminar_tarea = pyqtSignal(int)
+    solicitar_editar_tarea = pyqtSignal(int)
+    solicitar_exportar_y_guardar = pyqtSignal()
     solicitar_volver = pyqtSignal()
 
     def __init__(self, parent=None):
@@ -49,19 +51,26 @@ class FittsWebTesterView(QWidget):
         self._build_ui()
 
     def _build_ui(self):
-        root_lay = QVBoxLayout(self)
+        root_lay = QHBoxLayout(self)
         root_lay.setContentsMargins(0, 0, 0, 0)
         root_lay.setSpacing(0)
 
-        # 1. Vista del Navegador WebEngine
+        # Contenedor Izquierdo (Barra + Navegador)
+        col_izq = QWidget()
+        col_izq_lay = QVBoxLayout(col_izq)
+        col_izq_lay.setContentsMargins(0, 0, 0, 0)
+        col_izq_lay.setSpacing(0)
+
+        # Barra superior
+        self.barra_superior = self._crear_barra_superior()
+        col_izq_lay.addWidget(self.barra_superior)
+
+        # Vista del Navegador
         self.web_view = QWebEngineView()
         self.web_view.setUrl(QUrl("https://www.google.com"))
+        col_izq_lay.addWidget(self.web_view, 1)
 
-        # 2. Barra de Navegación y Control Superior
-        self.barra_superior = self._crear_barra_superior()
-        root_lay.addWidget(self.barra_superior)
-
-        # 3. Contenedor Central Dividido (Navegador a la izq, Panel Tareas a la der)
+        # Contenedor Central Dividido (Columna Izq vs Panel Der)
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.setHandleWidth(2)
         splitter.setStyleSheet(f"""
@@ -70,152 +79,66 @@ class FittsWebTesterView(QWidget):
             }}
         """)
 
-        splitter.addWidget(self.web_view)
+        splitter.addWidget(col_izq)
 
         # Panel Lateral de Configuración de Tareas
         self.panel_lateral = self._crear_panel_lateral()
         splitter.addWidget(self.panel_lateral)
 
-        # Proporción inicial: 70% navegador, 30% panel
+        # Proporción inicial
         splitter.setSizes([900, 420])
         root_lay.addWidget(splitter, 1)
 
     def _crear_barra_superior(self) -> QWidget:
         barra = QFrame()
-        barra.setFixedHeight(54)
+        barra.setObjectName("barra_tester")
+        barra.setFixedHeight(75)
         barra.setStyleSheet(f"""
-            QFrame {{
-                background-color: {CARD};
-                border-bottom: 1px solid {BORDE};
+            QFrame#barra_tester {{
+                background-color: {C['fondo_panel']};
+                border-bottom: none;
             }}
         """)
         lay = QHBoxLayout(barra)
-        lay.setContentsMargins(12, 6, 12, 6)
-        lay.setSpacing(8)
+        lay.setContentsMargins(16, 12, 16, 12)
+        lay.setSpacing(10)
 
-        # Botón Volver
-        self.btn_volver = QPushButton()
-        self.btn_volver.setToolTip("Volver al Inicio")
-        self.btn_volver.setFixedSize(38, 38)
-        self.btn_volver.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_volver.setIcon(icono_volver(TEXTO))
-        self.btn_volver.setIconSize(QSize(20, 20))
-        self.btn_volver.setStyleSheet(f"""
-            QPushButton {{
-                background: transparent;
-                border: 1px solid {BORDE};
-                border-radius: 6px;
-            }}
-            QPushButton:hover {{
-                border-color: {PRIMARIO};
-                background-color: {FONDO};
-            }}
-        """)
-        self.btn_volver.clicked.connect(self.solicitar_volver.emit)
-        lay.addWidget(self.btn_volver)
+        lbl_logo = QLabel()
+        lbl_logo.setPixmap(icono_fitts().pixmap(44, 44))
+        lbl_logo.setStyleSheet("padding-right: 30px;")
+        lay.addWidget(lbl_logo)
 
-        # Botones de navegación (Atrás, Adelante, Recargar)
-        self.btn_atras = QPushButton("‹")
-        self.btn_atras.setToolTip("Página anterior")
-        self.btn_atras.setFixedSize(32, 32)
-        self.btn_atras.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_atras.setStyleSheet(f"QPushButton {{ font-size: 16px; font-weight: bold; border: 1px solid {BORDE}; border-radius: 4px; }}")
-        self.btn_atras.clicked.connect(self.web_view.back)
-        lay.addWidget(self.btn_atras)
+        # Herramientas principales
+        herramientas_w = QWidget()
+        herramientas_lay = QHBoxLayout(herramientas_w)
+        herramientas_lay.setContentsMargins(0, 0, 0, 0)
+        herramientas_lay.setSpacing(8)
 
-        self.btn_adelante = QPushButton("›")
-        self.btn_adelante.setToolTip("Página siguiente")
-        self.btn_adelante.setFixedSize(32, 32)
-        self.btn_adelante.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_adelante.setStyleSheet(f"QPushButton {{ font-size: 16px; font-weight: bold; border: 1px solid {BORDE}; border-radius: 4px; }}")
-        self.btn_adelante.clicked.connect(self.web_view.forward)
-        lay.addWidget(self.btn_adelante)
-
-        self.btn_recargar = QPushButton("↻")
-        self.btn_recargar.setToolTip("Recargar página")
-        self.btn_recargar.setFixedSize(32, 32)
-        self.btn_recargar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_recargar.setStyleSheet(f"QPushButton {{ font-size: 16px; border: 1px solid {BORDE}; border-radius: 4px; }}")
-        self.btn_recargar.clicked.connect(self.web_view.reload)
-        lay.addWidget(self.btn_recargar)
-
-        # Campo de entrada de URL
-        self.inp_url = QLineEdit("https://www.google.com")
-        self.inp_url.setPlaceholderText("https://ejemplo.com o URL a evaluar...")
-        self.inp_url.setFixedHeight(34)
-        self.inp_url.setStyleSheet(f"""
-            QLineEdit {{
-                background-color: {FONDO};
-                border: 1px solid {BORDE};
-                border-radius: 6px;
-                padding: 4px 10px;
-                color: {TEXTO};
-                font-size: 13px;
-            }}
-            QLineEdit:focus {{
-                border-color: {PRIMARIO};
-                background-color: #FFFFFF;
-            }}
-        """)
-        self.inp_url.returnPressed.connect(self._on_ir_url)
-        lay.addWidget(self.inp_url, 1)
-
-        self.btn_ir = QPushButton("Ir")
-        self.btn_ir.setFixedHeight(34)
-        self.btn_ir.setFixedWidth(50)
-        self.btn_ir.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_ir.setStyleSheet(qss_btn_primario())
-        self.btn_ir.clicked.connect(self._on_ir_url)
-        lay.addWidget(self.btn_ir)
-
-        # Separador visual
-        sep = QFrame()
-        sep.setFrameShape(QFrame.Shape.VLine)
-        sep.setStyleSheet(f"color: {BORDE};")
-        lay.addWidget(sep)
-
-        # Botones de herramientas del Tester
-        self.btn_marcar_obj = QPushButton("🔍 Marcar Objetivo")
+        self.btn_marcar_obj = QPushButton("Definir objetivo")
         self.btn_marcar_obj.setToolTip("Haz clic y luego selecciona cualquier elemento en la página web")
-        self.btn_marcar_obj.setFixedHeight(34)
-        self.btn_marcar_obj.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_marcar_obj.setStyleSheet(qss_btn_secundario())
+        self.btn_marcar_obj.setStyleSheet(qss_btn_primario())
         self.btn_marcar_obj.clicked.connect(self.solicitar_marcar_objetivo.emit)
-        lay.addWidget(self.btn_marcar_obj)
+        herramientas_lay.addWidget(self.btn_marcar_obj)
 
-        self.btn_marcar_inicio = QPushButton("🎯 Marcar Inicio")
-        self.btn_marcar_inicio.setToolTip("Haz clic en la página donde debe iniciar el cursor del usuario")
-        self.btn_marcar_inicio.setFixedHeight(34)
-        self.btn_marcar_inicio.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_marcar_inicio.setStyleSheet(qss_btn_secundario())
+        flecha = QLabel("➔")
+        flecha.setStyleSheet(f"color:{C['texto_ter']}; font-size:24px; font-weight:bold; margin: 0 10px;")
+        herramientas_lay.addWidget(flecha)
+
+        self.btn_marcar_inicio = QPushButton("Posición inicial")
+        self.btn_marcar_inicio.setToolTip("Haz clic en la página donde debe iniciar el cursor")
+        self.btn_marcar_inicio.setStyleSheet(qss_btn_primario())
         self.btn_marcar_inicio.clicked.connect(self.solicitar_marcar_inicio.emit)
-        lay.addWidget(self.btn_marcar_inicio)
+        herramientas_lay.addWidget(self.btn_marcar_inicio)
 
-        self.btn_limpiar = QPushButton("🧹 Limpiar")
-        self.btn_limpiar.setFixedHeight(34)
-        self.btn_limpiar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_limpiar.setStyleSheet(f"""
-            QPushButton {{
-                background-color: transparent;
-                border: 1px solid {BORDE};
-                border-radius: 6px;
-                padding: 4px 10px;
-                color: {TEXTO_SEC};
-            }}
-            QPushButton:hover {{
-                background-color: #FEE2E2;
-                border-color: {ERROR};
-                color: {ERROR};
-            }}
-        """)
-        self.btn_limpiar.clicked.connect(self.solicitar_limpiar.emit)
-        lay.addWidget(self.btn_limpiar)
+        lay.addWidget(herramientas_w)
+        lay.addStretch()
 
         return barra
 
     def _crear_panel_lateral(self) -> QWidget:
         panel = QFrame()
         panel.setObjectName("panel_lateral")
+        panel.setFixedWidth(360)
         panel.setStyleSheet(f"""
             QFrame#panel_lateral {{
                 background-color: {FONDO};
@@ -227,255 +150,171 @@ class FittsWebTesterView(QWidget):
         lay.setSpacing(10)
 
         # Título del panel
-        lbl_titulo = QLabel("Panel de Tareas Web")
+        lbl_titulo = QLabel("Métricas Calculadas")
+        lbl_titulo.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lbl_titulo.setStyleSheet(f"font-size: 15px; font-weight: 800; color: {TEXTO};")
         lay.addWidget(lbl_titulo)
 
-        # Tarjeta 1: Info del Elemento Objetivo Marcado
-        card_obj = QFrame()
-        card_obj.setStyleSheet(f"""
-            QFrame {{
-                background-color: {CARD};
-                border: 1px solid {BORDE};
-                border-radius: 8px;
-                padding: 8px;
-            }}
-        """)
-        lay_obj = QVBoxLayout(card_obj)
-        lay_obj.setSpacing(4)
-        lay_obj.setContentsMargins(8, 8, 8, 8)
+        grid_m = QWidget()
+        gml = QHBoxLayout(grid_m)
+        gml.setContentsMargins(0, 0, 0, 0)
+        gml.setSpacing(8)
+        col1 = QVBoxLayout(); col1.setSpacing(8)
+        col2 = QVBoxLayout(); col2.setSpacing(8)
 
-        lbl_hdr_obj = QLabel("Elemento Objetivo (DOM)")
-        lbl_hdr_obj.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {PRIMARIO}; text-transform: uppercase;")
-        lay_obj.addWidget(lbl_hdr_obj)
+        from view.fitts_tester_view import TarjetaMetrica
+        self.m_A    = TarjetaMetrica("DISTANCIA A", "píxeles", C['linea_A'])
+        self.m_Wmen = TarjetaMetrica("ANCHO W",     "píxeles", C['naranja'])
+        self.m_ID   = TarjetaMetrica("INDICE ID",   "bits",    C['azul'])
+        self.m_MT   = TarjetaMetrica("TIEMPO DE MOVIMIENTO", "ms", C['verde'])
 
-        self.lbl_obj_selector = QLabel("Selector: <i>Ninguno seleccionado</i>")
-        self.lbl_obj_selector.setWordWrap(True)
-        self.lbl_obj_selector.setStyleSheet(f"font-size: 12px; color: {TEXTO}; font-family: monospace;")
-        lay_obj.addWidget(self.lbl_obj_selector)
+        col1.addWidget(self.m_A)
+        col1.addWidget(self.m_ID)
+        col2.addWidget(self.m_Wmen)
+        col2.addWidget(self.m_MT)
+        gml.addLayout(col1)
+        gml.addLayout(col2)
+        lay.addWidget(grid_m)
 
-        self.lbl_obj_dims = QLabel("Tamaño: - | Posición: -")
-        self.lbl_obj_dims.setStyleSheet(f"font-size: 11px; color: {TEXTO_SEC};")
-        lay_obj.addWidget(self.lbl_obj_dims)
+        sep = QFrame()
+        sep.setFixedHeight(1)
+        sep.setStyleSheet(f"background:{C['borde']}; border:none;")
+        lay.addWidget(sep)
 
-        lay.addWidget(card_obj)
-
-        # Tarjeta 2: Punto de Inicio y Métricas Fitts
-        card_metrics = QFrame()
-        card_metrics.setStyleSheet(f"""
-            QFrame {{
-                background-color: {CARD};
-                border: 1px solid {BORDE};
-                border-radius: 8px;
-                padding: 8px;
-            }}
-        """)
-        lay_m = QVBoxLayout(card_metrics)
-        lay_m.setSpacing(4)
-        lay_m.setContentsMargins(8, 8, 8, 8)
-
-        lbl_hdr_m = QLabel("Parámetros Ley de Fitts")
-        lbl_hdr_m.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {TEXTO_SEC}; text-transform: uppercase;")
-        lay_m.addWidget(lbl_hdr_m)
-
-        self.lbl_inicio_pt = QLabel("Punto de inicio: (x= -, y= -)")
-        self.lbl_inicio_pt.setStyleSheet(f"font-size: 12px; color: {TEXTO};")
-        lay_m.addWidget(self.lbl_inicio_pt)
-
-        # Fila de métricas calculadas
-        fila_fitts = QHBoxLayout()
-        self.lbl_fitts_a = QLabel("A: <b>-</b> px")
-        self.lbl_fitts_w = QLabel("W: <b>-</b> px")
-        self.lbl_fitts_id = QLabel("ID: <b>-</b> bits")
-        self.lbl_fitts_mt = QLabel("MT: <b>-</b> ms")
-
-        for w in (self.lbl_fitts_a, self.lbl_fitts_w, self.lbl_fitts_id, self.lbl_fitts_mt):
-            w.setStyleSheet(f"font-size: 11px; color: {TEXTO};")
-            fila_fitts.addWidget(w)
-        lay_m.addLayout(fila_fitts)
-
-        lay.addWidget(card_metrics)
-
-        # Tarjeta 3: Definición de la Tarea (Nombre y Descripción)
-        card_form = QFrame()
-        card_form.setStyleSheet(f"""
-            QFrame {{
-                background-color: {CARD};
-                border: 1px solid {BORDE};
-                border-radius: 8px;
-                padding: 8px;
-            }}
-        """)
-        lay_form = QVBoxLayout(card_form)
-        lay_form.setSpacing(6)
-        lay_form.setContentsMargins(8, 8, 8, 8)
-
-        lbl_nom = QLabel("Nombre de la tarea:")
-        lbl_nom.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {TEXTO_SEC};")
-        lay_form.addWidget(lbl_nom)
+        lbl_nombre = QLabel("NOMBRE DE LA TAREA ACTUAL")
+        lbl_nombre.setStyleSheet(f"font-size:10px;color:{C['texto_sec']};font-family:'Inter';font-weight:700;letter-spacing:0.8px;")
+        lay.addWidget(lbl_nombre)
 
         self.inp_tarea_nom = QLineEdit()
-        self.inp_tarea_nom.setPlaceholderText("Ej: Hacer clic en Iniciar Sesión")
-        self.inp_tarea_nom.setFixedHeight(30)
-        self.inp_tarea_nom.setStyleSheet(f"QLineEdit {{ border: 1px solid {BORDE}; border-radius: 4px; padding: 2px 6px; }}")
-        lay_form.addWidget(self.inp_tarea_nom)
-
-        lbl_desc = QLabel("Instrucción para el usuario:")
-        lbl_desc.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {TEXTO_SEC};")
-        lay_form.addWidget(lbl_desc)
-
-        self.inp_tarea_desc = QLineEdit()
-        self.inp_tarea_desc.setPlaceholderText("Ej: Localiza y presiona el botón azul")
-        self.inp_tarea_desc.setFixedHeight(30)
-        self.inp_tarea_desc.setStyleSheet(f"QLineEdit {{ border: 1px solid {BORDE}; border-radius: 4px; padding: 2px 6px; }}")
-        lay_form.addWidget(self.inp_tarea_desc)
+        self.inp_tarea_nom.setPlaceholderText("Ej: Botón Guardar - pantalla principal")
+        lay.addWidget(self.inp_tarea_nom)
 
         self.btn_anadir_tarea = QPushButton("➕ Añadir Tarea al Conjunto")
-        self.btn_anadir_tarea.setFixedHeight(32)
         self.btn_anadir_tarea.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_anadir_tarea.setStyleSheet(qss_btn_primario())
         self.btn_anadir_tarea.clicked.connect(self.solicitar_anadir_tarea.emit)
-        lay_form.addWidget(self.btn_anadir_tarea)
-
-        lay.addWidget(card_form)
+        lay.addWidget(self.btn_anadir_tarea)
 
         # Tarjeta 4: Lista de Tareas Creadas en este Conjunto
-        lbl_tareas_hdr = QLabel("Tareas en este conjunto:")
-        lbl_tareas_hdr.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {TEXTO};")
-        lay.addWidget(lbl_tareas_hdr)
+        from PyQt6.QtWidgets import QScrollArea
+        from config.theme import qss_btn_mini
+        self.caja_tareas = QFrame()
+        self.caja_tareas.setStyleSheet(
+            f"QFrame{{background:{CARD};border:none;border-radius:8px;}}"
+        )
+        caja_lay = QVBoxLayout(self.caja_tareas)
+        caja_lay.setContentsMargins(10, 10, 10, 10)
+        caja_lay.setSpacing(8)
 
-        self.lista_tareas = QListWidget()
-        self.lista_tareas.setStyleSheet(f"""
-            QListWidget {{
-                background-color: {CARD};
-                border: 1px solid {BORDE};
-                border-radius: 6px;
-                padding: 4px;
+        lbl_tabla = QLabel("TAREAS CONFIGURADAS")
+        lbl_tabla.setObjectName("header")
+        lbl_tabla.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        caja_lay.addWidget(lbl_tabla)
+
+        scroll_tareas = QScrollArea()
+        scroll_tareas.setWidgetResizable(True)
+        scroll_tareas.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll_tareas.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll_tareas.setStyleSheet(f"""
+            QScrollArea {{ border: none; background: transparent; }}
+            QScrollBar:vertical {{
+                background: {C['fondo_panel']}; width: 6px; border-radius: 3px;
             }}
-            QListWidget::item {{
-                padding: 6px 8px;
-                border-bottom: 1px solid {BORDE};
-                border-radius: 4px;
+            QScrollBar::handle:vertical {{
+                background: {C['borde_fuerte']}; border-radius: 3px; min-height: 40px;
             }}
-            QListWidget::item:selected {{
-                background-color: #EAF3FC;
-                color: {PRIMARIO};
-            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
         """)
-        lay.addWidget(self.lista_tareas, 1)
 
-        fila_eliminar = QHBoxLayout()
-        self.btn_eliminar_tarea = QPushButton("Eliminar Tarea Seleccionada")
-        self.btn_eliminar_tarea.setFixedHeight(28)
-        self.btn_eliminar_tarea.setStyleSheet(f"""
-            QPushButton {{
-                background-color: transparent;
-                border: 1px solid {BORDE};
-                border-radius: 4px;
-                color: {ERROR};
-                font-size: 11px;
-            }}
-            QPushButton:hover {{
-                background-color: #FEE2E2;
-                border-color: {ERROR};
-            }}
-        """)
-        self.btn_eliminar_tarea.clicked.connect(self._on_eliminar_tarea_clicked)
-        fila_eliminar.addWidget(self.btn_eliminar_tarea)
-        lay.addLayout(fila_eliminar)
+        self.lista_tareas_w = QWidget()
+        self.lista_tareas_lay = QVBoxLayout(self.lista_tareas_w)
+        self.lista_tareas_lay.setContentsMargins(0, 0, 0, 0)
+        self.lista_tareas_lay.setSpacing(8)
+        scroll_tareas.setWidget(self.lista_tareas_w)
+        caja_lay.addWidget(scroll_tareas, 1)
 
-        # Tarjeta 5: Acciones de Guardado y Carga
-        fila_guardar = QHBoxLayout()
-        self.btn_guardar_mongo = QPushButton("Guardar en MongoDB")
-        self.btn_guardar_mongo.setFixedHeight(34)
-        self.btn_guardar_mongo.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_guardar_mongo.setStyleSheet(qss_btn_primario())
-        self.btn_guardar_mongo.clicked.connect(self.solicitar_guardar_mongo.emit)
-        fila_guardar.addWidget(self.btn_guardar_mongo)
+        lay.addWidget(self.caja_tareas, 1)
 
-        self.btn_exportar_json = QPushButton("Exportar JSON")
-        self.btn_exportar_json.setFixedHeight(34)
-        self.btn_exportar_json.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_exportar_json.setStyleSheet(qss_btn_secundario())
-        self.btn_exportar_json.clicked.connect(self.solicitar_exportar_json.emit)
-        fila_guardar.addWidget(self.btn_exportar_json)
-        lay.addLayout(fila_guardar)
+        sep_volver = QFrame()
+        sep_volver.setFixedHeight(1)
+        sep_volver.setStyleSheet(f"background:{C['borde']}; border:none;")
+        lay.addWidget(sep_volver)
 
-        self.btn_cargar_conjunto = QPushButton("Cargar Conjunto Existente")
-        self.btn_cargar_conjunto.setFixedHeight(30)
-        self.btn_cargar_conjunto.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_cargar_conjunto.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {CARD};
-                border: 1px solid {BORDE};
-                border-radius: 6px;
-                color: {TEXTO};
-                font-size: 12px;
-            }}
-            QPushButton:hover {{
-                border-color: {PRIMARIO};
-                color: {PRIMARIO};
-            }}
-        """)
-        self.btn_cargar_conjunto.clicked.connect(self.solicitar_cargar_conjunto.emit)
-        lay.addWidget(self.btn_cargar_conjunto)
+        self.btn_exportar = QPushButton("Exportar a JSON y guardar")
+        self.btn_exportar.setStyleSheet(qss_btn_primario())
+        self.btn_exportar.clicked.connect(self.solicitar_exportar_y_guardar.emit)
+        lay.addWidget(self.btn_exportar)
+
+        self.btn_volver = QPushButton(" Volver al inicio")
+        self.btn_volver.setIcon(icono_volver(C['texto']))
+        self.btn_volver.setIconSize(QSize(22, 22))
+        self.btn_volver.setStyleSheet(qss_btn_secundario())
+        self.btn_volver.clicked.connect(self.solicitar_volver.emit)
+        lay.addWidget(self.btn_volver)
 
         return panel
 
     def _on_ir_url(self):
-        url = self.inp_url.text().strip()
-        if not url:
-            return
-        if not (url.startswith("http://") or url.startswith("https://") or url.startswith("file://")):
-            url = "https://" + url
-            self.inp_url.setText(url)
-        self.solicitar_navegacion.emit(url)
-
-    def _on_eliminar_tarea_clicked(self):
-        idx = self.lista_tareas.currentRow()
-        if idx >= 0:
-            self.solicitar_eliminar_tarea.emit(idx)
-        else:
-            fitts_toast.mostrar_toast(self, "SELECCIONA UNA TAREA PARA ELIMINAR", exito=False)
+        pass
 
     # Actualizadores de interfaz llamados por el ViewModel
-    def actualizar_elemento_seleccionado(self, info: dict):
-        if not info:
-            self.lbl_obj_selector.setText("Selector: <i>Ninguno seleccionado</i>")
-            self.lbl_obj_dims.setText("Tamaño: - | Posición: -")
-            return
-        tag = info.get("tag", "")
-        sel = info.get("selector", "")
-        w = info.get("width", 0)
-        h = info.get("height", 0)
-        x = info.get("x", 0)
-        y = info.get("y", 0)
-        txt = info.get("text", "")
-        self.lbl_obj_selector.setText(f"<b>{tag}</b>: <code>{sel}</code><br><small>{txt}</small>")
-        self.lbl_obj_dims.setText(f"Tamaño: {w} × {h} px | Posición: ({x}, {y})")
-
-    def actualizar_punto_inicio(self, x: int, y: int):
-        self.lbl_inicio_pt.setText(f"Punto de inicio: (x= <b>{x}</b>, y= <b>{y}</b>)")
-
     def actualizar_metricas_fitts(self, a: float, w: float, id_val: float, mt: float):
-        self.lbl_fitts_a.setText(f"A: <b>{a:.1f}</b> px")
-        self.lbl_fitts_w.setText(f"W: <b>{w:.1f}</b> px")
-        self.lbl_fitts_id.setText(f"ID: <b>{id_val:.2f}</b> bits")
-        self.lbl_fitts_mt.setText(f"MT: <b>{mt:.1f}</b> ms")
+        self.m_A.set(f"{a:.1f}")
+        self.m_Wmen.set(f"{w:.1f}")
+        self.m_ID.set(f"{id_val:.2f}")
+        self.m_MT.set(f"{mt:.1f}")
 
     def limpiar_formulario_tarea(self):
         self.inp_tarea_nom.clear()
-        self.inp_tarea_desc.clear()
-        self.actualizar_elemento_seleccionado(None)
-        self.lbl_inicio_pt.setText("Punto de inicio: (x= -, y= -)")
-        self.actualizar_metricas_fitts(0, 0, 0, 0)
+        self.m_A.reset()
+        self.m_Wmen.reset()
+        self.m_ID.reset()
+        self.m_MT.reset()
 
     def refrescar_lista_tareas(self, tareas: list):
-        self.lista_tareas.clear()
+        from config.theme import qss_btn_mini
+        lay = self.lista_tareas_lay
+        while lay.count():
+            item = lay.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+
+        if not tareas:
+            vacio = QLabel("Sin tareas configuradas")
+            vacio.setStyleSheet(f"color:{C['texto_ter']};font-size:11px;font-family:'Inter';")
+            vacio.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lay.addWidget(vacio)
+            return
+
         for i, t in enumerate(tareas):
-            nom = t.get("nombre", f"Tarea {i+1}")
-            mt = t.get("mt_teorico", 0)
-            id_val = t.get("ID", 0)
-            sel = t.get("selector_css", "")
-            item = QListWidgetItem(f"#{i+1}: {nom} (ID={id_val:.2f}b, MT={mt:.0f}ms)\n    {sel[:45]}")
-            self.lista_tareas.addItem(item)
+            tarj = QFrame()
+            tarj.setObjectName("tarjeta_tarea")
+            tarj.setStyleSheet(
+                f"QFrame#tarjeta_tarea {{ background:{CARD}; border:none; border-radius:6px; }}"
+            )
+            h = QHBoxLayout(tarj)
+            h.setContentsMargins(10, 4, 4, 4)
+            h.setSpacing(6)
+
+            lbl = QLabel(t.get("nombre", f"Tarea {i+1}"))
+            lbl.setStyleSheet(
+                f"color:{C['texto']}; font-size:12px; font-weight:600; font-family:'Inter'; background:transparent; border:none;"
+            )
+            h.addWidget(lbl)
+            h.addStretch()
+
+            btn_ed = QPushButton("✎")
+            btn_ed.setToolTip("Editar tarea")
+            btn_ed.setStyleSheet(qss_btn_mini(C['azul'], C['azul_h']))
+            btn_ed.clicked.connect(lambda _=False, idx=i: self.solicitar_editar_tarea.emit(idx))
+            h.addWidget(btn_ed)
+
+            btn_del = QPushButton("✕")
+            btn_del.setToolTip("Eliminar tarea")
+            btn_del.setStyleSheet(qss_btn_mini(C['rojo'], C['rojo']))
+            btn_del.clicked.connect(lambda _=False, idx=i: self.solicitar_eliminar_tarea.emit(idx))
+            h.addWidget(btn_del)
+
+            lay.addWidget(tarj)
+        lay.addStretch(1)

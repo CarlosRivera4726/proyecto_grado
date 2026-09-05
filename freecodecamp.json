@@ -1,0 +1,30 @@
+{
+  "tipo": "conjunto_web_fitts",
+  "nombre": "FreeCodeCamp",
+  "creado_por": "Tester",
+  "tareas": [
+    {
+      "tipo": "web",
+      "url": "https://www.freecodecamp.org/",
+      "selector_css": "main#landing-content > div.mx-auto > div.mx-auto > div.mx-\\[-15px\\] > div.landing-top-left:nth-of-type(2) > a.btn-cta-big",
+      "elemento_info": {
+        "tag": "A",
+        "id": "",
+        "classes": "btn-cta-big btn-block signup-btn btn-cta",
+        "text": "Get started (it's free)"
+      },
+      "obj_x": 431,
+      "obj_y": 360,
+      "obj_w": 297,
+      "obj_h": 62,
+      "ini_x": 824,
+      "ini_y": 470,
+      "A": 256.95,
+      "W": 62,
+      "ID": 2.363,
+      "mt_teorico": 560.02,
+      "nombre": "Clic button Get started",
+      "descripcion": ""
+    }
+  ]
+}

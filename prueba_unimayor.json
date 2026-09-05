@@ -1,0 +1,31 @@
+{
+  "version": "3.0",
+  "creado": "2026-09-04T06:29:12.099122",
+  "constantes": {
+    "a": 0,
+    "b": 237
+  },
+  "modelo_W": "smaller_of",
+  "nombre_conjunto": "Pdos",
+  "tareas": [
+    {
+      "nombre": "Unimayor Logo",
+      "descripcion": "",
+      "obj_x": 118,
+      "obj_y": 196,
+      "obj_w": 480,
+      "obj_h": 163,
+      "obj_cx": 358.0,
+      "obj_cy": 277.5,
+      "ini_x": 1178,
+      "ini_y": 252,
+      "A": 820.4,
+      "W": 163,
+      "W_rect": 480,
+      "angulo_deg": 178.22,
+      "ID": 2.5929,
+      "mt_teorico": 614.52,
+      "imagen": "captura_01_Unimayor_Logo.png"
+    }
+  ]
+}
