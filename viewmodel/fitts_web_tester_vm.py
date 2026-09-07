@@ -312,6 +312,12 @@ class FittsWebTesterViewModel(QObject):
         }
         self.view.actualizar_metricas_fitts(a_dist, w_val, id_val, mt_teorico)
 
+        js_call = (
+            f"if (window.fittsRenderFeedback) window.fittsRenderFeedback("
+            f"{ini_x}, {ini_y}, {elem_x}, {elem_y}, {elem_w}, {elem_h}, {a_dist}, {w_val});"
+        )
+        self.view.web_view.page().runJavaScript(js_call)
+
     def _anadir_tarea(self):
         if not self.elemento_activo:
             fitts_toast.mostrar_toast(self.view, "DEBES SELECCIONAR UN ELEMENTO OBJETIVO (DOM)", exito=False)
@@ -403,13 +409,12 @@ class FittsWebTesterViewModel(QObject):
                 "height": t.get("obj_h", 1)
             }
 
-            metrics_text = f"W: {t.get('W', 0)}px | A: {t.get('A', 0)}px | ID: {t.get('ID', 0)}"
             js_call = (
-                f"if (window.fittsRenderTask) window.fittsRenderTask("
+                f"if (window.fittsRenderFeedback) window.fittsRenderFeedback("
                 f"{self.punto_inicio[0]}, {self.punto_inicio[1]}, "
                 f"{self.elemento_activo['x']}, {self.elemento_activo['y']}, "
                 f"{self.elemento_activo['width']}, {self.elemento_activo['height']}, "
-                f"'{metrics_text}');"
+                f"{t.get('A', 0)}, {t.get('W', 0)});"
             )
             self.view.web_view.page().runJavaScript(js_call)
             

@@ -308,6 +308,10 @@ JS_TESTER_INSPECTOR = r"""
         tagBadge.style.display = 'none';
         startDot.style.display = 'none';
         if (svgOverlay) svgOverlay.style.display = 'none';
+        
+        var oldContainer = document.getElementById('__fitts_feedback_container');
+        if (oldContainer) oldContainer.remove();
+        
         window.__lastSelectedElement = null;
         window.__lastStartPoint = null;
         document.body.style.cursor = 'default';
@@ -315,43 +319,94 @@ JS_TESTER_INSPECTOR = r"""
         marked.forEach(function(m) { m.removeAttribute('data-fitts-target'); });
     };
 
-    window.fittsRenderTask = function(startX, startY, targetX, targetY, targetW, targetH, metricsText) {
-        if (svgOverlay) {
-            svgOverlay.innerHTML = '';
-            svgOverlay.style.display = 'block';
+    window.fittsRenderFeedback = function(startX, startY, targetX, targetY, targetW, targetH, aDist, wVal) {
+        var oldContainer = document.getElementById('__fitts_feedback_container');
+        if (oldContainer) oldContainer.remove();
+
+        var container = document.createElement('div');
+        container.id = '__fitts_feedback_container';
+        container.style.position = 'fixed';
+        container.style.top = '0';
+        container.style.left = '0';
+        container.style.width = '100vw';
+        container.style.height = '100vh';
+        container.style.pointerEvents = 'none';
+        container.style.zIndex = '2147483646'; 
+        (document.body || document.documentElement).appendChild(container);
+
+        function createBadge(text, x, y, bgColor, color) {
+            var b = document.createElement('div');
+            b.innerText = text;
+            b.style.position = 'absolute';
+            b.style.left = x + 'px';
+            b.style.top = y + 'px';
+            b.style.backgroundColor = bgColor;
+            b.style.color = color || '#FFF';
+            b.style.padding = '3px 8px';
+            b.style.borderRadius = '4px';
+            b.style.fontFamily = 'monospace, sans-serif';
+            b.style.fontSize = '14px';
+            b.style.fontWeight = 'bold';
+            b.style.boxShadow = '0 2px 8px rgba(0,0,0,0.3)';
+            b.style.whiteSpace = 'nowrap';
+            b.style.transform = 'translate(-50%, -50%)';
+            container.appendChild(b);
+            return b;
         }
-        
-        startDot.style.left = startX + 'px';
-        startDot.style.top = startY + 'px';
-        startDot.style.display = 'block';
 
         highlightBox.style.left = targetX + 'px';
         highlightBox.style.top = targetY + 'px';
         highlightBox.style.width = targetW + 'px';
         highlightBox.style.height = targetH + 'px';
-        highlightBox.style.border = '3px solid #0F7B3F';
-        highlightBox.style.backgroundColor = 'rgba(15, 123, 63, 0.25)';
+        highlightBox.style.border = '2px solid #D32F2F'; 
+        highlightBox.style.backgroundColor = 'rgba(211, 47, 47, 0.15)'; 
         highlightBox.style.display = 'block';
 
-        tagBadge.innerText = metricsText;
-        tagBadge.style.left = targetX + 'px';
-        tagBadge.style.top = Math.max(4, targetY - 26) + 'px';
-        tagBadge.style.backgroundColor = '#0F7B3F';
-        tagBadge.style.display = 'block';
+        tagBadge.style.display = 'none';
+
+        startDot.style.left = startX + 'px';
+        startDot.style.top = startY + 'px';
+        startDot.style.display = 'block';
+
+        var startB = createBadge('INICIO', startX + 45, startY, '#0A66C2');
+        
+        var dimB = createBadge(Math.round(targetW) + ' × ' + Math.round(targetH) + ' px', targetX + targetW / 2 + 55, targetY + targetH + 20, '#333333');
+        var wB = createBadge('W=' + wVal.toFixed(1) + 'px', targetX + targetW / 2 - 55, targetY + targetH + 20, '#D97706'); 
+
+        var targetCX = targetX + targetW / 2;
+        var targetCY = targetY + targetH / 2;
+        var midX = (startX + targetCX) / 2;
+        var midY = (startY + targetCY) / 2;
+        
+        var aB = createBadge('A=' + Math.round(aDist) + 'px', midX, midY, '#1F2937'); 
 
         if (svgOverlay) {
-            var targetCX = targetX + (targetW / 2);
-            var targetCY = targetY + (targetH / 2);
+            svgOverlay.innerHTML = '';
+            svgOverlay.style.display = 'block';
             
             var line = document.createElementNS("http://www.w3.org/2000/svg", "line");
             line.setAttribute("x1", startX);
             line.setAttribute("y1", startY);
             line.setAttribute("x2", targetCX);
             line.setAttribute("y2", targetCY);
-            line.setAttribute("stroke", "#D97706");
-            line.setAttribute("stroke-width", "3");
+            line.setAttribute("stroke", "#1F2937");
+            line.setAttribute("stroke-width", "2");
             line.setAttribute("stroke-dasharray", "5,5");
             svgOverlay.appendChild(line);
+            
+            var circleStart = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+            circleStart.setAttribute("cx", startX);
+            circleStart.setAttribute("cy", startY);
+            circleStart.setAttribute("r", "4");
+            circleStart.setAttribute("fill", "#0A66C2");
+            svgOverlay.appendChild(circleStart);
+            
+            var circleEnd = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+            circleEnd.setAttribute("cx", targetCX);
+            circleEnd.setAttribute("cy", targetCY);
+            circleEnd.setAttribute("r", "4");
+            circleEnd.setAttribute("fill", "#1F2937");
+            svgOverlay.appendChild(circleEnd);
         }
         
         window.__fittsMode = 'none';
