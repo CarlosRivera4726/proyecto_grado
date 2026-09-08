@@ -430,14 +430,11 @@ class DialogoRegistrarPrueba(QDialog):
 
     _ESTILO_MODAL = ESTILO_DIALOGO
 
-    def __init__(self, es_web=False, parent=None):
+    def __init__(self, es_web=True, parent=None):
         super().__init__(parent)
         self.es_web = es_web
-        self.setWindowTitle("Tester — Registrar prueba")
-        if self.es_web:
-            self.setFixedSize(440, 400)
-        else:
-            self.setFixedSize(440, 320)
+        self.setWindowTitle("Tester — Registrar prueba web")
+        self.setFixedSize(440, 400)
         self.setStyleSheet(self._ESTILO_MODAL)
         self.setWindowFlags(
             Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint

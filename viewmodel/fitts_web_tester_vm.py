@@ -163,6 +163,8 @@ class FittsWebTesterViewModel(QObject):
         self.view.solicitar_eliminar_tarea.connect(self._eliminar_tarea)
         self.view.solicitar_editar_tarea.connect(self._editar_tarea)
         self.view.solicitar_exportar_y_guardar.connect(self._exportar_y_guardar)
+        if hasattr(self.view, "solicitar_ver_resultados"):
+            self.view.solicitar_ver_resultados.connect(self._abrir_historial_resultados)
         self.view.solicitar_volver.connect(self._volver_al_inicio)
 
     def _navegar_a_url(self, url: str):
@@ -469,7 +471,26 @@ class FittsWebTesterViewModel(QObject):
             self.view.inp_url.clear()
         self.view.btn_anadir_tarea.setText("➕ Añadir Tarea al Conjunto")
         self.view.actualizar_metricas_fitts(0, 0, 0, 0)
-        self._navegar_a_url("https://www.google.com")
+        self._navegar_a_url("about:blank")
+
+    def _abrir_historial_resultados(self):
+        if not MONGO_OK:
+            fitts_toast.mostrar_toast(
+                self.view, "MONGODB NO ESTÁ DISPONIBLE EN ESTE ENTORNO", exito=False)
+            return
+
+        try:
+            sesiones = fitts_db.listar_sesiones_resultados()
+            if not sesiones:
+                fitts_toast.mostrar_toast(
+                    self.view, "NO SE ENCONTRARON PRUEBAS DE USUARIOS EN MONGODB")
+                return
+
+            dlg = fitts_login_view.DialogoHistorialPruebasTester(sesiones, parent=self.view)
+            dlg.exec()
+        except Exception as ex:
+            fitts_toast.mostrar_toast(
+                self.view, f"ERROR AL CONSULTAR HISTORIAL EN MONGODB:\n{ex}", exito=False)
 
     def _volver_al_inicio(self):
         if self.tareas:

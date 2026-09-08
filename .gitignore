@@ -21,3 +21,6 @@ heatmap_*.png
 # claude
 .claude
 .agents/
+
+#json files
+*.json

@@ -21,8 +21,53 @@ from view.fitts_icono import icono_fitts, icono_volver, icono_avanzar
 from config.theme import (
     C, ESTILO_APP, PRIMARIO, PRIMARIO_HOVER, FONDO, CARD, BORDE,
     BORDE_FUERTE, TEXTO, TEXTO_SEC, TEXTO_TER, EXITO, ERROR, ADVERTENCIA,
-    qss_btn_primario, qss_btn_secundario, qss_btn_activo, qss_titulo, qss_subtitulo
+    qss_card, qss_btn_primario, qss_btn_secundario, qss_btn_activo, qss_titulo, qss_subtitulo
 )
+
+
+class TarjetaMetrica(QFrame):
+    """Tarjeta individual que muestra una métrica calculada de la Ley de Fitts."""
+    def __init__(self, titulo, unidad, color_val, parent=None):
+        super().__init__(parent)
+        self._color = color_val
+        self.setStyleSheet(qss_card(10))
+        self.setFixedHeight(78)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 8, 12, 8)
+        lay.setSpacing(2)
+
+        lbl_t = QLabel(titulo.upper())
+        lbl_t.setStyleSheet(
+            f"color:{C['texto_sec']};font-size:9px;font-weight:700;"
+            f"letter-spacing:1.2px;font-family:'Inter';"
+            f"border:none;"
+        )
+
+        self.lbl_v = QLabel("—")
+        self.lbl_v.setStyleSheet(
+            f"color:{color_val};font-size:20px;font-weight:700;"
+            f"font-family:'Inter';border:none;"
+        )
+
+        lbl_u = QLabel(unidad)
+        lbl_u.setStyleSheet(
+            f"color:{C['texto_ter']};font-size:10px;"
+            f"font-family:'Inter';border:none;"
+        )
+
+        lay.addWidget(lbl_t)
+        lay.addWidget(self.lbl_v)
+        lay.addWidget(lbl_u)
+
+    def set(self, v):
+        self.lbl_v.setText(str(v))
+
+    def reset(self):
+        self.lbl_v.setText("—")
+        self.lbl_v.setStyleSheet(
+            f"color:{self._color};font-size:20px;font-weight:700;"
+            f"font-family:'Inter';border:none;"
+        )
 
 
 class FittsWebTesterView(QWidget):
@@ -42,6 +87,7 @@ class FittsWebTesterView(QWidget):
     solicitar_eliminar_tarea = pyqtSignal(int)
     solicitar_editar_tarea = pyqtSignal(int)
     solicitar_exportar_y_guardar = pyqtSignal()
+    solicitar_ver_resultados = pyqtSignal()
     solicitar_volver = pyqtSignal()
 
     def __init__(self, parent=None):
@@ -67,7 +113,7 @@ class FittsWebTesterView(QWidget):
 
         # Vista del Navegador
         self.web_view = QWebEngineView()
-        self.web_view.setUrl(QUrl("https://www.google.com"))
+        self.web_view.setUrl(QUrl("about:blank"))
         col_izq_lay.addWidget(self.web_view, 1)
 
         # Contenedor Central Dividido (Columna Izq vs Panel Der)
@@ -133,6 +179,12 @@ class FittsWebTesterView(QWidget):
         lay.addWidget(herramientas_w)
         lay.addStretch()
 
+        self.btn_ver_resultados = QPushButton("Resultados de usuarios")
+        self.btn_ver_resultados.setStyleSheet(qss_btn_primario())
+        self.btn_ver_resultados.setToolTip("Ver y exportar las pruebas y métricas realizadas por los usuarios en MongoDB")
+        self.btn_ver_resultados.clicked.connect(self.solicitar_ver_resultados.emit)
+        lay.addWidget(self.btn_ver_resultados)
+
         return barra
 
     def _crear_panel_lateral(self) -> QWidget:
@@ -162,7 +214,6 @@ class FittsWebTesterView(QWidget):
         col1 = QVBoxLayout(); col1.setSpacing(8)
         col2 = QVBoxLayout(); col2.setSpacing(8)
 
-        from view.fitts_tester_view import TarjetaMetrica
         self.m_A    = TarjetaMetrica("DISTANCIA A", "píxeles", C['linea_A'])
         self.m_Wmen = TarjetaMetrica("ANCHO W",     "píxeles", C['naranja'])
         self.m_ID   = TarjetaMetrica("INDICE ID",   "bits",    C['azul'])

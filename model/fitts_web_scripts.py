@@ -550,8 +550,26 @@ JS_USUARIO_RUNNER = r"""
 # SCRIPT HEATMAPPER: Dibuja un mapa de calor en el DOM usando la trayectoria y lógica adaptada
 JS_HEATMAPPER = r"""
 window.fittsGenerateHeatmapper = function() {
-    var trajectory = window.__fittsTrajectory || [];
-    if (trajectory.length < 2) return null;
+    var rawTrajectory = window.__fittsTrajectory || [];
+    if (rawTrajectory.length < 2) return null;
+
+    // Interpolar trayectoria para evitar saltos en movimientos veloces del cursor
+    var trajectory = [];
+    var pasoPx = 4.0;
+    for (var j = 0; j < rawTrajectory.length - 1; j++) {
+        var p0 = rawTrajectory[j];
+        var p1 = rawTrajectory[j + 1];
+        var distSeg = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+        var nSub = Math.max(1, Math.floor(distSeg / pasoPx));
+        for (var s = 0; s < nSub; s++) {
+            var f = s / nSub;
+            trajectory.push({
+                x: p0.x + (p1.x - p0.x) * f,
+                y: p0.y + (p1.y - p0.y) * f
+            });
+        }
+    }
+    trajectory.push(rawTrajectory[rawTrajectory.length - 1]);
     
     var sw = document.documentElement.scrollWidth;
     var sh = document.documentElement.scrollHeight;

@@ -115,56 +115,109 @@ class FittsWebUsuarioViewModel(QObject):
         if w and h:
             self.view.web_view.setFixedSize(w, h)
 
-    def _abrir_selector_tareas(self):
+    def _cargar_json(self):
         ruta, _ = QFileDialog.getOpenFileName(
-            self.view, "Cargar Conjunto de Tareas Web", "", "JSON (*.json)"
+            self.view, "Cargar Conjunto de Tareas Web desde JSON", "", "JSON (*.json)"
         )
         if not ruta:
-            self._volver_al_inicio()
-            return
+            return None
         try:
             with open(ruta, "r", encoding="utf-8") as f:
                 doc = json.load(f)
-            self.tareas = doc.get("tareas", [])
-            self.conjunto_nombre = doc.get("nombre", os.path.splitext(os.path.basename(ruta))[0])
-            if not self.tareas:
+            tareas = doc.get("tareas", [])
+            if not tareas:
                 fitts_toast.mostrar_toast(self.view, "EL ARCHIVO NO CONTIENE TAREAS", exito=False)
-                self._volver_al_inicio()
-                return
-
-            url_predefinida = ""
-            if self.tareas and "url" in self.tareas[0]:
-                url_predefinida = self.tareas[0]["url"]
-
-            dlg_registro = fitts_login_view.DialogoRegistroUsuario(self.view, url_predefinida)
-            if dlg_registro.exec() != QDialog.DialogCode.Accepted:
-                self._volver_al_inicio()
-                return
-
-            registro = dlg_registro.datos_usuario or {}
-            self.datos_usuario = {
-                "nombre": registro.get("nombres", registro.get("nombre", "")),
-                "apellido": registro.get("apellidos", registro.get("apellido", "")),
-                "edad": registro.get("edad"),
-                "escolaridad": registro.get("escolaridad", ""),
-                "correo": registro.get("correo", ""),
-                "sitio_web": registro.get("sitio_web", ""),
-                "navegador": registro.get("navegador", ""),
-                "fecha_evaluacion": registro.get("fecha_evaluacion", ""),
-            }
-            if MONGO_OK:
-                try:
-                    fitts_db.login_usuario(self.datos_usuario)
-                except Exception as ex:
-                    print("Error registrando usuario web en MongoDB:", ex)
-                    
-            fitts_toast.mostrar_toast(self.view, "REGISTRO ÉXITOSO", exito=True)
-
-            self._aplicar_resolucion_tester()
-            self._cargar_tarea_actual()
+                return False
+            self.tareas = tareas
+            self.conjunto_id = None
+            self.conjunto_nombre = doc.get("nombre", os.path.splitext(os.path.basename(ruta))[0])
+            return True
         except Exception as exc:
-            fitts_toast.mostrar_toast(self.view, f"ERROR AL CARGAR TAREAS: {exc}", exito=False)
+            fitts_toast.mostrar_toast(self.view, f"ERROR AL CARGAR JSON: {exc}", exito=False)
+            return False
+
+    def _cargar_mongodb(self):
+        if not MONGO_OK:
+            fitts_toast.mostrar_toast(self.view, "MONGODB NO ESTÁ DISPONIBLE", exito=False)
+            return False
+        try:
+            conjuntos = fitts_db.listar_conjuntos()
+        except Exception as ex:
+            fitts_toast.mostrar_toast(self.view, f"NO SE PUDO CONECTAR A MONGODB:\n{ex}", exito=False)
+            return False
+
+        if not conjuntos:
+            fitts_toast.mostrar_toast(self.view, "NO HAY CONJUNTOS DE PRUEBA EN MONGODB", exito=False)
+            return False
+
+        dlg = fitts_login_view.SelectorConjuntoDialog(conjuntos, self.view)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return None
+
+        sel_id = dlg.conjunto_id_seleccionado
+        if not sel_id:
+            return None
+
+        try:
+            conjunto = fitts_db.obtener_conjunto(sel_id)
+            tareas = conjunto.get("tareas", [])
+            if not tareas:
+                fitts_toast.mostrar_toast(self.view, "EL CONJUNTO SELECCIONADO NO TIENE TAREAS", exito=False)
+                return False
+            self.tareas = tareas
+            self.conjunto_id = sel_id
+            self.conjunto_nombre = conjunto.get("nombre", "Conjunto MongoDB")
+            return True
+        except Exception as ex:
+            fitts_toast.mostrar_toast(self.view, f"ERROR AL OBTENER CONJUNTO:\n{ex}", exito=False)
+            return False
+
+    def _abrir_selector_tareas(self):
+        dlg_cargar = fitts_login_view.DialogoCargarDatos(
+            self.view,
+            cargar_json=self._cargar_json,
+            cargar_mongo=self._cargar_mongodb,
+            tiene_tareas=lambda: bool(self.tareas),
+        )
+        if dlg_cargar.exec() != QDialog.DialogCode.Accepted:
             self._volver_al_inicio()
+            return
+
+        url_predefinida = ""
+        if self.tareas and "url" in self.tareas[0]:
+            url_predefinida = self.tareas[0]["url"]
+
+        dlg_registro = fitts_login_view.DialogoRegistroUsuario(self.view, url_predefinida)
+        if dlg_registro.exec() != QDialog.DialogCode.Accepted:
+            self._volver_al_inicio()
+            return
+
+        registro = dlg_registro.datos_usuario or {}
+        self.datos_usuario = {
+            "nombre": registro.get("nombres", registro.get("nombre", "")),
+            "apellido": registro.get("apellidos", registro.get("apellido", "")),
+            "edad": registro.get("edad"),
+            "escolaridad": registro.get("escolaridad", ""),
+            "correo": registro.get("correo", ""),
+            "sitio_web": registro.get("sitio_web", ""),
+            "navegador": registro.get("navegador", ""),
+            "fecha_evaluacion": registro.get("fecha_evaluacion", ""),
+        }
+        if MONGO_OK:
+            try:
+                fitts_db.login_usuario(self.datos_usuario)
+            except Exception as ex:
+                print("Error registrando usuario web en MongoDB:", ex)
+
+        fitts_toast.mostrar_toast(self.view, "REGISTRO ÉXITOSO", exito=True)
+
+        dlg_info = fitts_login_view.DialogoInfoTiempo(self.view)
+        if dlg_info.exec() != QDialog.DialogCode.Accepted:
+            self._volver_al_inicio()
+            return
+
+        self._aplicar_resolucion_tester()
+        self._cargar_tarea_actual()
 
     def _conectar_eventos(self):
         # Eventos WebEngine
@@ -415,8 +468,8 @@ class FittsWebUsuarioViewModel(QObject):
             
             def check_canvas():
                 self._h2c_intentos += 1
-                if self._h2c_intentos > 50: # Timeout 5 segundos
-                    print("Timeout esperando html2canvas")
+                if self._h2c_intentos > 20: # Timeout 2 segundos
+                    print("Timeout esperando html2canvas, usando fallback de captura y heatmap")
                     self._restore_ui_and_finish(tarea, duracion_ms, hit, self.view.web_view.grab(), tray, clics)
                     return
                     
@@ -424,7 +477,7 @@ class FittsWebUsuarioViewModel(QObject):
                 
             def on_canvas_data(data):
                 if data == 'error':
-                    print("html2canvas falló. Usando fallback.")
+                    print("html2canvas falló. Usando fallback de captura y heatmap.")
                     self._restore_ui_and_finish(tarea, duracion_ms, hit, self.view.web_view.grab(), tray, clics)
                 elif isinstance(data, str) and data.startswith('data:image'):
                     import base64
@@ -455,13 +508,19 @@ class FittsWebUsuarioViewModel(QObject):
         mt_teorico = float(tarea.get("mt_teorico", 0.0))
         delta = duracion_ms - mt_teorico
         
-        import tempfile
         import os
-        fd, path = tempfile.mkstemp(suffix='.png', prefix='heatmap_web_')
-        os.close(fd)
+        import tempfile
+        from model.fitts_heatmap import generar_mapa_calor
+
+        ruta_hm = None
         if full_pixmap and not full_pixmap.isNull():
-            full_pixmap.save(path, "PNG")
-            ruta_hm = path
+            if tray and len(tray) >= 2:
+                ruta_hm = generar_mapa_calor(full_pixmap, tray)
+            if not ruta_hm:
+                fd, path = tempfile.mkstemp(suffix='.png', prefix='heatmap_web_')
+                os.close(fd)
+                full_pixmap.save(path, "PNG")
+                ruta_hm = path
         else:
             ruta_hm = None
             fitts_toast.mostrar_toast(self.view, "No se pudo capturar la captura de pantalla completa. Se generará reporte sin imagen.", exito=False)
