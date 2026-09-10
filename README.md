@@ -77,7 +77,7 @@ proyecto_grado/
 
 ## Requisitos
 
-- Python 3.11 o superior
+- Python 3.12 o superior
 - Cuenta en [MongoDB Atlas](https://www.mongodb.com/atlas) con un cluster configurado
 
 ### Instalación de dependencias
@@ -125,6 +125,20 @@ python main.py
 python -m pytest tests/
 # o bien
 python tests/fitts_tests.py
+```
+
+### Ejecución con Docker
+
+```bash
+# Construir la imagen
+docker build -t fitts-lab .
+
+# Ejecutar la aplicación con interfaz gráfica vía navegador web:
+# Abrir en el navegador: http://localhost:6080/vnc.html
+docker run --rm -p 6080:6080 --env-file .env fitts-lab
+
+# Ejecutar pruebas unitarias dentro del contenedor (modo headless):
+docker run --rm fitts-lab python -m unittest discover tests
 ```
 
 ---

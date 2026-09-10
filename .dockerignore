@@ -1,0 +1,31 @@
+# Control de versiones
+.git
+.gitignore
+
+# Entornos virtuales y caché de Python
+.venv
+venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Pruebas y cobertura
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Documentos pesados y reportes locales
+Anteproyecto.docx
+*.pdf
+Reporte_Fitts_*.pdf
+
+# Archivos de entorno y credenciales locales
+.env
+
+# Archivos temporales e IDEs
+.claude/
+.nexus-tmp/
+.idea/
+.vscode/
