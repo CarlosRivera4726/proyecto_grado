@@ -1,0 +1,227 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Fitts Lab — Arquitectura de ejecución",
+    "subtitle": "Escritorio PyQt6 (MVVM) + WebEngine embebido + MongoDB Atlas",
+    "output": "proyecto_grado.architecture.html",
+    "quality_profile": "showcase",
+    "views": [
+      {
+        "id": "arranque",
+        "label": "Arranque y navegación",
+        "focus": ["entry_point", "navigation", "login_view", "tester_ui", "usuario_ui", "config"],
+        "note": "main.py crea FittsModel y el controlador de navegación; este enruta entre las tres vistas MVVM."
+      },
+      {
+        "id": "web-embebido",
+        "label": "Puente Python <-> JS",
+        "focus": ["tester_ui", "usuario_ui", "js_bridge", "web_engine", "heatmap"],
+        "note": "QWebChannel inyecta JS_TESTER_INSPECTOR / JS_USUARIO_RUNNER / JS_HEATMAPPER en el QWebEngineView."
+      },
+      {
+        "id": "persistencia",
+        "label": "Persistencia y credenciales",
+        "focus": ["data_access", "config", "mongo_atlas", "fitts_model"],
+        "note": "fitts_db.py arma la URI desde variables .env (no leídas aquí) y valida tareas contra el modelo antes de escribir en Mongo Atlas."
+      }
+    ],
+    "legend": {
+      "mode": "all"
+    }
+  },
+  "components": [
+    {
+      "id": "entry_point",
+      "type": "backend",
+      "label": "Bootstrap",
+      "sublabel": "main.py",
+      "tag": "QApplication",
+      "sources": [{ "path": "main.py", "line": 37, "end_line": 52, "label": "main()" }],
+      "pos": [520, 40],
+      "size": [180, 60]
+    },
+    {
+      "id": "navigation",
+      "type": "backend",
+      "label": "Navigation Controller",
+      "sublabel": "viewmodel/fitts_navigation.py",
+      "tag": "orquestador MVVM",
+      "sources": [{ "path": "viewmodel/fitts_navigation.py", "line": 13, "end_line": 21, "label": "imports + routing" }],
+      "pos": [510, 150],
+      "size": [200, 60]
+    },
+    {
+      "id": "login_view",
+      "type": "frontend",
+      "label": "Login / Auth View",
+      "sublabel": "view/fitts_login_view.py",
+      "tag": "export PDF (reportlab)",
+      "sources": [{ "path": "view/fitts_login_view.py", "line": 1534, "end_line": 1538, "label": "import reportlab" }],
+      "pos": [160, 280],
+      "size": [180, 60]
+    },
+    {
+      "id": "tester_ui",
+      "type": "frontend",
+      "label": "Tester View + VM",
+      "sublabel": "view/vm fitts_web_tester_*",
+      "tag": "config. de tareas",
+      "sources": [
+        { "path": "view/fitts_web_tester_view.py", "line": 115, "label": "QWebEngineView" },
+        { "path": "viewmodel/fitts_web_tester_vm.py", "line": 18, "end_line": 23, "label": "imports model/js/db" }
+      ],
+      "pos": [500, 280],
+      "size": [200, 60]
+    },
+    {
+      "id": "usuario_ui",
+      "type": "frontend",
+      "label": "Usuario View + VM",
+      "sublabel": "view/vm fitts_web_usuario_*",
+      "tag": "ejecución de tareas",
+      "sources": [
+        { "path": "view/fitts_web_usuario_view.py", "line": 54, "label": "QWebEngineView" },
+        { "path": "viewmodel/fitts_web_usuario_vm.py", "line": 25, "end_line": 31, "label": "imports model/js/db" }
+      ],
+      "pos": [850, 280],
+      "size": [200, 60]
+    },
+    {
+      "id": "js_bridge",
+      "type": "frontend",
+      "label": "JS Bridge Scripts",
+      "sublabel": "model/fitts_web_scripts.py",
+      "tag": "QWebChannel + html2canvas.min.js",
+      "sources": [{ "path": "model/fitts_web_scripts.py", "line": 16, "label": "QWebChannel shim" }],
+      "pos": [900, 400],
+      "size": [180, 60]
+    },
+    {
+      "id": "web_engine",
+      "type": "frontend",
+      "label": "QWebEngineView",
+      "sublabel": "Chromium embebido (PyQt6-WebEngine)",
+      "tag": "runtime web",
+      "sources": [{ "path": "view/fitts_web_usuario_view.py", "line": 18 }],
+      "pos": [650, 400],
+      "size": [190, 60]
+    },
+    {
+      "id": "fitts_model",
+      "type": "backend",
+      "label": "Fitts Math Model",
+      "sublabel": "model/fitts_model.py",
+      "tag": "ID · MT · validación",
+      "sources": [{ "path": "model/fitts_model.py" }],
+      "pos": [300, 400],
+      "size": [180, 60]
+    },
+    {
+      "id": "heatmap",
+      "type": "backend",
+      "label": "Heatmap Generator",
+      "sublabel": "model/fitts_heatmap.py",
+      "tag": "numpy + Pillow",
+      "sources": [{ "path": "model/fitts_heatmap.py", "line": 13, "end_line": 14, "label": "import numpy / PIL" }],
+      "pos": [850, 520],
+      "size": [180, 60]
+    },
+    {
+      "id": "data_access",
+      "type": "backend",
+      "label": "Data Access Layer",
+      "sublabel": "db/fitts_db.py",
+      "tag": "pymongo CRUD + índices",
+      "sources": [{ "path": "db/fitts_db.py", "line": 1, "end_line": 24, "label": "conectar() + índices" }],
+      "pos": [500, 520],
+      "size": [190, 60]
+    },
+    {
+      "id": "config",
+      "type": "security",
+      "label": "Config / Theme",
+      "sublabel": "config/fitts_config.py + theme.py",
+      "tag": "lee .env, no expone valores",
+      "sources": [{ "path": "config/fitts_config.py", "line": 9, "end_line": 39, "label": "parser .env -> MONGO_URI" }],
+      "pos": [160, 520],
+      "size": [190, 60]
+    },
+    {
+      "id": "mongo_atlas",
+      "type": "database",
+      "label": "MongoDB Atlas",
+      "sublabel": "cluster remoto (SRV)",
+      "tag": "conjuntos_prueba · resultados · usuarios",
+      "sources": [{ "path": ".env", "label": "MONGO_USER/PASSWORD/CLUSTER (no leídos)" }],
+      "pos": [500, 640],
+      "size": [190, 60]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Aplicación de escritorio (PyQt6, proceso local)",
+      "wraps": ["entry_point", "navigation", "login_view", "tester_ui", "usuario_ui", "web_engine", "js_bridge", "fitts_model", "heatmap", "data_access", "config"],
+      "pad": 24
+    },
+    {
+      "kind": "security-group",
+      "label": "Credenciales .env (valores no leídos en este análisis)",
+      "wraps": ["config", "data_access"],
+      "pad": 12
+    }
+  ],
+  "connections": [
+    { "id": "c1", "from": "entry_point", "to": "navigation", "label": "instancia FittsNavigationController" },
+    { "id": "c2", "from": "entry_point", "to": "fitts_model", "label": "instancia FittsModel", "route": "orthogonal-h" },
+    { "id": "c3", "from": "navigation", "to": "login_view", "label": "FittsLoginView" },
+    { "id": "c4", "from": "navigation", "to": "tester_ui", "label": "FittsWebTesterView/VM" },
+    { "id": "c5", "from": "navigation", "to": "usuario_ui", "label": "FittsWebUsuarioView/VM" },
+    { "id": "c6", "from": "navigation", "to": "config", "label": "ESTILO_APP", "variant": "dashed", "route": "orthogonal-v" },
+    { "id": "c7", "from": "navigation", "to": "fitts_model", "label": "FittsModel compartido" },
+    { "id": "c8", "from": "login_view", "to": "config", "label": "tema UI" },
+    { "id": "c9", "from": "tester_ui", "to": "fitts_model", "label": "calc_ID / calc_MT" },
+    { "id": "c10", "from": "tester_ui", "to": "js_bridge", "label": "JS_TESTER_INSPECTOR" },
+    { "id": "c11", "from": "tester_ui", "to": "web_engine", "label": "hospeda vista" },
+    { "id": "c12", "from": "tester_ui", "to": "data_access", "label": "guardar_conjunto()" },
+    { "id": "c13", "from": "usuario_ui", "to": "fitts_model", "label": "FittsModel" },
+    { "id": "c14", "from": "usuario_ui", "to": "js_bridge", "label": "JS_USUARIO_RUNNER / JS_HEATMAPPER" },
+    { "id": "c15", "from": "usuario_ui", "to": "web_engine", "label": "hospeda vista" },
+    { "id": "c16", "from": "usuario_ui", "to": "data_access", "label": "login_usuario / guardar_sesion_usuario" },
+    { "id": "c17", "from": "usuario_ui", "to": "heatmap", "label": "generar_mapa_calor() (import diferido)" },
+    { "id": "c18", "from": "js_bridge", "to": "web_engine", "label": "runJavaScript()" },
+    { "id": "c19", "from": "data_access", "to": "fitts_model", "label": "validar_tarea()" },
+    { "id": "c20", "from": "data_access", "to": "config", "label": "MONGO_URI, DB_NAME", "variant": "security" },
+    { "id": "c21", "from": "data_access", "to": "mongo_atlas", "label": "pymongo · alcance de red NO verificado en esta sesión", "variant": "dashed" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Comprobado por lectura estática de imports",
+      "items": [
+        "main.py instancia FittsModel y FittsNavigationController (MVVM puro, sin framework de DI)",
+        "El controlador de navegación importa las 3 vistas/viewmodels y config.theme",
+        "tester_ui y usuario_ui comparten model/fitts_web_scripts.py como puente QWebChannel hacia el QWebEngineView",
+        "db/fitts_db.py arma la conexión con MONGO_URI/DB_NAME importados de config, y valida tareas contra model antes de escribir",
+        "El heatmap (numpy + Pillow) se importa de forma diferida solo dentro de fitts_web_usuario_vm.py línea 513"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Datos pendientes / no verificados en esta sesión",
+      "items": [
+        "PyMuPDF está en requirements.txt pero no se encontró ningún 'import fitz' en el código — dependencia declarada sin uso confirmado",
+        "La conectividad real a MongoDB Atlas no se probó (no se ejecutó la app ni se leyeron los valores de .env, solo sus claves)",
+        "reportlab y Pillow se importan de forma diferida (dentro de funciones) en fitts_login_view.py y fitts_web_usuario_vm.py — solo se ejecutan si el usuario pide exportar PDF"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Inconsistencia detectada",
+      "items": [
+        "Dockerfile ejecuta 'python fitts_usuario.py', archivo que no existe en el repo — el entry point real y verificado es main.py"
+      ]
+    }
+  ]
+}
