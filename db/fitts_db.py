@@ -1,3 +1,5 @@
+import hashlib
+import secrets
 from pymongo import MongoClient, DESCENDING, IndexModel, ASCENDING
 from datetime import datetime, timezone
 from bson import ObjectId
@@ -37,6 +39,171 @@ def _crear_indices(db):
     db.usuarios.create_indexes([
         IndexModel([("nombre", ASCENDING)], unique=True),
     ])
+    db.testers.create_indexes([
+        IndexModel([("usuario", ASCENDING)], unique=True),
+        IndexModel([("correo", ASCENDING)], sparse=True),
+        IndexModel([("rol", ASCENDING)]),
+    ])
+
+
+def _generar_hash_password(contrasena: str, salt: str = None) -> tuple:
+    if not salt:
+        salt = secrets.token_hex(16)
+    hash_obj = hashlib.pbkdf2_hmac(
+        'sha256',
+        contrasena.encode('utf-8'),
+        salt.encode('utf-8'),
+        100000
+    )
+    return hash_obj.hex(), salt
+
+
+def _verificar_password(contrasena: str, salt: str, hash_esperado: str) -> bool:
+    hash_calculado, _ = _generar_hash_password(contrasena, salt)
+    return secrets.compare_digest(hash_calculado, hash_esperado)
+
+
+def contar_testers() -> int:
+    db = conectar()
+    return db.testers.count_documents({})
+
+
+def registrar_tester(usuario: str, contrasena: str, nombre: str = "",
+                     correo: str = "", rol: str = None,
+                     creado_por: str = "sistema") -> dict:
+    usuario = usuario.strip().lower()
+    if not usuario:
+        raise ValueError("El nombre de usuario es obligatorio.")
+    if len(usuario) < 3:
+        raise ValueError("El nombre de usuario debe tener al menos 3 caracteres.")
+    if not contrasena or len(contrasena) < 4:
+        raise ValueError("La contraseña debe tener al menos 4 caracteres.")
+
+    db = conectar()
+    total_previo = db.testers.count_documents({})
+
+    # El primer tester registrado siempre es super_tester
+    if total_previo == 0:
+        rol_final = "super_tester"
+    else:
+        rol_final = rol if rol in ("super_tester", "tester") else "tester"
+
+    if db.testers.find_one({"usuario": usuario}):
+        raise ValueError(f"El usuario '{usuario}' ya se encuentra registrado.")
+
+    correo_limpio = correo.strip().lower()
+    if correo_limpio and db.testers.find_one({"correo": correo_limpio}):
+        raise ValueError(f"El correo '{correo_limpio}' ya está registrado.")
+
+    hash_pw, salt = _generar_hash_password(contrasena)
+    ahora = datetime.now(timezone.utc)
+
+    doc = {
+        "usuario": usuario,
+        "nombre": nombre.strip() or usuario,
+        "correo": correo_limpio,
+        "password_hash": hash_pw,
+        "salt": salt,
+        "rol": rol_final,
+        "creado_en": ahora,
+        "creado_por": creado_por,
+        "activo": True,
+        "ultimo_acceso": ahora,
+    }
+    resultado = db.testers.insert_one(doc)
+    doc["_id"] = resultado.inserted_id
+    doc.pop("password_hash", None)
+    doc.pop("salt", None)
+    return doc
+
+
+def autenticar_tester(usuario_o_correo: str, contrasena: str) -> dict | None:
+    identificador = usuario_o_correo.strip().lower()
+    if not identificador or not contrasena:
+        return None
+
+    db = conectar()
+    doc = db.testers.find_one({
+        "$or": [
+            {"usuario": identificador},
+            {"correo": identificador}
+        ]
+    })
+    if not doc:
+        return None
+
+    if not doc.get("activo", True):
+        raise ValueError("Esta cuenta de tester está inactiva. Contacta al Super Tester.")
+
+    if not _verificar_password(contrasena, doc.get("salt", ""), doc.get("password_hash", "")):
+        return None
+
+    ahora = datetime.now(timezone.utc)
+    db.testers.update_one({"_id": doc["_id"]}, {"$set": {"ultimo_acceso": ahora}})
+    doc["ultimo_acceso"] = ahora
+    doc.pop("password_hash", None)
+    doc.pop("salt", None)
+    return doc
+
+
+def listar_testers() -> list:
+    db = conectar()
+    return list(db.testers.find({}, {"password_hash": 0, "salt": 0}).sort("creado_en", ASCENDING))
+
+
+def actualizar_rol_tester(usuario_o_id: str, nuevo_rol: str) -> bool:
+    if nuevo_rol not in ("super_tester", "tester"):
+        raise ValueError("Rol inválido. Debe ser 'super_tester' o 'tester'.")
+
+    db = conectar()
+    filtro = {"usuario": str(usuario_o_id).strip().lower()}
+    if ObjectId.is_valid(str(usuario_o_id)):
+        filtro = {"$or": [{"_id": ObjectId(str(usuario_o_id))}, {"usuario": str(usuario_o_id).strip().lower()}]}
+
+    # Evitar despojar de rol al único super_tester
+    if nuevo_rol != "super_tester":
+        tester_actual = db.testers.find_one(filtro)
+        if tester_actual and tester_actual.get("rol") == "super_tester":
+            total_supers = db.testers.count_documents({"rol": "super_tester"})
+            if total_supers <= 1:
+                raise ValueError("No se puede revocar el rol al único Super Tester del sistema.")
+
+    res = db.testers.update_one(filtro, {"$set": {"rol": nuevo_rol}})
+    return res.modified_count > 0
+
+
+def eliminar_tester(usuario_o_id: str) -> bool:
+    db = conectar()
+    filtro = {"usuario": str(usuario_o_id).strip().lower()}
+    if ObjectId.is_valid(str(usuario_o_id)):
+        filtro = {"$or": [{"_id": ObjectId(str(usuario_o_id))}, {"usuario": str(usuario_o_id).strip().lower()}]}
+
+    tester_actual = db.testers.find_one(filtro)
+    if tester_actual and tester_actual.get("rol") == "super_tester":
+        total_supers = db.testers.count_documents({"rol": "super_tester"})
+        if total_supers <= 1:
+            raise ValueError("No se puede eliminar el único Super Tester del sistema.")
+
+    res = db.testers.delete_one(filtro)
+    return res.deleted_count > 0
+
+
+def listar_conjuntos_resumen() -> list:
+    db = conectar()
+    conjuntos = list(
+        db.conjuntos_prueba.find().sort("creado_en", DESCENDING)
+    )
+    resumen = []
+    for c in conjuntos:
+        resumen.append({
+            "_id": str(c.get("_id")),
+            "nombre": c.get("nombre", "Sin nombre"),
+            "creado_por": c.get("creado_por", "—"),
+            "creado_en": c.get("creado_en"),
+            "num_tareas": len(c.get("tareas", [])),
+            "tareas": c.get("tareas", [])
+        })
+    return resumen
 
 
 def login_usuario(datos: dict) -> dict:

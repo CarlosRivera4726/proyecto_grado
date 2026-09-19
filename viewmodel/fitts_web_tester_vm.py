@@ -22,6 +22,7 @@ import view.fitts_toast as fitts_toast
 try:
     import db.fitts_db as fitts_db
     import view.fitts_login_view as fitts_login_view
+    from view.fitts_super_tester_view import DialogoPanelSuperTester
     MONGO_OK = True
 except ImportError:
     MONGO_OK = False
@@ -62,6 +63,7 @@ class FittsWebTesterViewModel(QObject):
 
         # Estado del Tester Web
         self.tareas = []
+        self.datos_tester = {}
         self.usuario_actual = "Tester"
         self.nombre_conjunto = ""
         self.elemento_activo = None
@@ -81,8 +83,17 @@ class FittsWebTesterViewModel(QObject):
 
         self._conectar_eventos()
 
-    def arrancar(self, usuario="Tester"):
-        self.usuario_actual = usuario or "Tester"
+    def arrancar(self, usuario="Tester", datos_tester=None):
+        if isinstance(usuario, dict) and datos_tester is None:
+            datos_tester = usuario
+            usuario = datos_tester.get("usuario", "Tester")
+
+        self.datos_tester = datos_tester or {"usuario": usuario, "rol": "tester"}
+        self.usuario_actual = self.datos_tester.get("usuario", usuario or "Tester")
+
+        if hasattr(self.view, "configurar_sesion_tester"):
+            self.view.configurar_sesion_tester(self.datos_tester)
+
         self._mostrar_dialogo_inicio()
 
     def _mostrar_dialogo_inicio(self):
@@ -136,7 +147,8 @@ class FittsWebTesterViewModel(QObject):
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return False
         self.nombre_conjunto = dlg.nombre
-        self.usuario_actual = dlg.nombre
+        if not self.datos_tester or not self.datos_tester.get("usuario"):
+            self.usuario_actual = dlg.nombre
         url = dlg.url.strip() or "https://www.google.com"
         self._navegar_a_url(url)
         fitts_toast.mostrar_toast(
@@ -165,6 +177,8 @@ class FittsWebTesterViewModel(QObject):
         self.view.solicitar_exportar_y_guardar.connect(self._exportar_y_guardar)
         if hasattr(self.view, "solicitar_ver_resultados"):
             self.view.solicitar_ver_resultados.connect(self._abrir_historial_resultados)
+        if hasattr(self.view, "solicitar_panel_super_tester"):
+            self.view.solicitar_panel_super_tester.connect(self._abrir_panel_super_tester)
         self.view.solicitar_volver.connect(self._volver_al_inicio)
 
     def _navegar_a_url(self, url: str):
@@ -491,6 +505,19 @@ class FittsWebTesterViewModel(QObject):
         except Exception as ex:
             fitts_toast.mostrar_toast(
                 self.view, f"ERROR AL CONSULTAR HISTORIAL EN MONGODB:\n{ex}", exito=False)
+
+    def _abrir_panel_super_tester(self):
+        if not self.datos_tester or self.datos_tester.get("rol") != "super_tester":
+            fitts_toast.mostrar_toast(self.view, "ACCESO EXCLUSIVO A SUPER TESTER", exito=False)
+            return
+
+        try:
+            dlg = DialogoPanelSuperTester(self.datos_tester, parent=self.view)
+            dlg.exec()
+            if hasattr(self.view, "configurar_sesion_tester"):
+                self.view.configurar_sesion_tester(self.datos_tester)
+        except Exception as exc:
+            fitts_toast.mostrar_toast(self.view, f"ERROR AL ABRIR PANEL SUPER TESTER:\n{exc}", exito=False)
 
     def _volver_al_inicio(self):
         if self.tareas:

@@ -60,6 +60,8 @@ class FittsNavigationController(QStackedWidget):
         # 4. Escuchar eventos de cambio de pantalla mediante pyqtSignal
         self.login_vm.solicitar_usuario.connect(self.ir_a_web_usuario)
         self.login_vm.solicitar_tester.connect(self.ir_a_web_tester)
+        if hasattr(self.login_vm, "tester_autenticado"):
+            self.login_vm.tester_autenticado.connect(self._on_tester_autenticado)
         self.login_vm.login_exitoso.connect(self.ir_a_web_usuario)
 
         self.web_tester_vm.volver_a_inicio.connect(self.ir_a_inicio)
@@ -67,6 +69,9 @@ class FittsNavigationController(QStackedWidget):
 
         # Iniciar en la pantalla de bienvenida
         self.ir_a_inicio()
+
+    def _on_tester_autenticado(self, datos_tester: dict):
+        self.ir_a_web_tester(datos_tester=datos_tester)
 
     def ir_a_inicio(self):
         """Cambia a la pantalla de Inicio / Bienvenida (Índice 0)."""
@@ -76,18 +81,18 @@ class FittsNavigationController(QStackedWidget):
         if app:
             app.setStyleSheet(ESTILO_BIENVENIDA)
 
-    def ir_a_web_tester(self):
+    def ir_a_web_tester(self, datos_tester=None):
         """Cambia a la pantalla de Tester Web (Índice 1) con navegador embebido."""
         self.setCurrentIndex(1)
         self.setWindowTitle("Fitts Lab — Módulo Tester")
         app = QApplication.instance()
         if app:
             app.setStyleSheet(ESTILO_APP)
-        QTimer.singleShot(0, self.web_tester_vm.arrancar)
+        QTimer.singleShot(0, lambda: self.web_tester_vm.arrancar(datos_tester=datos_tester))
 
-    def ir_a_tester(self):
+    def ir_a_tester(self, datos_tester=None):
         """Alias para ir a tester."""
-        self.ir_a_web_tester()
+        self.ir_a_web_tester(datos_tester=datos_tester)
 
     def ir_a_web_usuario(self, tareas=None, datos_usuario=None, conjunto_id=None, conjunto_nombre=""):
         """Cambia a la pantalla de Usuario Web (Índice 2) con navegador de pruebas."""

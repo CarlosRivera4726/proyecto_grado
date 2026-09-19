@@ -21,6 +21,10 @@ from config.theme import (
     ESTILO_DIALOGO, PRIMARIO, FONDO, CARD, BORDE, OSCURO, TEXTO, FUENTE, ERROR,
     qss_titulo, qss_subtitulo, qss_mensaje_card,
 )
+try:
+    import db.fitts_db as fitts_db
+except ImportError:
+    fitts_db = None
 
 ESTILO_BIENVENIDA = f"""
 QWidget#root {{
@@ -850,17 +854,232 @@ class RoleCard(QFrame):
         super().leaveEvent(event)
 
 
+class DialogoLoginTester(QDialog):
+    """
+    Diálogo de autenticación para el Tester.
+    Si no hay ningún tester registrado en MongoDB, habilita el formulario
+    de registro para el primer Super Tester (Super Administrador).
+    Si ya existen testers, solicita Usuario/Correo y Contraseña.
+    """
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Fitts Lab — Acceso Tester")
+        self.setStyleSheet(_ESTILO)
+        self.datos_tester = None
+        self._es_primer_registro = False
+
+        if fitts_db:
+            try:
+                total = fitts_db.contar_testers()
+                self._es_primer_registro = (total == 0)
+            except Exception:
+                self._es_primer_registro = False
+
+        if self._es_primer_registro:
+            self.setFixedSize(480, 520)
+            self._build_primer_super_tester()
+        else:
+            self.setFixedSize(440, 360)
+            self._build_login_estandar()
+
+    def _build_primer_super_tester(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 20, 28, 24)
+        lay.setSpacing(12)
+        _fila_back(lay, self.reject)
+
+        lbl_t = QLabel("Registro de Super Tester Inicial")
+        lbl_t.setStyleSheet(qss_titulo())
+        lbl_t.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(lbl_t)
+
+        lbl_s = QLabel(
+            "No hay evaluadores registrados en el sistema.\n"
+            "El primer usuario asumirá el rol de Super Administrador (super_tester)."
+        )
+        lbl_s.setStyleSheet(qss_subtitulo())
+        lbl_s.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl_s.setWordWrap(True)
+        lay.addWidget(lbl_s)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+        self.inp_nombre = QLineEdit()
+        self.inp_nombre.setPlaceholderText("Nombre completo")
+
+        self.inp_usuario = QLineEdit()
+        self.inp_usuario.setPlaceholderText("Nombre de usuario (ej: admin)")
+
+        self.inp_correo = QLineEdit()
+        self.inp_correo.setPlaceholderText("correo@unimayor.edu.co")
+
+        self.inp_pass1 = QLineEdit()
+        self.inp_pass1.setEchoMode(QLineEdit.EchoMode.Password)
+        self.inp_pass1.setPlaceholderText("Mínimo 4 caracteres")
+
+        self.inp_pass2 = QLineEdit()
+        self.inp_pass2.setEchoMode(QLineEdit.EchoMode.Password)
+        self.inp_pass2.setPlaceholderText("Repite la contraseña")
+
+        form.addRow("Nombre:", self.inp_nombre)
+        form.addRow("Usuario:", self.inp_usuario)
+        form.addRow("Correo:", self.inp_correo)
+        form.addRow("Contraseña:", self.inp_pass1)
+        form.addRow("Confirmar:", self.inp_pass2)
+
+        lay.addLayout(form)
+        lay.addStretch()
+
+        fila = QHBoxLayout()
+        fila.setSpacing(12)
+        btn_cancelar = QPushButton("Atrás")
+        btn_cancelar.setObjectName("sec")
+        btn_cancelar.clicked.connect(self.reject)
+
+        btn_crear = QPushButton("Crear Super Tester e Ingresar")
+        _suffix_avanzar(btn_crear)
+        btn_crear.clicked.connect(self._crear_super_tester_inicial)
+
+        fila.addWidget(btn_cancelar)
+        fila.addStretch()
+        fila.addWidget(btn_crear)
+        lay.addLayout(fila)
+
+    def _crear_super_tester_inicial(self):
+        usuario = self.inp_usuario.text().strip()
+        nombre = self.inp_nombre.text().strip()
+        correo = self.inp_correo.text().strip()
+        p1 = self.inp_pass1.text().strip()
+        p2 = self.inp_pass2.text().strip()
+
+        if not usuario:
+            fitts_toast.mostrar_toast(self, "DEBES INGRESAR UN NOMBRE DE USUARIO", exito=False)
+            return
+        if len(usuario) < 3:
+            fitts_toast.mostrar_toast(self, "EL USUARIO DEBE TENER AL MENOS 3 CARACTERES", exito=False)
+            return
+        if not p1 or len(p1) < 4:
+            fitts_toast.mostrar_toast(self, "LA CONTRASEÑA DEBE TENER AL MENOS 4 CARACTERES", exito=False)
+            return
+        if p1 != p2:
+            fitts_toast.mostrar_toast(self, "LAS CONTRASEÑAS NO COINCIDEN", exito=False)
+            return
+
+        if not fitts_db:
+            fitts_toast.mostrar_toast(self, "NO HAY CONEXIÓN A LA BASE DE DATOS", exito=False)
+            return
+
+        try:
+            doc = fitts_db.registrar_tester(
+                usuario=usuario,
+                contrasena=p1,
+                nombre=nombre,
+                correo=correo,
+                rol="super_tester",
+                creado_por="sistema"
+            )
+            self.datos_tester = doc
+            fitts_toast.mostrar_toast(self, f"¡BIENVENIDO SUPER TESTER @{usuario}!")
+            self.accept()
+        except Exception as exc:
+            fitts_toast.mostrar_toast(self, f"ERROR AL REGISTRAR:\n{exc}", exito=False)
+
+    def _build_login_estandar(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 20, 28, 24)
+        lay.setSpacing(12)
+        _fila_back(lay, self.reject)
+
+        lbl_t = QLabel("Inicio de Sesión — Tester")
+        lbl_t.setStyleSheet(qss_titulo())
+        lbl_t.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(lbl_t)
+
+        lbl_s = QLabel("Ingresa tus credenciales de evaluador para acceder:")
+        lbl_s.setStyleSheet(qss_subtitulo())
+        lbl_s.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(lbl_s)
+
+        form = QFormLayout()
+        form.setSpacing(12)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+        self.inp_usuario = QLineEdit()
+        self.inp_usuario.setPlaceholderText("Usuario o correo electrónico")
+
+        self.inp_password = QLineEdit()
+        self.inp_password.setEchoMode(QLineEdit.EchoMode.Password)
+        self.inp_password.setPlaceholderText("Contraseña")
+        self.inp_password.returnPressed.connect(self._iniciar_sesion)
+
+        form.addRow("Usuario / Correo:", self.inp_usuario)
+        form.addRow("Contraseña:", self.inp_password)
+
+        lay.addLayout(form)
+        lay.addStretch()
+
+        fila = QHBoxLayout()
+        fila.setSpacing(12)
+
+        btn_cancelar = QPushButton("Atrás")
+        btn_cancelar.setObjectName("sec")
+        btn_cancelar.clicked.connect(self.reject)
+
+        btn_entrar = QPushButton("Entrar")
+        _suffix_avanzar(btn_entrar)
+        btn_entrar.clicked.connect(self._iniciar_sesion)
+
+        fila.addWidget(btn_cancelar)
+        fila.addStretch()
+        fila.addWidget(btn_entrar)
+        lay.addLayout(fila)
+
+        self.inp_usuario.setFocus()
+
+    def _iniciar_sesion(self):
+        identificador = self.inp_usuario.text().strip()
+        contrasena = self.inp_password.text().strip()
+
+        if not identificador:
+            fitts_toast.mostrar_toast(self, "INGRESA TU USUARIO O CORREO", exito=False)
+            return
+        if not contrasena:
+            fitts_toast.mostrar_toast(self, "INGRESA TU CONTRASEÑA", exito=False)
+            return
+
+        if not fitts_db:
+            fitts_toast.mostrar_toast(self, "NO HAY CONEXIÓN A LA BASE DE DATOS", exito=False)
+            return
+
+        try:
+            doc = fitts_db.autenticar_tester(identificador, contrasena)
+            if not doc:
+                fitts_toast.mostrar_toast(self, "CREDENCIALES INCORRECTAS", exito=False)
+                return
+
+            self.datos_tester = doc
+            rol_txt = "Super Tester" if doc.get("rol") == "super_tester" else "Tester"
+            fitts_toast.mostrar_toast(self, f"SESIÓN INICIADA: {doc.get('nombre') or doc.get('usuario')} ({rol_txt})")
+            self.accept()
+        except Exception as exc:
+            fitts_toast.mostrar_toast(self, f"ERROR DE AUTENTICACIÓN:\n{exc}", exito=False)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 #  VISTA PRINCIPAL: FittsLoginView / Pantalla de Bienvenida
 # ─────────────────────────────────────────────────────────────────────────────
 class FittsLoginView(QWidget):
     tester_solicitado = pyqtSignal()
+    tester_autenticado = pyqtSignal(dict)
     usuario_solicitado = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("root")
         self.setStyleSheet(ESTILO_BIENVENIDA)
+        self.datos_tester_activo = None
         self._build_ui()
 
     def _build_ui(self):
@@ -906,7 +1125,7 @@ class FittsLoginView(QWidget):
         fila.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
         self.card_tester = RoleCard("TESTER")
-        self.card_tester.clicked.connect(self.tester_solicitado.emit)
+        self.card_tester.clicked.connect(self._on_click_tester)
         fila.addWidget(self.card_tester)
 
         self.card_usuario = RoleCard("USUARIO")
@@ -915,6 +1134,13 @@ class FittsLoginView(QWidget):
 
         panel_lay.addLayout(fila)
         root_lay.addWidget(panel)
+
+    def _on_click_tester(self):
+        dlg = DialogoLoginTester(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.datos_tester:
+            self.datos_tester_activo = dlg.datos_tester
+            self.tester_autenticado.emit(dlg.datos_tester)
+            self.tester_solicitado.emit()
 
 
 BienvenidaWindow = FittsLoginView

@@ -88,6 +88,7 @@ class FittsWebTesterView(QWidget):
     solicitar_editar_tarea = pyqtSignal(int)
     solicitar_exportar_y_guardar = pyqtSignal()
     solicitar_ver_resultados = pyqtSignal()
+    solicitar_panel_super_tester = pyqtSignal()
     solicitar_volver = pyqtSignal()
 
     def __init__(self, parent=None):
@@ -151,7 +152,7 @@ class FittsWebTesterView(QWidget):
 
         lbl_logo = QLabel()
         lbl_logo.setPixmap(icono_fitts().pixmap(44, 44))
-        lbl_logo.setStyleSheet("padding-right: 30px;")
+        lbl_logo.setStyleSheet("padding-right: 20px;")
         lay.addWidget(lbl_logo)
 
         # Herramientas principales
@@ -179,13 +180,90 @@ class FittsWebTesterView(QWidget):
         lay.addWidget(herramientas_w)
         lay.addStretch()
 
+        # Badge indicador de usuario/rol
+        self.lbl_usuario_tester = QLabel("👤 Tester")
+        self.lbl_usuario_tester.setStyleSheet(f"""
+            QLabel {{
+                background-color: {CARD};
+                color: {TEXTO};
+                border: 1px solid {BORDE};
+                border-radius: 6px;
+                padding: 6px 12px;
+                font-family: 'Inter';
+                font-size: 11px;
+                font-weight: 700;
+            }}
+        """)
+        lay.addWidget(self.lbl_usuario_tester)
+
+        # Botón para el panel administrativo (solo visible para super_tester)
+        self.btn_panel_super_tester = QPushButton("🛡️ Panel Super Tester")
+        self.btn_panel_super_tester.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {PRIMARIO};
+                color: #FFFFFF;
+                border: none;
+                border-radius: 6px;
+                padding: 8px 14px;
+                font-family: 'Inter';
+                font-size: 12px;
+                font-weight: 800;
+            }}
+            QPushButton:hover {{
+                background-color: {PRIMARIO_HOVER};
+            }}
+        """)
+        self.btn_panel_super_tester.setToolTip("Abrir panel de administración de testers y supervisión general")
+        self.btn_panel_super_tester.clicked.connect(self.solicitar_panel_super_tester.emit)
+        self.btn_panel_super_tester.hide()
+        lay.addWidget(self.btn_panel_super_tester)
+
         self.btn_ver_resultados = QPushButton("Resultados de usuarios")
-        self.btn_ver_resultados.setStyleSheet(qss_btn_primario())
+        self.btn_ver_resultados.setStyleSheet(qss_btn_secundario())
         self.btn_ver_resultados.setToolTip("Ver y exportar las pruebas y métricas realizadas por los usuarios en MongoDB")
         self.btn_ver_resultados.clicked.connect(self.solicitar_ver_resultados.emit)
         lay.addWidget(self.btn_ver_resultados)
 
         return barra
+
+    def configurar_sesion_tester(self, datos_tester: dict = None):
+        """Ajusta la visibilidad de controles y badges según el rol autenticado."""
+        datos = datos_tester or {}
+        usuario = datos.get("usuario", "Tester")
+        nombre = datos.get("nombre") or usuario
+        rol = datos.get("rol", "tester")
+        es_super = (rol == "super_tester")
+
+        if es_super:
+            self.lbl_usuario_tester.setText(f"🛡️ Super Tester: {nombre}")
+            self.lbl_usuario_tester.setStyleSheet(f"""
+                QLabel {{
+                    background-color: #EFF6FF;
+                    color: {PRIMARIO};
+                    border: 1px solid {PRIMARIO};
+                    border-radius: 6px;
+                    padding: 6px 12px;
+                    font-family: 'Inter';
+                    font-size: 11px;
+                    font-weight: 800;
+                }}
+            """)
+            self.btn_panel_super_tester.show()
+        else:
+            self.lbl_usuario_tester.setText(f"👤 Tester: {nombre}")
+            self.lbl_usuario_tester.setStyleSheet(f"""
+                QLabel {{
+                    background-color: {CARD};
+                    color: {TEXTO_SEC};
+                    border: 1px solid {BORDE};
+                    border-radius: 6px;
+                    padding: 6px 12px;
+                    font-family: 'Inter';
+                    font-size: 11px;
+                    font-weight: 700;
+                }}
+            """)
+            self.btn_panel_super_tester.hide()
 
     def _crear_panel_lateral(self) -> QWidget:
         panel = QFrame()
