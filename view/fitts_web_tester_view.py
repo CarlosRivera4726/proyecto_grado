@@ -89,6 +89,7 @@ class FittsWebTesterView(QWidget):
     solicitar_exportar_y_guardar = pyqtSignal()
     solicitar_ver_resultados = pyqtSignal()
     solicitar_panel_super_tester = pyqtSignal()
+    solicitar_iniciar_prueba = pyqtSignal()
     solicitar_volver = pyqtSignal()
 
     def __init__(self, parent=None):
@@ -180,21 +181,18 @@ class FittsWebTesterView(QWidget):
         lay.addWidget(herramientas_w)
         lay.addStretch()
 
-        # Badge indicador de usuario/rol
-        self.lbl_usuario_tester = QLabel("👤 Tester")
-        self.lbl_usuario_tester.setStyleSheet(f"""
-            QLabel {{
-                background-color: {CARD};
-                color: {TEXTO};
-                border: 1px solid {BORDE};
-                border-radius: 6px;
-                padding: 6px 12px;
-                font-family: 'Inter';
-                font-size: 11px;
-                font-weight: 700;
-            }}
-        """)
-        lay.addWidget(self.lbl_usuario_tester)
+        # Botón para iniciar o importar prueba en cualquier momento
+        self.btn_iniciar_prueba = QPushButton("📋 Iniciar / Cargar prueba")
+        self.btn_iniciar_prueba.setStyleSheet(qss_btn_secundario())
+        self.btn_iniciar_prueba.setToolTip("Registrar una nueva prueba web o importar un conjunto existente")
+        self.btn_iniciar_prueba.clicked.connect(self.solicitar_iniciar_prueba.emit)
+        lay.addWidget(self.btn_iniciar_prueba)
+
+        self.btn_ver_resultados = QPushButton("Resultados de usuarios")
+        self.btn_ver_resultados.setStyleSheet(qss_btn_secundario())
+        self.btn_ver_resultados.setToolTip("Ver y exportar las pruebas y métricas realizadas por los usuarios en MongoDB")
+        self.btn_ver_resultados.clicked.connect(self.solicitar_ver_resultados.emit)
+        lay.addWidget(self.btn_ver_resultados)
 
         # Botón para el panel administrativo (solo visible para super_tester)
         self.btn_panel_super_tester = QPushButton("🛡️ Panel Super Tester")
@@ -218,11 +216,21 @@ class FittsWebTesterView(QWidget):
         self.btn_panel_super_tester.hide()
         lay.addWidget(self.btn_panel_super_tester)
 
-        self.btn_ver_resultados = QPushButton("Resultados de usuarios")
-        self.btn_ver_resultados.setStyleSheet(qss_btn_secundario())
-        self.btn_ver_resultados.setToolTip("Ver y exportar las pruebas y métricas realizadas por los usuarios en MongoDB")
-        self.btn_ver_resultados.clicked.connect(self.solicitar_ver_resultados.emit)
-        lay.addWidget(self.btn_ver_resultados)
+        # Badge indicador de usuario/rol
+        self.lbl_usuario_tester = QLabel("👤 Tester")
+        self.lbl_usuario_tester.setStyleSheet(f"""
+            QLabel {{
+                background-color: {CARD};
+                color: {TEXTO};
+                border: 1px solid {BORDE};
+                border-radius: 6px;
+                padding: 6px 12px;
+                font-family: 'Inter';
+                font-size: 11px;
+                font-weight: 700;
+            }}
+        """)
+        lay.addWidget(self.lbl_usuario_tester)
 
         return barra
 

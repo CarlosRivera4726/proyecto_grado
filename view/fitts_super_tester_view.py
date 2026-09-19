@@ -177,7 +177,7 @@ class DialogoPanelSuperTester(QDialog):
 
         nombre_sup = self.super_tester.get("nombre") or self.usuario_actual
         lbl_sub = QLabel(f"Sesión activa: {nombre_sup} (@{self.usuario_actual}) — Rol: Super Tester")
-        lbl_sub.setStyleSheet(f"color:{C['primario']}; font-size:12px; font-weight:700;")
+        lbl_sub.setStyleSheet(f"color:{PRIMARIO}; font-size:12px; font-weight:700;")
         titulos_box.addWidget(lbl_sub)
         header.addLayout(titulos_box)
 
@@ -452,7 +452,7 @@ class DialogoPanelSuperTester(QDialog):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 if col == 3:
                     if es_super:
-                        item.setForeground(QColor(C['primario']))
+                        item.setForeground(QColor(PRIMARIO))
                         f = item.font()
                         f.setBold(True)
                         item.setFont(f)

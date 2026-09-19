@@ -94,9 +94,18 @@ class FittsWebTesterViewModel(QObject):
         if hasattr(self.view, "configurar_sesion_tester"):
             self.view.configurar_sesion_tester(self.datos_tester)
 
-        self._mostrar_dialogo_inicio()
+        # Para el Super Tester, no forzar este diálogo de inicio;
+        # se accede directamente al entorno y puede abrirlo cuando desee con "📋 Iniciar / Cargar prueba".
+        if self.datos_tester.get("rol") == "super_tester":
+            self._navegar_a_url("https://www.google.com")
+            return
 
-    def _mostrar_dialogo_inicio(self):
+        self._mostrar_dialogo_inicio(forzar_salida_al_cerrar=True)
+
+    def _mostrar_dialogo_inicio(self, forzar_salida_al_cerrar=None):
+        if forzar_salida_al_cerrar is None:
+            forzar_salida_al_cerrar = (self.datos_tester.get("rol") != "super_tester")
+
         if not hasattr(fitts_login_view, "DialogInicioTester"):
             url_inicial = "https://www.google.com"
             self._navegar_a_url(url_inicial)
@@ -106,7 +115,8 @@ class FittsWebTesterViewModel(QObject):
             dlg = fitts_login_view.DialogInicioTester(self.view)
             resultado = dlg.exec()
             if resultado == QDialog.DialogCode.Rejected or dlg.eleccion is None:
-                self._volver_al_inicio()
+                if forzar_salida_al_cerrar:
+                    self._volver_al_inicio()
                 return
             if dlg.eleccion == "importar":
                 if self._cargar_conjunto_inicio():
@@ -179,6 +189,10 @@ class FittsWebTesterViewModel(QObject):
             self.view.solicitar_ver_resultados.connect(self._abrir_historial_resultados)
         if hasattr(self.view, "solicitar_panel_super_tester"):
             self.view.solicitar_panel_super_tester.connect(self._abrir_panel_super_tester)
+        if hasattr(self.view, "solicitar_iniciar_prueba"):
+            self.view.solicitar_iniciar_prueba.connect(
+                lambda: self._mostrar_dialogo_inicio(forzar_salida_al_cerrar=False)
+            )
         self.view.solicitar_volver.connect(self._volver_al_inicio)
 
     def _navegar_a_url(self, url: str):

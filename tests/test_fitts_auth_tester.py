@@ -179,6 +179,55 @@ class TestFittsAuthTester(unittest.TestCase):
         resultado = fitts_db.eliminar_tester("admin_solitario")
         self.assertTrue(resultado)
 
+    def test_super_tester_no_fuerza_dialogo_inicio_y_permite_cancelar_sin_salir(self):
+        """Para el Super Tester, no debe obligarse el diálogo al arrancar, y si se abre y cancela, no debe expulsar."""
+        from viewmodel.fitts_web_tester_vm import FittsWebTesterViewModel
+
+        mock_view = MagicMock()
+        with patch("viewmodel.fitts_web_tester_vm.QWebChannel"):
+            vm = FittsWebTesterViewModel(mock_view)
+
+        with patch.object(vm, "_mostrar_dialogo_inicio") as mock_dialogo, \
+             patch.object(vm, "_navegar_a_url") as mock_navegar:
+
+            # Caso 1: Super Tester arranca
+            datos_super = {"usuario": "carlos", "rol": "super_tester", "nombre": "Carlos"}
+            vm.arrancar(datos_tester=datos_super)
+
+            # No debe llamar al diálogo obligatorio
+            mock_dialogo.assert_not_called()
+            mock_navegar.assert_called_with("https://www.google.com")
+            mock_view.configurar_sesion_tester.assert_called_with(datos_super)
+
+        # Caso 2: Si abre el diálogo posteriormente y lo cancela, no llama a _volver_al_inicio()
+        with patch("view.fitts_login_view.DialogInicioTester") as mock_dlg_cls, \
+             patch.object(vm, "_volver_al_inicio") as mock_volver:
+            mock_dlg_instance = MagicMock()
+            mock_dlg_instance.exec.return_value = 0  # Rejected
+            mock_dlg_instance.eleccion = None
+            mock_dlg_cls.return_value = mock_dlg_instance
+
+            # Abrir diálogo voluntariamente
+            vm._mostrar_dialogo_inicio(forzar_salida_al_cerrar=False)
+            mock_volver.assert_not_called()
+
+    def test_instanciar_panel_super_tester_sin_errores(self):
+        """Verifica que el panel de administración de Super Tester se instancie y cargue sin KeyError ni fallos de QSS."""
+        from PyQt6.QtWidgets import QApplication
+        from view.fitts_super_tester_view import DialogoPanelSuperTester
+
+        app = QApplication.instance() or QApplication([])
+
+        fitts_db.registrar_tester("carlos", "admin123", "Carlos Rivera", "carlos@unimayor.edu.co")
+        datos_super = {"usuario": "carlos", "rol": "super_tester", "nombre": "Carlos Rivera"}
+
+        with patch("db.fitts_db.listar_conjuntos_resumen", return_value=[]), \
+             patch("db.fitts_db.listar_sesiones_resultados", return_value=[]):
+            panel = DialogoPanelSuperTester(datos_super)
+            self.assertEqual(panel.usuario_actual, "carlos")
+            self.assertEqual(panel.tabla_testers.rowCount(), 1)
+            panel.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -78,6 +78,7 @@ C = dict(
     borde        = BORDE,
     borde_fuerte = BORDE_FUERTE,
     # Marca / acciones
+    primario     = PRIMARIO,
     azul         = PRIMARIO,
     azul_h       = PRIMARIO_HOVER,
     azul_claro   = AZUL_TINTE,
