@@ -66,6 +66,8 @@ class TestFittsWeb(unittest.TestCase):
         """Verifica que los scripts inyectables de JS estén definidos y contengan funciones clave."""
         self.assertIn("fittsSetMode", JS_TESTER_INSPECTOR)
         self.assertIn("getCssSelector", JS_TESTER_INSPECTOR)
+        self.assertIn("fittsLoadTaskForEdit", JS_TESTER_INSPECTOR)
+        self.assertIn("fittsRenderFeedback", JS_TESTER_INSPECTOR)
         self.assertIn("fittsArmTask", JS_USUARIO_RUNNER)
         self.assertIn("data-fitts-target", JS_USUARIO_RUNNER)
         self.assertIn("QWebChannel", QWEBCHANNEL_JS)
@@ -73,3 +75,4 @@ class TestFittsWeb(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

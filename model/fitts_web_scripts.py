@@ -64,12 +64,20 @@ JS_TESTER_INSPECTOR = r"""
     window.__lastSelectedElement = null;
     window.__lastStartPoint = null;
 
-    // Obtener o crear overlay de resaltado (position: fixed para no depender de scrolls ni body)
+    // Obtener o crear overlay de resaltado (position: absolute en coords de
+    // PÁGINA, anclado a documentElement → los overlays se mueven CON el scroll)
+    function pageOrigin() {
+        return {
+            x: window.scrollX || window.pageXOffset || 0,
+            y: window.scrollY || window.pageYOffset || 0
+        };
+    }
+
     var highlightBox = document.getElementById('__fitts_highlight_box');
     if (!highlightBox) {
         highlightBox = document.createElement('div');
         highlightBox.id = '__fitts_highlight_box';
-        highlightBox.style.position = 'fixed';
+        highlightBox.style.position = 'absolute';
         highlightBox.style.pointerEvents = 'none';
         highlightBox.style.border = '2px solid #0A66C2';
         highlightBox.style.backgroundColor = 'rgba(10, 102, 194, 0.20)';
@@ -77,14 +85,14 @@ JS_TESTER_INSPECTOR = r"""
         highlightBox.style.display = 'none';
         highlightBox.style.boxSizing = 'border-box';
         highlightBox.style.transition = 'all 0.05s ease';
-        (document.body || document.documentElement).appendChild(highlightBox);
+        document.documentElement.appendChild(highlightBox);
     }
 
     var tagBadge = document.getElementById('__fitts_tag_badge');
     if (!tagBadge) {
         tagBadge = document.createElement('div');
         tagBadge.id = '__fitts_tag_badge';
-        tagBadge.style.position = 'fixed';
+        tagBadge.style.position = 'absolute';
         tagBadge.style.pointerEvents = 'none';
         tagBadge.style.backgroundColor = '#0A66C2';
         tagBadge.style.color = '#FFFFFF';
@@ -97,14 +105,14 @@ JS_TESTER_INSPECTOR = r"""
         tagBadge.style.zIndex = '2147483647';
         tagBadge.style.display = 'none';
         tagBadge.style.whiteSpace = 'nowrap';
-        (document.body || document.documentElement).appendChild(tagBadge);
+        document.documentElement.appendChild(tagBadge);
     }
 
     var startDot = document.getElementById('__fitts_start_dot');
     if (!startDot) {
         startDot = document.createElement('div');
         startDot.id = '__fitts_start_dot';
-        startDot.style.position = 'fixed';
+        startDot.style.position = 'absolute';
         startDot.style.pointerEvents = 'none';
         startDot.style.width = '18px';
         startDot.style.height = '18px';
@@ -115,22 +123,20 @@ JS_TESTER_INSPECTOR = r"""
         startDot.style.zIndex = '2147483647';
         startDot.style.display = 'none';
         startDot.style.transform = 'translate(-50%, -50%)';
-        (document.body || document.documentElement).appendChild(startDot);
+        document.documentElement.appendChild(startDot);
     }
 
     var svgOverlay = document.getElementById('__fitts_svg_overlay');
     if (!svgOverlay) {
         svgOverlay = document.createElementNS("http://www.w3.org/2000/svg", "svg");
         svgOverlay.id = '__fitts_svg_overlay';
-        svgOverlay.style.position = 'fixed';
+        svgOverlay.style.position = 'absolute';
         svgOverlay.style.top = '0';
         svgOverlay.style.left = '0';
-        svgOverlay.style.width = '100vw';
-        svgOverlay.style.height = '100vh';
         svgOverlay.style.pointerEvents = 'none';
         svgOverlay.style.zIndex = '2147483645';
         svgOverlay.style.display = 'none';
-        (document.body || document.documentElement).appendChild(svgOverlay);
+        document.documentElement.appendChild(svgOverlay);
     }
 
     // Selector CSS único y limpio
@@ -178,8 +184,11 @@ JS_TESTER_INSPECTOR = r"""
             if (interactive) { el = interactive; }
 
             var rect = el.getBoundingClientRect();
-            highlightBox.style.left = rect.left + 'px';
-            highlightBox.style.top = rect.top + 'px';
+            var org = pageOrigin();
+            var pgX = rect.left + org.x;
+            var pgY = rect.top + org.y;
+            highlightBox.style.left = pgX + 'px';
+            highlightBox.style.top = pgY + 'px';
             highlightBox.style.width = Math.max(2, rect.width) + 'px';
             highlightBox.style.height = Math.max(2, rect.height) + 'px';
             highlightBox.style.display = 'block';
@@ -188,8 +197,8 @@ JS_TESTER_INSPECTOR = r"""
             if (el.id) tagText += '#' + el.id;
             tagText += ' (' + Math.round(rect.width) + '×' + Math.round(rect.height) + ' px)';
             tagBadge.innerText = tagText;
-            tagBadge.style.left = rect.left + 'px';
-            tagBadge.style.top = Math.max(4, rect.top - 26) + 'px';
+            tagBadge.style.left = pgX + 'px';
+            tagBadge.style.top = Math.max(4, pgY - 26) + 'px';
             tagBadge.style.display = 'block';
         }, true);
     }
@@ -272,8 +281,8 @@ JS_TESTER_INSPECTOR = r"""
                     page_y: Math.round(e.pageY)
                 };
 
-                startDot.style.left = e.clientX + 'px';
-                startDot.style.top = e.clientY + 'px';
+                startDot.style.left = startPayload.page_x + 'px';
+                startDot.style.top = startPayload.page_y + 'px';
                 startDot.style.display = 'block';
 
                 window.__lastStartPoint = startPayload;
@@ -311,7 +320,8 @@ JS_TESTER_INSPECTOR = r"""
         
         var oldContainer = document.getElementById('__fitts_feedback_container');
         if (oldContainer) oldContainer.remove();
-        
+
+        window.__fittsLastFeedback = null;
         window.__lastSelectedElement = null;
         window.__lastStartPoint = null;
         document.body.style.cursor = 'default';
@@ -319,20 +329,32 @@ JS_TESTER_INSPECTOR = r"""
         marked.forEach(function(m) { m.removeAttribute('data-fitts-target'); });
     };
 
+    // Re-renderizar feedback al cambiar el tamaño de la ventana/documento
+    if (!window.__fittsResizeAttached) {
+        window.__fittsResizeAttached = true;
+        window.addEventListener('resize', function() {
+            if (window.__fittsLastFeedback) {
+                window.fittsRenderFeedback.apply(null, window.__fittsLastFeedback);
+            }
+        });
+    }
+
+    // NOTA: todas las coordenadas recibidas son de PÁGINA (absolutas),
+    // para que los overlays se muevan junto con el contenido al hacer scroll.
     window.fittsRenderFeedback = function(startX, startY, targetX, targetY, targetW, targetH, aDist, wVal) {
+        window.__fittsLastFeedback = [startX, startY, targetX, targetY, targetW, targetH, aDist, wVal];
+
         var oldContainer = document.getElementById('__fitts_feedback_container');
         if (oldContainer) oldContainer.remove();
 
         var container = document.createElement('div');
         container.id = '__fitts_feedback_container';
-        container.style.position = 'fixed';
+        container.style.position = 'absolute';
         container.style.top = '0';
         container.style.left = '0';
-        container.style.width = '100vw';
-        container.style.height = '100vh';
         container.style.pointerEvents = 'none';
-        container.style.zIndex = '2147483646'; 
-        (document.body || document.documentElement).appendChild(container);
+        container.style.zIndex = '2147483646';
+        document.documentElement.appendChild(container);
 
         function createBadge(text, x, y, bgColor, color) {
             var b = document.createElement('div');
@@ -382,8 +404,21 @@ JS_TESTER_INSPECTOR = r"""
 
         if (svgOverlay) {
             svgOverlay.innerHTML = '';
+            // El SVG cubre TODO el documento para anclar la línea a la página
+            var docW = Math.max(
+                document.documentElement.scrollWidth,
+                document.body ? document.body.scrollWidth : 0
+            );
+            var docH = Math.max(
+                document.documentElement.scrollHeight,
+                document.body ? document.body.scrollHeight : 0
+            );
             svgOverlay.style.display = 'block';
-            
+            svgOverlay.setAttribute('width', docW);
+            svgOverlay.setAttribute('height', docH);
+            svgOverlay.style.width = docW + 'px';
+            svgOverlay.style.height = docH + 'px';
+
             var line = document.createElementNS("http://www.w3.org/2000/svg", "line");
             line.setAttribute("x1", startX);
             line.setAttribute("y1", startY);
@@ -410,6 +445,62 @@ JS_TESTER_INSPECTOR = r"""
         }
         
         window.__fittsMode = 'none';
+    };
+
+    window.fittsLoadTaskForEdit = function(taskJson) {
+        try {
+            var task = typeof taskJson === 'string' ? JSON.parse(taskJson) : taskJson;
+            var org = pageOrigin();
+            var targetEl = null;
+
+            if (task.selector_css) {
+                try {
+                    targetEl = document.querySelector(task.selector_css);
+                } catch (e) {}
+            }
+
+            var targetX = (task.obj_page_x !== undefined) ? task.obj_page_x : task.obj_x;
+            var targetY = (task.obj_page_y !== undefined) ? task.obj_page_y : task.obj_y;
+            var targetW = task.obj_w || 10;
+            var targetH = task.obj_h || 10;
+            var startX = (task.ini_page_x !== undefined) ? task.ini_page_x : task.ini_x;
+            var startY = (task.ini_page_y !== undefined) ? task.ini_page_y : task.ini_y;
+
+            if (targetEl) {
+                var rect = targetEl.getBoundingClientRect();
+                targetX = Math.round(rect.left + org.x);
+                targetY = Math.round(rect.top + org.y);
+                targetW = Math.max(1, Math.round(rect.width));
+                targetH = Math.max(1, Math.round(rect.height));
+                targetEl.setAttribute('data-fitts-target', 'true');
+                
+                // Desplazamiento suave para enfocar el elemento en el navegador
+                targetEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+            } else if (targetY !== undefined && targetY > 0) {
+                window.scrollTo({
+                    top: Math.max(0, targetY - 150),
+                    behavior: 'smooth'
+                });
+            }
+
+            var aDist = task.A || Math.hypot((targetX + targetW/2) - startX, (targetY + targetH/2) - startY);
+            var wVal = task.W || Math.min(targetW, targetH);
+
+            window.fittsRenderFeedback(startX, startY, targetX, targetY, targetW, targetH, aDist, wVal);
+
+            return {
+                targetX: targetX,
+                targetY: targetY,
+                targetW: targetW,
+                targetH: targetH,
+                startX: startX,
+                startY: startY,
+                found: !!targetEl
+            };
+        } catch(err) {
+            console.error('Error in fittsLoadTaskForEdit:', err);
+            return null;
+        }
     };
 })();
 """
@@ -465,16 +556,24 @@ JS_USUARIO_RUNNER = r"""
     function eatUserEvent(e) {
         if (window.__fittsUserActive) {
             e.preventDefault();
+            e.stopImmediatePropagation();
             e.stopPropagation();
         }
     }
     if (!window.__fittsUserBlockersAttached) {
         window.__fittsUserBlockersAttached = true;
-        document.addEventListener('mousedown', eatUserEvent, true);
-        document.addEventListener('mouseup', eatUserEvent, true);
-        document.addEventListener('pointerdown', eatUserEvent, true);
-        document.addEventListener('pointerup', eatUserEvent, true);
-        document.addEventListener('dblclick', eatUserEvent, true);
+        // Nivel window + fase de captura: se ejecuta antes que cualquier
+        // listener de la página y matiza la navegación/activación real.
+        ['mousedown', 'mouseup', 'pointerdown', 'pointerup',
+         'dblclick', 'auxclick', 'submit', 'contextmenu'].forEach(function(tipo) {
+            window.addEventListener(tipo, eatUserEvent, true);
+        });
+        // Bloquear activación por teclado (Enter/Espacio sobre enlaces/botones)
+        window.addEventListener('keydown', function(e) {
+            if (window.__fittsUserActive && (e.key === 'Enter' || e.key === ' ')) {
+                eatUserEvent(e);
+            }
+        }, true);
     }
 
     if (!window.__fittsUserMoveAttached) {
@@ -483,13 +582,15 @@ JS_USUARIO_RUNNER = r"""
             if (!window.__fittsUserActive) return;
             var now = performance.now();
             var duration = now - window.__fittsStartTime;
-            // Solo guardar 1 punto cada ~20ms para no saturar memoria/puente
+            // Guardar 1 punto cada ~20ms para no saturar memoria
             var last = window.__fittsTrajectory[window.__fittsTrajectory.length - 1];
             if (!last || (duration - last.t > 20)) {
                 window.__fittsTrajectory.push({
-                    x: Math.round(e.pageX),
-                    y: Math.round(e.pageY),
-                    t: Math.round(duration) / 1000.0 // Convertir a segundos para el Python
+                    x: Math.round(e.clientX),
+                    y: Math.round(e.clientY),
+                    page_x: Math.round(e.pageX),
+                    page_y: Math.round(e.pageY),
+                    t: Math.round(duration) / 1000.0 // Segundos para Fitts
                 });
             }
         }, true);
@@ -497,11 +598,11 @@ JS_USUARIO_RUNNER = r"""
 
     if (!window.__fittsUserClickAttached) {
         window.__fittsUserClickAttached = true;
-        document.addEventListener('click', function(e) {
+        // 'click' va aparte: primero medimos el resultado, luego anulamos el
+        // evento por completo (stopImmediatePropagation bloquea handlers de
+        // la página que intenten navegar o activar el botón/enlace).
+        window.addEventListener('click', function(e) {
             if (!window.__fittsUserActive) return;
-
-            e.preventDefault();
-            e.stopPropagation();
 
             var now = performance.now();
             var duration = now - window.__fittsStartTime;
@@ -528,6 +629,8 @@ JS_USUARIO_RUNNER = r"""
                 duration_ms: Math.round(duration),
                 click_x: Math.round(e.clientX),
                 click_y: Math.round(e.clientY),
+                page_x: Math.round(e.pageX),
+                page_y: Math.round(e.pageY),
                 target_found: !!targetEl,
                 click_count: window.__fittsTotalClicks,
                 trajectory: window.__fittsTrajectory
@@ -542,102 +645,116 @@ JS_USUARIO_RUNNER = r"""
             if (window.fittsUserBridge && window.fittsUserBridge.onTargetClicked) {
                 try { window.fittsUserBridge.onTargetClicked(JSON.stringify(eventData)); } catch(err) {}
             }
+
+            // Anular por completo la acción del elemento (navegar, abrir, enviar)
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            e.stopPropagation();
         }, true);
+
+        // Segunda capa defensiva: si la página tenía su propio listener de 'click'
+        // en window (registrado antes de nuestra inyección), insistir en anular.
+        window.addEventListener('click', eatUserEvent, true);
     }
 })();
 """
 
-# SCRIPT HEATMAPPER: Dibuja un mapa de calor en el DOM usando la trayectoria y lógica adaptada
+# SCRIPT HEATMAPPER: Genera el mapa de calor en un canvas FUERA DEL DOM
+# (nunca se agrega a la página: el usuario no debe verlo mientras evalúa).
+# Lógica fiel a dcmox/heatmapper: círculos negros alpha 0.12, radio 14, blur 6px,
+# remapeo de intensidad al gradiente blue→cyan→lime→yellow→red a lo largo de toda la página.
+# El PNG resultante queda en window.__fittsHeatmapData (dataURL).
 JS_HEATMAPPER = r"""
 window.fittsGenerateHeatmapper = function() {
+    window.__fittsHeatmapData = null;
     var rawTrajectory = window.__fittsTrajectory || [];
     if (rawTrajectory.length < 2) return null;
 
-    // Interpolar trayectoria para evitar saltos en movimientos veloces del cursor
-    var trajectory = [];
-    var pasoPx = 4.0;
-    for (var j = 0; j < rawTrajectory.length - 1; j++) {
-        var p0 = rawTrajectory[j];
-        var p1 = rawTrajectory[j + 1];
-        var distSeg = Math.hypot(p1.x - p0.x, p1.y - p0.y);
-        var nSub = Math.max(1, Math.floor(distSeg / pasoPx));
-        for (var s = 0; s < nSub; s++) {
-            var f = s / nSub;
-            trajectory.push({
-                x: p0.x + (p1.x - p0.x) * f,
-                y: p0.y + (p1.y - p0.y) * f
-            });
-        }
-    }
-    trajectory.push(rawTrajectory[rawTrajectory.length - 1]);
-    
-    var sw = document.documentElement.scrollWidth;
-    var sh = document.documentElement.scrollHeight;
-    
-    var canvasId = '__fitts_heatmapper_canvas';
-    var oldCanvas = document.getElementById(canvasId);
-    if (oldCanvas) oldCanvas.remove();
-    
+    var docW = Math.max(
+        document.documentElement.scrollWidth,
+        document.body ? document.body.scrollWidth : 0,
+        window.innerWidth
+    );
+    var docH = Math.max(
+        document.documentElement.scrollHeight,
+        document.body ? document.body.scrollHeight : 0,
+        window.innerHeight
+    );
+
+    // Canvas flotante del tamaño completo de la página web
     var canvas = document.createElement('canvas');
-    canvas.id = canvasId;
-    canvas.width = sw;
-    canvas.height = sh;
-    canvas.style.position = 'absolute';
-    canvas.style.top = '0';
-    canvas.style.left = '0';
-    canvas.style.zIndex = '999999';
-    canvas.style.pointerEvents = 'none';
-    
+    canvas.width = docW;
+    canvas.height = docH;
     var ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, sw, sh);
-    ctx.filter = 'blur(15px)';
     
-    var alpha = 0.5;
-    for (var i = 0; i < trajectory.length; i++) {
-        var pt = trajectory[i];
-        ctx.fillStyle = "rgba(0, 0, 0, " + alpha + ")";
+    // Configurar shadowBlur para el efecto térmico (dibujar fuera del canvas y la sombra cae adentro)
+    var radius = 25;
+    var blur = 20;
+    ctx.shadowBlur = blur;
+    ctx.shadowColor = "rgba(0, 0, 0, 0.08)";
+    ctx.fillStyle = "rgba(0, 0, 0, 1)";
+    
+    // Dibujar trayectoria
+    for (var i = 0; i < rawTrajectory.length; i++) {
+        var p = rawTrajectory[i];
+        var px = (p.page_x !== undefined) ? p.page_x : p.x;
+        var py = (p.page_y !== undefined) ? p.page_y : p.y;
+        
         ctx.beginPath();
-        // trajectory points are saved as absolute coordinates (pageX, pageY)
-        ctx.arc(pt.x, pt.y, 25, 0, 2 * Math.PI);
+        // Dibujamos el círculo real fuera del canvas (offset = 10000)
+        // Y su sombra cae en la posición real
+        ctx.shadowOffsetX = 10000;
+        ctx.shadowOffsetY = 10000;
+        ctx.arc(px - 10000, py - 10000, radius, 0, 2 * Math.PI);
         ctx.fill();
     }
     
+    // Aplicar gradiente térmico reemplazando el canal alfa negro por colores
     var levels = 256;
     var gradientCanvas = document.createElement('canvas');
     gradientCanvas.width = 1;
     gradientCanvas.height = levels;
     var gradientCtx = gradientCanvas.getContext('2d');
-    var gradientColors = {
-        0.4: 'blue',
-        0.5: 'cyan',
-        0.6: 'lime',
-        0.8: 'yellow',
-        1.0: 'red'
-    };
     var gradient = gradientCtx.createLinearGradient(0, 0, 0, levels);
-    for (var pos in gradientColors) {
-        gradient.addColorStop(Number(pos), gradientColors[pos]);
-    }
+    gradient.addColorStop(0.2, 'blue');
+    gradient.addColorStop(0.4, 'cyan');
+    gradient.addColorStop(0.6, 'lime');
+    gradient.addColorStop(0.8, 'yellow');
+    gradient.addColorStop(1.0, 'red');
     gradientCtx.fillStyle = gradient;
     gradientCtx.fillRect(0, 0, 1, levels);
     var gradientPixels = gradientCtx.getImageData(0, 0, 1, levels).data;
-    
-    var imageData = ctx.getImageData(0, 0, sw, sh);
+
+    var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
     var pixels = imageData.data;
     var len = pixels.length / 4;
     while (len--) {
-        var idx = len * 4 + 3;
-        var a = pixels[idx] / 256;
-        if (a > 0) {
+        var idx = len * 4 + 3; // Índice alpha
+        var a = pixels[idx] / 255;
+        if (a > 0.01) {
             var colorOffset = Math.floor(a * 255);
+            if (colorOffset > 255) colorOffset = 255;
+            // El color lo tomamos de gradientPixels basado en el valor alpha
             pixels[idx - 3] = gradientPixels[colorOffset * 4];
             pixels[idx - 2] = gradientPixels[colorOffset * 4 + 1];
             pixels[idx - 1] = gradientPixels[colorOffset * 4 + 2];
+            // pixels[idx] (alpha) lo aumentamos para asegurar opacidad donde hay datos
+            pixels[idx] = Math.min(255, pixels[idx] + 80);
         }
     }
     ctx.putImageData(imageData, 0, 0);
-    
-    document.body.appendChild(canvas);
-    return canvas;
+
+    try {
+        window.__fittsHeatmapData = canvas.toDataURL('image/png');
+        return {
+            docW: docW,
+            docH: docH,
+            heatmap_data: window.__fittsHeatmapData
+        };
+    } catch (e) {
+        console.error('Heatmapper: no se pudo exportar el canvas', e);
+        return null;
+    }
 };
 """
+

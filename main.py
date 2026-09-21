@@ -27,18 +27,44 @@ except ImportError:
 
 
 from PyQt6.QtWidgets import QApplication
-from PyQt6.QtGui import QFont
+from PyQt6.QtGui import QFont, QFontDatabase
 
 from view.fitts_icono import icono_fitts
 from model.fitts_model import FittsModel
 from viewmodel.fitts_navigation import FittsNavigationController
 
 
+def _registrar_fuentes():
+    """Registra la familia Inter (empaquetada en assets/fonts) para que QSS
+    y QFont la resuelvan siempre, sin depender del sistema operativo."""
+    dir_fuentes = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "fonts")
+    if not os.path.isdir(dir_fuentes):
+        return
+    for nombre in os.listdir(dir_fuentes):
+        if nombre.lower().endswith((".otf", ".ttf")):
+            QFontDatabase.addApplicationFont(os.path.join(dir_fuentes, nombre))
+
+
+def _precalentar_mongo():
+    """Abre la conexión a MongoDB en segundo plano para que el primer
+    login/carga no pague el costo de DNS SRV + TLS + creación de índices."""
+    import threading
+    def _worker():
+        try:
+            import db.fitts_db as fitts_db
+            fitts_db.conectar()
+        except Exception:
+            pass
+    threading.Thread(target=_worker, daemon=True).start()
+
+
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName("Fitts Lab")
     app.setWindowIcon(icono_fitts())
+    _registrar_fuentes()
     app.setFont(QFont("Inter", 10))
+    _precalentar_mongo()
 
     # 1. Capa de Modelo / Datos matemáticos
     modelo_global = FittsModel()

@@ -190,18 +190,25 @@ def eliminar_tester(usuario_o_id: str) -> bool:
 
 def listar_conjuntos_resumen() -> list:
     db = conectar()
-    conjuntos = list(
-        db.conjuntos_prueba.find().sort("creado_en", DESCENDING)
-    )
+    # Proyección en servidor: evita transferir el array completo de tareas.
+    cursor = db.conjuntos_prueba.aggregate([
+        {"$project": {
+            "nombre": 1,
+            "creado_por": 1,
+            "creado_en": 1,
+            "num_tareas": {"$size": {"$ifNull": ["$tareas", []]}},
+        }},
+        {"$sort": {"creado_en": -1}},
+    ])
     resumen = []
-    for c in conjuntos:
+    for c in cursor:
         resumen.append({
             "_id": str(c.get("_id")),
             "nombre": c.get("nombre", "Sin nombre"),
             "creado_por": c.get("creado_por", "—"),
             "creado_en": c.get("creado_en"),
-            "num_tareas": len(c.get("tareas", [])),
-            "tareas": c.get("tareas", [])
+            "num_tareas": c.get("num_tareas", 0),
+            "tareas": []
         })
     return resumen
 

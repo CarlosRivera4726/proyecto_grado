@@ -87,7 +87,8 @@ class TestFittsAuthTester(unittest.TestCase):
 
         def mock_find(filtro=None, proj=None):
             cursor = MagicMock()
-            cursor.sort.return_value = list(self.mock_testers)
+            cursor.sort.return_value = self.mock_testers
+            cursor.__iter__.side_effect = lambda: iter(self.mock_testers)
             return cursor
 
         self.mock_db.testers.insert_one.side_effect = mock_insert_one
@@ -179,8 +180,9 @@ class TestFittsAuthTester(unittest.TestCase):
         resultado = fitts_db.eliminar_tester("admin_solitario")
         self.assertTrue(resultado)
 
-    def test_super_tester_no_fuerza_dialogo_inicio_y_permite_cancelar_sin_salir(self):
-        """Para el Super Tester, no debe obligarse el diálogo al arrancar, y si se abre y cancela, no debe expulsar."""
+    def test_super_tester_muestra_dialogo_inicio_y_permite_cancelar_sin_salir(self):
+        """El diálogo de inicio se muestra para todos los roles al arrancar,
+        y si se cancela sin forzar salida no debe expulsar al inicio."""
         from viewmodel.fitts_web_tester_vm import FittsWebTesterViewModel
 
         mock_view = MagicMock()
@@ -190,13 +192,13 @@ class TestFittsAuthTester(unittest.TestCase):
         with patch.object(vm, "_mostrar_dialogo_inicio") as mock_dialogo, \
              patch.object(vm, "_navegar_a_url") as mock_navegar:
 
-            # Caso 1: Super Tester arranca
+            # Caso 1: Super Tester arranca -> se muestra el flujo registrar/importar
             datos_super = {"usuario": "carlos", "rol": "super_tester", "nombre": "Carlos"}
             vm.arrancar(datos_tester=datos_super)
 
-            # No debe llamar al diálogo obligatorio
-            mock_dialogo.assert_not_called()
-            mock_navegar.assert_called_with("https://www.google.com")
+            # Debe llamar al diálogo de inicio para todos los roles
+            mock_dialogo.assert_called_once_with(forzar_salida_al_cerrar=True)
+            mock_navegar.assert_not_called()
             mock_view.configurar_sesion_tester.assert_called_with(datos_super)
 
         # Caso 2: Si abre el diálogo posteriormente y lo cancela, no llama a _volver_al_inicio()
@@ -224,6 +226,7 @@ class TestFittsAuthTester(unittest.TestCase):
         with patch("db.fitts_db.listar_conjuntos_resumen", return_value=[]), \
              patch("db.fitts_db.listar_sesiones_resultados", return_value=[]):
             panel = DialogoPanelSuperTester(datos_super)
+            panel._aplicar_datos((fitts_db.listar_testers(), [], []))
             self.assertEqual(panel.usuario_actual, "carlos")
             self.assertEqual(panel.tabla_testers.rowCount(), 1)
             panel.close()

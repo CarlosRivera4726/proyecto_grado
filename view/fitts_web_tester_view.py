@@ -10,14 +10,15 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QFrame, QSplitter, QListWidget, QListWidgetItem,
     QSizePolicy, QDialog, QMessageBox, QTableWidget, QTableWidgetItem,
-    QHeaderView, QAbstractItemView
+    QHeaderView, QAbstractItemView, QGraphicsDropShadowEffect
 )
 from PyQt6.QtCore import Qt, QUrl, pyqtSignal, QSize
 from PyQt6.QtGui import QCursor, QFont, QColor
 from PyQt6.QtWebEngineWidgets import QWebEngineView
+import qtawesome as qta
 
 import view.fitts_toast as fitts_toast
-from view.fitts_icono import icono_fitts, icono_volver, icono_avanzar
+from view.fitts_icono import icono_fitts
 from config.theme import (
     C, ESTILO_APP, PRIMARIO, PRIMARIO_HOVER, FONDO, CARD, BORDE,
     BORDE_FUERTE, TEXTO, TEXTO_SEC, TEXTO_TER, EXITO, ERROR, ADVERTENCIA,
@@ -26,20 +27,20 @@ from config.theme import (
 
 
 class TarjetaMetrica(QFrame):
-    """Tarjeta individual que muestra una métrica calculada de la Ley de Fitts."""
+    """Tarjeta compacta que muestra una métrica calculada de la Ley de Fitts."""
     def __init__(self, titulo, unidad, color_val, parent=None):
         super().__init__(parent)
         self._color = color_val
         self.setStyleSheet(qss_card(10))
-        self.setFixedHeight(78)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 8, 12, 8)
-        lay.setSpacing(2)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(14, 4, 12, 4)
+        lay.setSpacing(8)
 
         lbl_t = QLabel(titulo.upper())
+        lbl_t.setWordWrap(True)
         lbl_t.setStyleSheet(
-            f"color:{C['texto_sec']};font-size:9px;font-weight:700;"
-            f"letter-spacing:1.2px;font-family:'Inter';"
+            f"color:{C['texto_sec']};font-size:8px;font-weight:700;"
+            f"letter-spacing:0.6px;font-family:'Inter';"
             f"border:none;"
         )
 
@@ -48,16 +49,19 @@ class TarjetaMetrica(QFrame):
             f"color:{color_val};font-size:20px;font-weight:700;"
             f"font-family:'Inter';border:none;"
         )
+        self.lbl_v.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
 
         lbl_u = QLabel(unidad)
         lbl_u.setStyleSheet(
             f"color:{C['texto_ter']};font-size:10px;"
             f"font-family:'Inter';border:none;"
         )
+        lbl_u.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
 
-        lay.addWidget(lbl_t)
-        lay.addWidget(self.lbl_v)
-        lay.addWidget(lbl_u)
+        lay.addWidget(lbl_t, alignment=Qt.AlignmentFlag.AlignVCenter)
+        lay.addStretch()
+        lay.addWidget(self.lbl_v, alignment=Qt.AlignmentFlag.AlignBaseline)
+        lay.addWidget(lbl_u, alignment=Qt.AlignmentFlag.AlignBaseline)
 
     def set(self, v):
         self.lbl_v.setText(str(v))
@@ -89,7 +93,6 @@ class FittsWebTesterView(QWidget):
     solicitar_exportar_y_guardar = pyqtSignal()
     solicitar_ver_resultados = pyqtSignal()
     solicitar_panel_super_tester = pyqtSignal()
-    solicitar_iniciar_prueba = pyqtSignal()
     solicitar_volver = pyqtSignal()
 
     def __init__(self, parent=None):
@@ -168,9 +171,11 @@ class FittsWebTesterView(QWidget):
         self.btn_marcar_obj.clicked.connect(self.solicitar_marcar_objetivo.emit)
         herramientas_lay.addWidget(self.btn_marcar_obj)
 
-        flecha = QLabel("➔")
-        flecha.setStyleSheet(f"color:{C['texto_ter']}; font-size:24px; font-weight:bold; margin: 0 10px;")
-        herramientas_lay.addWidget(flecha)
+        flecha = QLabel()
+        flecha.setPixmap(
+            qta.icon("fa5s.arrow-right", color=C["texto_ter"]).pixmap(18, 18)
+        )
+        herramientas_lay.addWidget(flecha, alignment=Qt.AlignmentFlag.AlignVCenter)
 
         self.btn_marcar_inicio = QPushButton("Posición inicial")
         self.btn_marcar_inicio.setToolTip("Haz clic en la página donde debe iniciar el cursor")
@@ -181,102 +186,76 @@ class FittsWebTesterView(QWidget):
         lay.addWidget(herramientas_w)
         lay.addStretch()
 
-        # Botón para iniciar o importar prueba en cualquier momento
-        self.btn_iniciar_prueba = QPushButton("📋 Iniciar / Cargar prueba")
-        self.btn_iniciar_prueba.setStyleSheet(qss_btn_secundario())
-        self.btn_iniciar_prueba.setToolTip("Registrar una nueva prueba web o importar un conjunto existente")
-        self.btn_iniciar_prueba.clicked.connect(self.solicitar_iniciar_prueba.emit)
-        lay.addWidget(self.btn_iniciar_prueba)
-
+        # Botones secundarios: resultados y panel administrativo
         self.btn_ver_resultados = QPushButton("Resultados de usuarios")
         self.btn_ver_resultados.setStyleSheet(qss_btn_secundario())
+        self.btn_ver_resultados.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_ver_resultados.setToolTip("Ver y exportar las pruebas y métricas realizadas por los usuarios en MongoDB")
         self.btn_ver_resultados.clicked.connect(self.solicitar_ver_resultados.emit)
         lay.addWidget(self.btn_ver_resultados)
 
-        # Botón para el panel administrativo (solo visible para super_tester)
-        self.btn_panel_super_tester = QPushButton("🛡️ Panel Super Tester")
-        self.btn_panel_super_tester.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {PRIMARIO};
-                color: #FFFFFF;
-                border: none;
-                border-radius: 6px;
-                padding: 8px 14px;
-                font-family: 'Inter';
-                font-size: 12px;
-                font-weight: 800;
-            }}
-            QPushButton:hover {{
-                background-color: {PRIMARIO_HOVER};
-            }}
-        """)
+        # Botón al panel administrativo (solo visible para super_tester)
+        self.btn_panel_super_tester = QPushButton("Panel Super Tester")
+        self.btn_panel_super_tester.setStyleSheet(qss_btn_secundario())
+        self.btn_panel_super_tester.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_panel_super_tester.setToolTip("Abrir panel de administración de testers y supervisión general")
         self.btn_panel_super_tester.clicked.connect(self.solicitar_panel_super_tester.emit)
         self.btn_panel_super_tester.hide()
         lay.addWidget(self.btn_panel_super_tester)
 
-        # Badge indicador de usuario/rol
-        self.lbl_usuario_tester = QLabel("👤 Tester")
-        self.lbl_usuario_tester.setStyleSheet(f"""
-            QLabel {{
-                background-color: {CARD};
-                color: {TEXTO};
-                border: 1px solid {BORDE};
-                border-radius: 6px;
-                padding: 6px 12px;
-                font-family: 'Inter';
-                font-size: 11px;
-                font-weight: 700;
-            }}
-        """)
-        lay.addWidget(self.lbl_usuario_tester)
+        # Separador vertical fino antes del bloque de perfil
+        sep_perfil = QFrame()
+        sep_perfil.setFixedWidth(1)
+        sep_perfil.setFixedHeight(34)
+        sep_perfil.setStyleSheet(f"background:{BORDE}; border:none;")
+        lay.addWidget(sep_perfil)
+
+        # Bloque de perfil estático (nombre + rol, sin fondo ni cursor)
+        perfil_w = QWidget()
+        perfil_lay = QVBoxLayout(perfil_w)
+        perfil_lay.setContentsMargins(0, 0, 0, 0)
+        perfil_lay.setSpacing(0)
+
+        self.lbl_perfil_nombre = QLabel("Tester")
+        self.lbl_perfil_nombre.setStyleSheet(
+            f"color:{TEXTO};font-size:12px;font-weight:700;font-family:'Inter';"
+        )
+        self.lbl_perfil_nombre.setAlignment(Qt.AlignmentFlag.AlignRight)
+        perfil_lay.addWidget(self.lbl_perfil_nombre)
+
+        self.lbl_perfil_rol = QLabel("TESTER")
+        self.lbl_perfil_rol.setStyleSheet(
+            f"color:{PRIMARIO};font-size:10px;font-weight:700;"
+            f"letter-spacing:1px;font-family:'Inter';"
+        )
+        self.lbl_perfil_rol.setAlignment(Qt.AlignmentFlag.AlignRight)
+        perfil_lay.addWidget(self.lbl_perfil_rol)
+
+        lay.addWidget(perfil_w)
 
         return barra
 
     def configurar_sesion_tester(self, datos_tester: dict = None):
-        """Ajusta la visibilidad de controles y badges según el rol autenticado."""
+        """Actualiza el bloque de perfil (nombre + rol) y la visibilidad
+        del panel de Super Tester según el rol autenticado."""
         datos = datos_tester or {}
         usuario = datos.get("usuario", "Tester")
         nombre = datos.get("nombre") or usuario
         rol = datos.get("rol", "tester")
         es_super = (rol == "super_tester")
 
+        self.lbl_perfil_nombre.setText(nombre)
+        self.lbl_perfil_rol.setText("SUPER TESTER" if es_super else "TESTER")
+
         if es_super:
-            self.lbl_usuario_tester.setText(f"🛡️ Super Tester: {nombre}")
-            self.lbl_usuario_tester.setStyleSheet(f"""
-                QLabel {{
-                    background-color: #EFF6FF;
-                    color: {PRIMARIO};
-                    border: 1px solid {PRIMARIO};
-                    border-radius: 6px;
-                    padding: 6px 12px;
-                    font-family: 'Inter';
-                    font-size: 11px;
-                    font-weight: 800;
-                }}
-            """)
             self.btn_panel_super_tester.show()
         else:
-            self.lbl_usuario_tester.setText(f"👤 Tester: {nombre}")
-            self.lbl_usuario_tester.setStyleSheet(f"""
-                QLabel {{
-                    background-color: {CARD};
-                    color: {TEXTO_SEC};
-                    border: 1px solid {BORDE};
-                    border-radius: 6px;
-                    padding: 6px 12px;
-                    font-family: 'Inter';
-                    font-size: 11px;
-                    font-weight: 700;
-                }}
-            """)
             self.btn_panel_super_tester.hide()
 
     def _crear_panel_lateral(self) -> QWidget:
         panel = QFrame()
         panel.setObjectName("panel_lateral")
-        panel.setFixedWidth(360)
+        panel.setFixedWidth(460)
         panel.setStyleSheet(f"""
             QFrame#panel_lateral {{
                 background-color: {FONDO};
@@ -300,8 +279,8 @@ class FittsWebTesterView(QWidget):
         col1 = QVBoxLayout(); col1.setSpacing(8)
         col2 = QVBoxLayout(); col2.setSpacing(8)
 
-        self.m_A    = TarjetaMetrica("DISTANCIA A", "píxeles", C['linea_A'])
-        self.m_Wmen = TarjetaMetrica("ANCHO W",     "píxeles", C['naranja'])
+        self.m_A    = TarjetaMetrica("DISTANCIA A", "px",   C['linea_A'])
+        self.m_Wmen = TarjetaMetrica("ANCHO W",     "px",   C['naranja'])
         self.m_ID   = TarjetaMetrica("INDICE ID",   "bits",    C['azul'])
         self.m_MT   = TarjetaMetrica("TIEMPO DE MOVIMIENTO", "ms", C['verde'])
 
@@ -326,9 +305,11 @@ class FittsWebTesterView(QWidget):
         self.inp_tarea_nom.setPlaceholderText("Ej: Botón Guardar - pantalla principal")
         lay.addWidget(self.inp_tarea_nom)
 
-        self.btn_anadir_tarea = QPushButton("➕ Añadir Tarea al Conjunto")
+        self.btn_anadir_tarea = QPushButton(" Añadir Tarea al Conjunto")
+        self.btn_anadir_tarea.setIcon(qta.icon("fa5s.plus", color=TEXTO))
+        self.btn_anadir_tarea.setIconSize(QSize(14, 14))
         self.btn_anadir_tarea.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_anadir_tarea.setStyleSheet(qss_btn_primario())
+        self.btn_anadir_tarea.setStyleSheet(qss_btn_secundario())
         self.btn_anadir_tarea.clicked.connect(self.solicitar_anadir_tarea.emit)
         lay.addWidget(self.btn_anadir_tarea)
 
@@ -372,22 +353,40 @@ class FittsWebTesterView(QWidget):
 
         lay.addWidget(self.caja_tareas, 1)
 
-        sep_volver = QFrame()
-        sep_volver.setFixedHeight(1)
-        sep_volver.setStyleSheet(f"background:{C['borde']}; border:none;")
-        lay.addWidget(sep_volver)
+        # Zona inferior fija de acciones: siempre visible al fondo del panel
+        zona_fija = QFrame()
+        zona_fija.setObjectName("zona_acciones_fija")
+        zona_fija.setStyleSheet(
+            f"QFrame#zona_acciones_fija {{"
+            f"background:{CARD};"
+            f"border-top:1px solid {BORDE};"
+            f"border-left:none;border-right:none;border-bottom:none;"
+            f"border-radius:0px;"
+            f"}}"
+        )
+        sombra_zona = QGraphicsDropShadowEffect(zona_fija)
+        sombra_zona.setBlurRadius(14)
+        sombra_zona.setOffset(0, -2)
+        sombra_zona.setColor(QColor(0, 0, 0, 30))
+        zona_fija.setGraphicsEffect(sombra_zona)
+
+        zona_lay = QVBoxLayout(zona_fija)
+        zona_lay.setContentsMargins(12, 10, 12, 12)
+        zona_lay.setSpacing(8)
 
         self.btn_exportar = QPushButton("Exportar a JSON y guardar")
         self.btn_exportar.setStyleSheet(qss_btn_primario())
         self.btn_exportar.clicked.connect(self.solicitar_exportar_y_guardar.emit)
-        lay.addWidget(self.btn_exportar)
+        zona_lay.addWidget(self.btn_exportar)
 
         self.btn_volver = QPushButton(" Volver al inicio")
-        self.btn_volver.setIcon(icono_volver(C['texto']))
-        self.btn_volver.setIconSize(QSize(22, 22))
+        self.btn_volver.setIcon(qta.icon("fa5s.arrow-left", color=TEXTO))
+        self.btn_volver.setIconSize(QSize(16, 16))
         self.btn_volver.setStyleSheet(qss_btn_secundario())
         self.btn_volver.clicked.connect(self.solicitar_volver.emit)
-        lay.addWidget(self.btn_volver)
+        zona_lay.addWidget(self.btn_volver)
+
+        lay.addWidget(zona_fija)
 
         return panel
 
@@ -441,13 +440,17 @@ class FittsWebTesterView(QWidget):
             h.addWidget(lbl)
             h.addStretch()
 
-            btn_ed = QPushButton("✎")
+            btn_ed = QPushButton()
+            btn_ed.setIcon(qta.icon("fa5s.pen", color="#FFFFFF"))
+            btn_ed.setIconSize(QSize(12, 12))
             btn_ed.setToolTip("Editar tarea")
             btn_ed.setStyleSheet(qss_btn_mini(C['azul'], C['azul_h']))
             btn_ed.clicked.connect(lambda _=False, idx=i: self.solicitar_editar_tarea.emit(idx))
             h.addWidget(btn_ed)
 
-            btn_del = QPushButton("✕")
+            btn_del = QPushButton()
+            btn_del.setIcon(qta.icon("fa5s.times", color="#FFFFFF"))
+            btn_del.setIconSize(QSize(12, 12))
             btn_del.setToolTip("Eliminar tarea")
             btn_del.setStyleSheet(qss_btn_mini(C['rojo'], C['rojo']))
             btn_del.clicked.connect(lambda _=False, idx=i: self.solicitar_eliminar_tarea.emit(idx))
