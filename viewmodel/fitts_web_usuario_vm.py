@@ -211,11 +211,7 @@ class FittsWebUsuarioViewModel(QObject):
 
         fitts_toast.mostrar_toast(self.view, "REGISTRO ÉXITOSO", exito=True)
 
-        dlg_info = fitts_login_view.DialogoInfoTiempo(self.view)
-        if dlg_info.exec() != QDialog.DialogCode.Accepted:
-            self._volver_al_inicio()
-            return
-
+        # Cargar directamente la primera página del conjunto sin más diálogos
         self._aplicar_resolucion_tester()
         self._cargar_tarea_actual()
 
@@ -227,10 +223,20 @@ class FittsWebUsuarioViewModel(QObject):
         self.bridge.clic_recibido.connect(self._on_clic_usuario)
 
         # Eventos de la vista
+        self.view.solicitar_recargar_pagina.connect(self._recargar_pagina)
         self.view.solicitar_iniciar_tarea.connect(self._iniciar_tarea)
         self.view.solicitar_repetir_tarea.connect(self._repetir_tarea)
         self.view.solicitar_siguiente_tarea.connect(self._siguiente_tarea)
         self.view.solicitar_volver.connect(self._volver_al_inicio)
+
+    def _recargar_pagina(self):
+        """Recarga la página web actual y restablece el estado para la tarea."""
+        self._timer_conteo.stop()
+        self._poll_timer.stop()
+        self._tarea_activa = False
+        self.view.reset_botones_nueva_tarea()
+        self.view.web_view.reload()
+        fitts_toast.mostrar_toast(self.view, "PÁGINA RECARGADA")
 
     def _cargar_tarea_actual(self):
         if self.idx_actual >= len(self.tareas):
@@ -400,121 +406,71 @@ class FittsWebUsuarioViewModel(QObject):
                 self._finalizar_sesion()
 
     def _iniciar_captura_completa(self, tarea, duracion_ms, hit):
-        # Bloquear la interfaz mientras se captura para evitar clicks multiples
-        from PyQt6.QtWidgets import QApplication
-        from PyQt6.QtCore import Qt, QTimer
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        self.view.setEnabled(False)
-
-        import os
-        h2c_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'model', 'html2canvas.min.js')
-        h2c_script = ""
-        try:
-            with open(h2c_path, 'r', encoding='utf-8') as f:
-                h2c_script = f.read()
-        except Exception as e:
-            print("No se pudo leer html2canvas.min.js:", e)
-
-        js_prepare = JS_HEATMAPPER + "\n" + h2c_script + """
+        js_prepare = JS_HEATMAPPER + """
         \n(function(){
-            window.__fittsHtml2CanvasData = null;
+            var res = null;
             if (window.fittsGenerateHeatmapper) {
-                try { window.fittsGenerateHeatmapper(); } catch(e) { console.error(e); }
+                try { res = window.fittsGenerateHeatmapper(); } catch(e) { console.error(e); }
             }
-            if (typeof html2canvas !== 'undefined') {
-                html2canvas(document.documentElement, {
-                    logging: false,
-                    useCORS: true,
-                    allowTaint: true,
-                    width: document.documentElement.scrollWidth,
-                    height: document.documentElement.scrollHeight,
-                    windowWidth: document.documentElement.scrollWidth,
-                    windowHeight: document.documentElement.scrollHeight,
-                    x: 0,
-                    y: 0,
-                    scrollX: 0,
-                    scrollY: 0
-                }).then(function(canvas) {
-                    try {
-                        window.__fittsHtml2CanvasData = canvas.toDataURL('image/png');
-                    } catch(e) {
-                        console.error("Fallo al exportar canvas:", e);
-                        window.__fittsHtml2CanvasData = 'error';
-                    }
-                }).catch(function(e) {
-                    console.error("Fallo html2canvas:", e);
-                    window.__fittsHtml2CanvasData = 'error';
-                });
-            } else {
-                window.__fittsHtml2CanvasData = 'error';
-            }
-            
             return {
                 trajectory: window.__fittsTrajectory || [],
-                click_count: window.__fittsTotalClicks || 0
+                click_count: window.__fittsTotalClicks || 0,
+                heatmap_res: res
             };
         })();
         """
-        
+
         def on_prepared(res):
-            if not res:
-                self._restore_ui_and_finish(tarea, duracion_ms, hit, self.view.web_view.grab(), [], getattr(self, '_clics_tarea_actual', 0))
-                return
+            tray = []
+            clics = getattr(self, '_clics_tarea_actual', 0)
+            heatmap_data = None
+            doc_w = 0
+            doc_h = 0
+            if res and isinstance(res, dict):
+                tray = res.get('trajectory', [])
+                clics = res.get('click_count', clics)
+                hm_res = res.get('heatmap_res')
+                if isinstance(hm_res, dict):
+                    heatmap_data = hm_res.get('heatmap_data')
+                    doc_w = hm_res.get('docW', 0)
+                    doc_h = hm_res.get('docH', 0)
+                elif isinstance(hm_res, str):
+                    heatmap_data = hm_res
+
+            orig_size = self.view.web_view.size()
+
+            def do_grab_and_finish():
+                full_pixmap = self.view.web_view.grab()
                 
-            tray = res.get('trajectory', [])
-            clics = res.get('click_count', self._clics_tarea_actual)
-            
-            self._h2c_intentos = 0
-            
-            def check_canvas():
-                self._h2c_intentos += 1
-                if self._h2c_intentos > 20: # Timeout 2 segundos
-                    print("Timeout esperando html2canvas, usando fallback de captura y heatmap")
-                    self._restore_ui_and_finish(tarea, duracion_ms, hit, self.view.web_view.grab(), tray, clics)
-                    return
-                    
-                self.view.web_view.page().runJavaScript("window.__fittsHtml2CanvasData", on_canvas_data)
+                if doc_w > 0 and doc_h > 0:
+                    self.view.web_view.setMinimumSize(0, 0)
+                    self.view.web_view.setMaximumSize(16777215, 16777215)
+                    self.view.web_view.resize(orig_size)
                 
-            def on_canvas_data(data):
-                if data == 'error':
-                    print("html2canvas falló. Usando fallback de captura y heatmap.")
-                    self._restore_ui_and_finish(tarea, duracion_ms, hit, self.view.web_view.grab(), tray, clics)
-                elif isinstance(data, str) and data.startswith('data:image'):
-                    import base64
-                    from PyQt6.QtGui import QPixmap
-                    try:
-                        img_data = base64.b64decode(data.split(',')[1])
-                        pixmap = QPixmap()
-                        if not pixmap.loadFromData(img_data):
-                            raise ValueError("Failed to load pixmap from base64 data")
-                        self._restore_ui_and_finish(tarea, duracion_ms, hit, pixmap, tray, clics)
-                    except Exception as e:
-                        print("Error decoding base64 image or loading pixmap:", e)
-                        self._restore_ui_and_finish(tarea, duracion_ms, hit, self.view.web_view.grab(), tray, clics)
-                else:
-                    QTimer.singleShot(100, check_canvas)
-                    
-            check_canvas()
-            
+                self._finalizar_tarea_con_captura(tarea, duracion_ms, hit, full_pixmap, tray, clics, heatmap_data)
+
+            if doc_w > 0 and doc_h > 0:
+                self.view.web_view.setFixedSize(doc_w, doc_h)
+                from PyQt6.QtCore import QTimer
+                QTimer.singleShot(500, do_grab_and_finish)
+            else:
+                do_grab_and_finish()
+
         self.view.web_view.page().runJavaScript(js_prepare, on_prepared)
 
-    def _restore_ui_and_finish(self, tarea, duracion_ms, hit, full_pixmap, tray, clics):
-        from PyQt6.QtWidgets import QApplication
-        self.view.setEnabled(True)
-        QApplication.restoreOverrideCursor()
-        self._finalizar_tarea_con_captura(tarea, duracion_ms, hit, full_pixmap, tray, clics)
-
-    def _finalizar_tarea_con_captura(self, tarea, duracion_ms, hit, full_pixmap, tray, clics):
+    def _finalizar_tarea_con_captura(self, tarea, duracion_ms, hit, full_pixmap, tray, clics, heatmap_data=None):
         mt_teorico = float(tarea.get("mt_teorico", 0.0))
         delta = duracion_ms - mt_teorico
-        
+
         import os
         import tempfile
-        from model.fitts_heatmap import generar_mapa_calor
+        from model.fitts_heatmap import generar_mapa_calor, componer_heatmap_png
 
         ruta_hm = None
         if full_pixmap and not full_pixmap.isNull():
-            if tray and len(tray) >= 2:
+            if heatmap_data:
+                ruta_hm = componer_heatmap_png(full_pixmap, heatmap_data)
+            if not ruta_hm and tray and len(tray) >= 2:
                 ruta_hm = generar_mapa_calor(full_pixmap, tray)
             if not ruta_hm:
                 fd, path = tempfile.mkstemp(suffix='.png', prefix='heatmap_web_')
@@ -796,32 +752,32 @@ class FittsWebUsuarioViewModel(QObject):
             elementos.append(PageBreak())
 
             # Mapas de calor
-            heatmaps_incluidos = False
             for idx, r in enumerate(self.resultados):
                 hm = r.get("heatmap")
                 if hm and os.path.exists(hm):
-                    if not heatmaps_incluidos:
-                        elementos.append(Paragraph("Mapas de Calor y Análisis Visual", h2_style))
-                        heatmaps_incluidos = True
+                    if idx > 0:
+                        elementos.append(PageBreak())
+                    
+                    elementos.append(Paragraph("Mapa de Calor y Análisis Visual", h2_style))
 
-                    task_title = ParagraphStyle('TaskTitle', parent=estilos['Heading3'], textColor=rl_colors.HexColor("#111827"), spaceBefore=15, spaceAfter=5)
+                    task_title = ParagraphStyle('TaskTitle', parent=estilos['Heading3'], textColor=rl_colors.HexColor("#111827"), spaceBefore=10, spaceAfter=4)
                     elementos.append(Paragraph(f"<b>Tarea {idx+1}:</b> {r.get('nombre', '')}", task_title))
                     
-                    meta_style = ParagraphStyle('Meta', parent=estilos['Normal'], fontSize=9, textColor=rl_colors.HexColor("#6B7280"), spaceAfter=10)
-                    elementos.append(Paragraph(f"<b>URL:</b> {r.get('url', 'N/A')} <br/> <b>Selector:</b> {r.get('selector_css', 'N/A')}", meta_style))
+                    meta_style = ParagraphStyle('Meta', parent=estilos['Normal'], fontSize=9, textColor=rl_colors.HexColor("#6B7280"), spaceAfter=6)
+                    elementos.append(Paragraph(f"<b>URL:</b> {r.get('url', 'N/A')} &nbsp;&nbsp;|&nbsp;&nbsp; <b>Selector:</b> {r.get('selector_css', 'N/A')}", meta_style))
 
                     stats = f"<b>MT Real:</b> {r.get('mt_real', 0):.0f} ms &nbsp;&nbsp;|&nbsp;&nbsp; <b>MT Teórico:</b> {r.get('mt_teorico', 0):.0f} ms &nbsp;&nbsp;|&nbsp;&nbsp; <b>Clics:</b> {r.get('clics', 0)}"
-                    elementos.append(Paragraph(stats, ParagraphStyle('Stats', parent=estilos['Normal'], fontSize=10, textColor=rl_colors.HexColor("#4B5563"), spaceAfter=10)))
+                    elementos.append(Paragraph(stats, ParagraphStyle('Stats', parent=estilos['Normal'], fontSize=10, textColor=rl_colors.HexColor("#4B5563"), spaceAfter=8)))
 
                     img_width = 6.5 * inch
                     from PIL import Image as PILImage
                     pil_img = PILImage.open(hm)
                     iw, ih = pil_img.size
                     pil_img.close()
-                    aspect = ih / iw
+                    aspect = ih / max(1, iw)
                     img_height = img_width * aspect
-                    if img_height > 6.0 * inch:
-                        img_height = 6.0 * inch
+                    if img_height > 6.5 * inch:
+                        img_height = 6.5 * inch
                         img_width = img_height / aspect
 
                     img_table = Table([[RLImage(hm, width=img_width, height=img_height)]], colWidths=[img_width+4])
@@ -836,7 +792,7 @@ class FittsWebUsuarioViewModel(QObject):
                     ]))
                     
                     elementos.append(img_table)
-                    elementos.append(Spacer(1, 20))
+                    elementos.append(Spacer(1, 15))
 
             def add_page_number(canvas_obj, doc):
                 canvas_obj.saveState()

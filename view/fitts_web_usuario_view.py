@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, QUrl, pyqtSignal, QSize
 from PyQt6.QtGui import QCursor, QFont, QColor
 from PyQt6.QtWebEngineWidgets import QWebEngineView
+import qtawesome as qta
 
 import view.fitts_toast as fitts_toast
 from view.fitts_icono import icono_fitts, icono_volver, icono_avanzar
@@ -30,6 +31,7 @@ class FittsWebUsuarioView(QWidget):
     """
     Vista del Usuario para pruebas basadas en navegador web.
     """
+    solicitar_recargar_pagina = pyqtSignal()
     solicitar_iniciar_tarea = pyqtSignal()
     solicitar_repetir_tarea = pyqtSignal()
     solicitar_siguiente_tarea = pyqtSignal()
@@ -53,7 +55,7 @@ class FittsWebUsuarioView(QWidget):
         # 1. Navegador Web Central
         self.web_view = QWebEngineView()
         self.web_view.setUrl(QUrl("about:blank"))
-        root_lay.addWidget(self.web_view, 0, 0, Qt.AlignmentFlag.AlignCenter)
+        root_lay.addWidget(self.web_view, 0, 0)
 
         # 2. Panel Flotante Inferior
         self.barra_control = self._crear_barra_control()
@@ -106,40 +108,55 @@ class FittsWebUsuarioView(QWidget):
         """)
         lay.addWidget(self.badge_estado)
 
+        # Botón Recargar Página (al lado izquierdo de Iniciar Tarea)
+        self.btn_recargar = QPushButton(" Recargar página")
+        self.btn_recargar.setIcon(qta.icon("fa5s.sync-alt", color=TEXTO))
+        self.btn_recargar.setIconSize(QSize(14, 14))
+        self.btn_recargar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_recargar.setStyleSheet(qss_btn_secundario())
+        self.btn_recargar.clicked.connect(self.solicitar_recargar_pagina.emit)
+        lay.addWidget(self.btn_recargar)
+
         # Botones de Acción (Iniciar, Repetir, Siguiente)
-        self.btn_iniciar = QPushButton("▶ Iniciar Tarea (5s)")
-        self.btn_iniciar.setFixedHeight(38)
+        self.btn_iniciar = QPushButton(" Iniciar Tarea (5s)")
+        self.btn_iniciar.setIcon(qta.icon("fa5s.play", color="#FFFFFF"))
+        self.btn_iniciar.setIconSize(QSize(14, 14))
         self.btn_iniciar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_iniciar.setStyleSheet(qss_btn_primario())
         self.btn_iniciar.clicked.connect(self.solicitar_iniciar_tarea.emit)
         lay.addWidget(self.btn_iniciar)
 
-        self.btn_repetir = QPushButton("↻ Repetir")
-        self.btn_repetir.setFixedHeight(38)
+        self.btn_repetir = QPushButton(" Repetir")
+        self.btn_repetir.setIcon(qta.icon("fa5s.redo", color=TEXTO))
+        self.btn_repetir.setIconSize(QSize(14, 14))
         self.btn_repetir.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_repetir.setStyleSheet(qss_btn_secundario())
         self.btn_repetir.setEnabled(False)
         self.btn_repetir.clicked.connect(self.solicitar_repetir_tarea.emit)
         lay.addWidget(self.btn_repetir)
 
-        self.btn_siguiente = QPushButton("Siguiente Tarea ➔")
-        self.btn_siguiente.setFixedHeight(38)
+        self.btn_siguiente = QPushButton(" Siguiente Tarea")
+        self.btn_siguiente.setIcon(qta.icon("fa5s.arrow-right", color="#FFFFFF"))
+        self.btn_siguiente.setIconSize(QSize(14, 14))
         self.btn_siguiente.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_siguiente.setStyleSheet(f"""
             QPushButton {{
                 background-color: {EXITO};
                 color: #FFFFFF;
-                border-radius: 19px;
+                border: 3px solid {EXITO};
+                border-radius: 8px;
+                padding: 10px 20px;
+                font-size: 13px;
                 font-weight: 700;
-                padding: 0 16px;
-                border: none;
             }}
             QPushButton:hover {{
                 background-color: #0B5C30;
+                border-color: #0B5C30;
             }}
             QPushButton:disabled {{
                 background-color: #E5E7EB;
                 color: #9CA3AF;
+                border-color: #E5E7EB;
             }}
         """)
         self.btn_siguiente.setEnabled(False)
@@ -166,6 +183,7 @@ class FittsWebUsuarioView(QWidget):
             }}
         """)
         self.btn_iniciar.setEnabled(False)
+        self.btn_recargar.setEnabled(False)
 
     def set_estado_activo(self):
         self.badge_estado.setText("EN CURSO...")
@@ -180,11 +198,13 @@ class FittsWebUsuarioView(QWidget):
             }}
         """)
         self.btn_iniciar.setEnabled(False)
+        self.btn_recargar.setEnabled(True)
         self.btn_repetir.setEnabled(True)
         self.btn_siguiente.setEnabled(True)
 
     def reset_botones_nueva_tarea(self):
         self.btn_iniciar.setEnabled(True)
+        self.btn_recargar.setEnabled(True)
         self.btn_repetir.setEnabled(False)
         self.btn_siguiente.setEnabled(False)
         self.badge_estado.setText("ESPERANDO INICIO")

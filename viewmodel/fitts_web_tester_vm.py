@@ -11,10 +11,13 @@ Orquesta la lógica del Tester en el navegador:
 from PyQt6.QtCore import QTimer
 import json
 import os
-from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, QUrl
-from PyQt6.QtWidgets import QFileDialog, QInputDialog, QMessageBox, QDialog
+import threading
+from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, QUrl, Qt
+from PyQt6.QtWidgets import QApplication, QFileDialog, QInputDialog, QDialog
 from PyQt6.QtWebChannel import QWebChannel
+import qtawesome as qta
 
+from config.theme import TEXTO
 from model.fitts_model import dist, w_menor, calc_ID, calc_MT, FittsModel
 from model.fitts_web_scripts import QWEBCHANNEL_JS, JS_TESTER_INSPECTOR
 import view.fitts_toast as fitts_toast
@@ -55,11 +58,14 @@ class FittsWebTesterViewModel(QObject):
     ViewModel para FittsWebTesterView.
     """
     volver_a_inicio = pyqtSignal()
+    # Resultado de la consulta de sesiones en MongoDB (lista o Exception)
+    _sesiones_descargadas = pyqtSignal(object)
 
     def __init__(self, view, model=None):
         super().__init__()
         self.view = view
         self.model = model or FittsModel()
+        self._sesiones_descargadas.connect(self._mostrar_historial_resultados)
 
         # Estado del Tester Web
         self.tareas = []
@@ -94,12 +100,8 @@ class FittsWebTesterViewModel(QObject):
         if hasattr(self.view, "configurar_sesion_tester"):
             self.view.configurar_sesion_tester(self.datos_tester)
 
-        # Para el Super Tester, no forzar este diálogo de inicio;
-        # se accede directamente al entorno y puede abrirlo cuando desee con "📋 Iniciar / Cargar prueba".
-        if self.datos_tester.get("rol") == "super_tester":
-            self._navegar_a_url("https://www.google.com")
-            return
-
+        # El flujo de inicio (registrar/importar) se muestra siempre al entrar,
+        # para todos los roles (tester y super_tester).
         self._mostrar_dialogo_inicio(forzar_salida_al_cerrar=True)
 
     def _mostrar_dialogo_inicio(self, forzar_salida_al_cerrar=None):
@@ -189,10 +191,6 @@ class FittsWebTesterViewModel(QObject):
             self.view.solicitar_ver_resultados.connect(self._abrir_historial_resultados)
         if hasattr(self.view, "solicitar_panel_super_tester"):
             self.view.solicitar_panel_super_tester.connect(self._abrir_panel_super_tester)
-        if hasattr(self.view, "solicitar_iniciar_prueba"):
-            self.view.solicitar_iniciar_prueba.connect(
-                lambda: self._mostrar_dialogo_inicio(forzar_salida_al_cerrar=False)
-            )
         self.view.solicitar_volver.connect(self._volver_al_inicio)
 
     def _navegar_a_url(self, url: str):
@@ -278,8 +276,12 @@ class FittsWebTesterViewModel(QObject):
         self._poll_timer.stop()
         self.elemento_activo = None
         self.punto_inicio = None
+        self.punto_inicio_pagina = None
         self.metricas_actuales = {"A": 0.0, "W": 0.0, "ID": 0.0, "mt_teorico": 0.0}
         self.view.limpiar_formulario_tarea()
+        if self._editando_idx is not None:
+            self._editando_idx = None
+            self._restaurar_boton_anadir()
         self.view.web_view.page().runJavaScript(
             "if (window.fittsClearHighlights) window.fittsClearHighlights();"
             "if (window.fittsSetMode) window.fittsSetMode('none');"
@@ -308,6 +310,8 @@ class FittsWebTesterViewModel(QObject):
         x = datos.get("x", 0)
         y = datos.get("y", 0)
         self.punto_inicio = (x, y)
+        # Coordenadas de página (para overlays que deben seguir al documento)
+        self.punto_inicio_pagina = (datos.get("page_x", x), datos.get("page_y", y))
         self._calcular_metricas()
         fitts_toast.mostrar_toast(self.view, f"PUNTO DE INICIO FIJADO EN ({x}, {y})")
 
@@ -342,9 +346,14 @@ class FittsWebTesterViewModel(QObject):
         }
         self.view.actualizar_metricas_fitts(a_dist, w_val, id_val, mt_teorico)
 
+        # Enviar coordenadas de PÁGINA: así los overlays viajan con el documento
+        ini_px, ini_py = getattr(self, "punto_inicio_pagina", self.punto_inicio)
+        elem_px = self.elemento_activo.get("page_x", elem_x)
+        elem_py = self.elemento_activo.get("page_y", elem_y)
+
         js_call = (
             f"if (window.fittsRenderFeedback) window.fittsRenderFeedback("
-            f"{ini_x}, {ini_y}, {elem_x}, {elem_y}, {elem_w}, {elem_h}, {a_dist}, {w_val});"
+            f"{ini_px}, {ini_py}, {elem_px}, {elem_py}, {elem_w}, {elem_h}, {a_dist}, {w_val});"
         )
         self.view.web_view.page().runJavaScript(js_call)
 
@@ -358,12 +367,17 @@ class FittsWebTesterViewModel(QObject):
         if not self.punto_inicio:
             # Si no marcó inicio, usar el centro inferior del viewport como punto por defecto
             self.punto_inicio = (view_size.width() // 2, view_size.height() - 40)
+            self.punto_inicio_pagina = self.punto_inicio
             self._calcular_metricas()
 
         nombre = self.view.inp_tarea_nom.text().strip() or f"Tarea Web {len(self.tareas) + 1}"
         descripcion = ""
 
         url_actual = self.view.web_view.url().toString()
+
+        ini_px, ini_py = getattr(self, "punto_inicio_pagina", self.punto_inicio)
+        elem_px = self.elemento_activo.get("page_x", self.elemento_activo.get("x", 0))
+        elem_py = self.elemento_activo.get("page_y", self.elemento_activo.get("y", 0))
 
         tarea = {
             "tipo": "web",
@@ -379,8 +393,12 @@ class FittsWebTesterViewModel(QObject):
             "obj_y": self.elemento_activo.get("y", 0),
             "obj_w": self.elemento_activo.get("width", 1),
             "obj_h": self.elemento_activo.get("height", 1),
+            "obj_page_x": elem_px,
+            "obj_page_y": elem_py,
             "ini_x": self.punto_inicio[0],
             "ini_y": self.punto_inicio[1],
+            "ini_page_x": ini_px,
+            "ini_page_y": ini_py,
             "resolucion_w": view_size.width(),
             "resolucion_h": view_size.height(),
             "A": round(self.metricas_actuales["A"], 2),
@@ -391,10 +409,10 @@ class FittsWebTesterViewModel(QObject):
             "descripcion": descripcion
         }
 
-        if self._editando_idx is not None:
-            self.tareas.insert(self._editando_idx, tarea)
+        if self._editando_idx is not None and 0 <= self._editando_idx < len(self.tareas):
+            self.tareas[self._editando_idx] = tarea
             self._editando_idx = None
-            self.view.btn_anadir_tarea.setText("➕ Añadir Tarea al Conjunto")
+            self._restaurar_boton_anadir()
         else:
             self.tareas.append(tarea)
             
@@ -405,6 +423,8 @@ class FittsWebTesterViewModel(QObject):
     def _eliminar_tarea(self, idx: int):
         if 0 <= idx < len(self.tareas):
             eliminada = self.tareas.pop(idx)
+            if self._editando_idx == idx:
+                self._limpiar_seleccion()
             self.view.refrescar_lista_tareas(self.tareas)
             fitts_toast.mostrar_toast(self.view, f"TAREA '{eliminada.get('nombre')}' ELIMINADA")
 
@@ -422,33 +442,54 @@ class FittsWebTesterViewModel(QObject):
             self.view.actualizar_metricas_fitts(t.get("A", 0), t.get("W", 0), t.get("ID", 0), t.get("mt_teorico", 0))
             
             self._editando_idx = idx
-            self.view.btn_anadir_tarea.setText("💾 Guardar Cambios")
-            self.tareas.pop(idx)
-            self.view.refrescar_lista_tareas(self.tareas)
+            self.view.btn_anadir_tarea.setText(" Guardar Cambios")
+            self.view.btn_anadir_tarea.setIcon(qta.icon("fa5s.save", color=TEXTO))
             
-            self.punto_inicio = (t.get("ini_x", 0), t.get("ini_y", 0))
+            # Restaurar punto de inicio (página y viewport)
+            ini_px = t.get("ini_page_x", t.get("ini_x", 0))
+            ini_py = t.get("ini_page_y", t.get("ini_y", 0))
+            self.punto_inicio_pagina = (ini_px, ini_py)
+            self.punto_inicio = (t.get("ini_x", ini_px), t.get("ini_y", ini_py))
+            
+            # Restaurar elemento activo
+            obj_px = t.get("obj_page_x", t.get("obj_x", 0))
+            obj_py = t.get("obj_page_y", t.get("obj_y", 0))
             self.elemento_activo = {
                 "tag": t.get("elemento_info", {}).get("tag", ""),
                 "id": t.get("elemento_info", {}).get("id", ""),
                 "classes": t.get("elemento_info", {}).get("classes", ""),
                 "text": t.get("elemento_info", {}).get("text", ""),
                 "selector": t.get("selector_css", ""),
-                "x": t.get("obj_x", 0),
-                "y": t.get("obj_y", 0),
+                "x": t.get("obj_x", obj_px),
+                "y": t.get("obj_y", obj_py),
+                "page_x": obj_px,
+                "page_y": obj_py,
                 "width": t.get("obj_w", 1),
                 "height": t.get("obj_h", 1)
             }
 
-            js_call = (
-                f"if (window.fittsRenderFeedback) window.fittsRenderFeedback("
-                f"{self.punto_inicio[0]}, {self.punto_inicio[1]}, "
-                f"{self.elemento_activo['x']}, {self.elemento_activo['y']}, "
-                f"{self.elemento_activo['width']}, {self.elemento_activo['height']}, "
-                f"{t.get('A', 0)}, {t.get('W', 0)});"
-            )
-            self.view.web_view.page().runJavaScript(js_call)
+            # Navegar a la URL de la tarea si es diferente
+            tarea_url = t.get("url")
+            url_actual = self.view.web_view.url().toString()
+            if tarea_url and tarea_url != url_actual and tarea_url != "about:blank":
+                self._navegar_a_url(tarea_url)
+
+            # Inyectar inspector y cargar tarea en la página
+            self.view.web_view.page().runJavaScript(JS_TESTER_INSPECTOR)
+            task_json = json.dumps(t)
+            js_call = f"if (window.fittsLoadTaskForEdit) {{ window.fittsLoadTaskForEdit({task_json}); }}"
+            self.view.web_view.page().runJavaScript(js_call, self._on_task_loaded_for_edit)
             
             fitts_toast.mostrar_toast(self.view, f"EDITANDO TAREA '{t.get('nombre')}'")
+
+    def _on_task_loaded_for_edit(self, res):
+        if not res or not isinstance(res, dict):
+            return
+        if self.elemento_activo and res.get("found"):
+            self.elemento_activo["page_x"] = res.get("targetX", self.elemento_activo.get("page_x"))
+            self.elemento_activo["page_y"] = res.get("targetY", self.elemento_activo.get("page_y"))
+            self.elemento_activo["width"] = res.get("targetW", self.elemento_activo.get("width"))
+            self.elemento_activo["height"] = res.get("targetH", self.elemento_activo.get("height"))
 
     def _exportar_y_guardar(self):
         if not self.tareas:
@@ -488,6 +529,11 @@ class FittsWebTesterViewModel(QObject):
         except Exception as exc:
             fitts_toast.mostrar_toast(self.view, f"ERROR AL GUARDAR EN MONGODB: {exc}", exito=False)
 
+    def _restaurar_boton_anadir(self):
+        """Restaura el botón 'Añadir Tarea' a su texto e icono originales."""
+        self.view.btn_anadir_tarea.setText(" Añadir Tarea al Conjunto")
+        self.view.btn_anadir_tarea.setIcon(qta.icon("fa5s.plus", color=TEXTO))
+
     def _limpiar_datos(self):
         self.tareas = []
         self.nombre_conjunto = ""
@@ -497,7 +543,7 @@ class FittsWebTesterViewModel(QObject):
         self.view.inp_tarea_nom.clear()
         if hasattr(self.view, 'inp_url'):
             self.view.inp_url.clear()
-        self.view.btn_anadir_tarea.setText("➕ Añadir Tarea al Conjunto")
+        self._restaurar_boton_anadir()
         self.view.actualizar_metricas_fitts(0, 0, 0, 0)
         self._navegar_a_url("about:blank")
 
@@ -507,18 +553,32 @@ class FittsWebTesterViewModel(QObject):
                 self.view, "MONGODB NO ESTÁ DISPONIBLE EN ESTE ENTORNO", exito=False)
             return
 
-        try:
-            sesiones = fitts_db.listar_sesiones_resultados()
-            if not sesiones:
-                fitts_toast.mostrar_toast(
-                    self.view, "NO SE ENCONTRARON PRUEBAS DE USUARIOS EN MONGODB")
-                return
+        # Consulta en hilo de fondo para no congelar la UI
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
 
-            dlg = fitts_login_view.DialogoHistorialPruebasTester(sesiones, parent=self.view)
-            dlg.exec()
-        except Exception as ex:
+        def _work():
+            try:
+                datos = fitts_db.listar_sesiones_resultados()
+            except Exception as ex:
+                datos = ex
+            # Se emite desde el hilo worker; Qt lo entrega en el hilo principal
+            self._sesiones_descargadas.emit(datos)
+
+        threading.Thread(target=_work, daemon=True).start()
+
+    def _mostrar_historial_resultados(self, datos):
+        # Restaurar el cursor ANTES de abrir el diálogo, no después
+        QApplication.restoreOverrideCursor()
+        if isinstance(datos, Exception):
             fitts_toast.mostrar_toast(
-                self.view, f"ERROR AL CONSULTAR HISTORIAL EN MONGODB:\n{ex}", exito=False)
+                self.view, f"ERROR AL CONSULTAR HISTORIAL EN MONGODB:\n{datos}", exito=False)
+            return
+        if not datos:
+            fitts_toast.mostrar_toast(
+                self.view, "NO SE ENCONTRARON PRUEBAS DE USUARIOS EN MONGODB")
+            return
+        dlg = fitts_login_view.DialogoHistorialPruebasTester(datos, parent=self.view)
+        dlg.exec()
 
     def _abrir_panel_super_tester(self):
         if not self.datos_tester or self.datos_tester.get("rol") != "super_tester":
@@ -535,12 +595,8 @@ class FittsWebTesterViewModel(QObject):
 
     def _volver_al_inicio(self):
         if self.tareas:
-            reply = QMessageBox.question(
-                self.view, "Salir del Módulo Tester Web",
-                "¿Deseas salir al menú principal? Los cambios no guardados se perderán.",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-            )
-            if reply != QMessageBox.StandardButton.Yes:
+            dlg = fitts_login_view.DialogoConfirmarSalir(parent=self.view)
+            if dlg.exec() != QDialog.DialogCode.Accepted:
                 return
         self._limpiar_datos()
         self.volver_a_inicio.emit()

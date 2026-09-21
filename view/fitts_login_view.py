@@ -14,12 +14,13 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt, QTimer, QDate, QSize, pyqtSignal
 from PyQt6.QtGui import QFont, QCursor, QColor
+import qtawesome as qta
 
 import view.fitts_toast as fitts_toast
-from view.fitts_icono import icono_fitts, icono_volver, icono_avanzar
 from config.theme import (
     ESTILO_DIALOGO, PRIMARIO, FONDO, CARD, BORDE, OSCURO, TEXTO, FUENTE, ERROR,
     qss_titulo, qss_subtitulo, qss_mensaje_card,
+    qss_btn_primario, qss_btn_secundario,
 )
 try:
     import db.fitts_db as fitts_db
@@ -65,6 +66,24 @@ QLabel#fitts_label {{
     letter-spacing: 3px;
     background: transparent;
 }}
+QFrame#login_card {{
+    background-color: {CARD};
+    border: 1px solid {BORDE};
+    border-radius: 12px;
+}}
+QWidget#root QLineEdit {{
+    background-color: {FONDO};
+    border: 3px solid transparent;
+    border-radius: 8px;
+    padding: 0px 14px;
+    color: {TEXTO};
+    font-family: {FUENTE};
+    font-size: 13px;
+    font-weight: 600;
+}}
+QWidget#root QLineEdit:focus {{
+    border: 3px solid {PRIMARIO};
+}}
 """
 
 _ESTILO = ESTILO_DIALOGO
@@ -81,10 +100,10 @@ class BotonVolver(QPushButton):
         self.setFixedSize(40, 40)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self._ico = icono_volver(TEXTO)
-        self._ico_h = icono_volver(PRIMARIO)
+        self._ico = qta.icon("fa5s.arrow-left", color=TEXTO)
+        self._ico_h = qta.icon("fa5s.arrow-left", color=PRIMARIO)
         self.setIcon(self._ico)
-        self.setIconSize(QSize(24, 24))
+        self.setIconSize(QSize(18, 18))
 
     def enterEvent(self, e):
         self.setIcon(self._ico_h)
@@ -109,8 +128,8 @@ def _fila_back(lay, on_click):
 
 
 def _icono_avanzar():
-    """Icono de avance (suffix) a color de texto, 16x16."""
-    return icono_avanzar(TEXTO, 40)
+    """Icono de avance (suffix) blanco para botones primarios."""
+    return qta.icon("fa5s.arrow-right", color="#FFFFFF")
 
 
 def _suffix_avanzar(btn):
@@ -276,42 +295,6 @@ class SelectorConjuntoDialog(QDialog):
             return
         self.conjunto_id_seleccionado = item.data(Qt.ItemDataRole.UserRole)
         self.accept()
-
-
-class DialogoInfoTiempo(QDialog):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("Información")
-        self.setFixedSize(500, 300)
-        self.setStyleSheet(_ESTILO)
-        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint)
-        self._build()
-
-    def _build(self):
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(28, 16, 28, 28)
-        lay.setSpacing(12)
-        _fila_back(lay, self.reject)
-
-        lbl_nom = QLabel("Información de tiempo")
-        lbl_nom.setStyleSheet(qss_titulo())
-        lay.addWidget(lbl_nom)
-
-        lbl_msg = QLabel(
-            "Cuando inicies una tarea, habrá un contador de 3 segundos antes de iniciar, si te demoras más de 1 minuto realizando la tarea la aplicación detendrá la prueba automáticamente, si esto pasa puedes repetir la tarea o ir a la siguiente"
-        )
-        lbl_msg.setWordWrap(True)
-        lbl_msg.setStyleSheet(qss_mensaje_card())
-        lay.addWidget(lbl_msg)
-
-        lay.addStretch()
-        fila = QHBoxLayout()
-        fila.addStretch()
-        btn_aceptar = QPushButton("Aceptar")
-        _suffix_avanzar(btn_aceptar)
-        btn_aceptar.clicked.connect(self.accept)
-        fila.addWidget(btn_aceptar)
-        lay.addLayout(fila)
 
 
 class DialogoTiempoAgotado(QDialog):
@@ -491,12 +474,10 @@ class DialogoRegistrarPrueba(QDialog):
         fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
         btn_cancelar = QPushButton("Atrás")
         btn_cancelar.setObjectName("sec")
-        btn_cancelar.setFixedWidth(170)
         btn_cancelar.clicked.connect(self.reject)
 
         btn_sig = QPushButton("Siguiente")
         _suffix_avanzar(btn_sig)
-        btn_sig.setFixedWidth(170)
         btn_sig.clicked.connect(self._siguiente)
 
         fila.addWidget(btn_cancelar)
@@ -664,12 +645,10 @@ class DialogInicioTester(QDialog):
 
         btn_importar = QPushButton("Importar")
         btn_importar.setObjectName("sec")
-        btn_importar.setFixedWidth(170)
         btn_importar.clicked.connect(self._elegir_importar)
 
         btn_registrar = QPushButton("Registrar")
         btn_registrar.setObjectName("sec")
-        btn_registrar.setFixedWidth(170)
         btn_registrar.clicked.connect(self._elegir_registrar)
 
         fila_btn.addWidget(btn_importar)
@@ -770,6 +749,56 @@ class DialogoExportarMongo(QDialog):
         fila.addWidget(btn_volver)
         fila.addSpacing(10)
         fila.addWidget(btn_si)
+        lay.addLayout(fila)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  DIÁLOGO CONFIRMAR SALIDA — "¿DESEAS SALIR AL MENÚ PRINCIPAL?"
+# ─────────────────────────────────────────────────────────────────────────────
+class DialogoConfirmarSalir(QDialog):
+    """Confirmación de salida del módulo tester: VOLVER (reject) o SALIR (accept)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Salir del Módulo Tester Web")
+        self.setFixedSize(460, 230)
+        self.setStyleSheet(_ESTILO)
+        self.setWindowFlags(
+            Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
+        )
+        self._build()
+
+    def _build(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 16, 28, 24)
+        lay.setSpacing(12)
+
+        lbl = QLabel("Salir del Módulo Tester Web")
+        lbl.setStyleSheet(qss_titulo())
+        lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(lbl)
+
+        lbl_msg = QLabel(
+            "¿Deseas salir al menú principal?\nLos cambios no guardados se perderán."
+        )
+        lbl_msg.setWordWrap(True)
+        lbl_msg.setStyleSheet(qss_mensaje_card())
+        lbl_msg.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(lbl_msg)
+
+        lay.addStretch()
+
+        fila = QHBoxLayout()
+        fila.setAlignment(Qt.AlignmentFlag.AlignRight)
+        btn_volver = QPushButton("Volver")
+        btn_volver.setObjectName("sec")
+        btn_volver.clicked.connect(self.reject)
+        btn_salir = QPushButton("Salir")
+        btn_salir.setObjectName("btn_eliminar")
+        btn_salir.clicked.connect(self.accept)
+        fila.addWidget(btn_volver)
+        fila.addSpacing(10)
+        fila.addWidget(btn_salir)
         lay.addLayout(fila)
 
 
@@ -1063,8 +1092,17 @@ class DialogoLoginTester(QDialog):
             rol_txt = "Super Tester" if doc.get("rol") == "super_tester" else "Tester"
             fitts_toast.mostrar_toast(self, f"SESIÓN INICIADA: {doc.get('nombre') or doc.get('usuario')} ({rol_txt})")
             self.accept()
-        except Exception as exc:
-            fitts_toast.mostrar_toast(self, f"ERROR DE AUTENTICACIÓN:\n{exc}", exito=False)
+        except ValueError as exc:
+            # Casos de negocio (p.ej. cuenta inactiva): mostrar mensaje tal cual
+            fitts_toast.mostrar_toast(self, str(exc).upper(), exito=False)
+        except Exception:
+            # Fallos de red/servidor (p.ej. cluster pausado, sin internet)
+            fitts_toast.mostrar_toast(
+                self,
+                "SIN CONEXIÓN A LA BASE DE DATOS:\n"
+                "REVISA TU INTERNET O QUE EL CLUSTER DE MONGODB ESTÉ ACTIVO",
+                exito=False,
+            )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1090,9 +1128,10 @@ class FittsLoginView(QWidget):
         panel.setObjectName("panel_central")
 
         panel_lay = QVBoxLayout(panel)
-        panel_lay.setContentsMargins(0, 48, 0, 48)
-        panel_lay.setSpacing(36)
-        panel_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        panel_lay.setContentsMargins(40, 40, 40, 40)
+        panel_lay.setSpacing(0)
+
+        panel_lay.addStretch(3)
 
         logo_box = QFrame()
         logo_box.setObjectName("logo_box")
@@ -1119,28 +1158,110 @@ class FittsLoginView(QWidget):
 
         logo_lay.addWidget(pill)
         panel_lay.addWidget(logo_box, alignment=Qt.AlignmentFlag.AlignHCenter)
+        panel_lay.addSpacing(24)
 
-        fila = QHBoxLayout()
-        fila.setSpacing(30)
-        fila.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        # Tarjeta de login: todo el formulario dentro de un cuadro blanco
+        form_w = QFrame()
+        form_w.setObjectName("login_card")
+        form_w.setFixedWidth(400)
+        form_w.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Maximum)
+        form_lay = QVBoxLayout(form_w)
+        form_lay.setContentsMargins(30, 26, 30, 26)
+        form_lay.setSpacing(0)
 
-        self.card_tester = RoleCard("TESTER")
-        self.card_tester.clicked.connect(self._on_click_tester)
-        fila.addWidget(self.card_tester)
+        lbl_t = QLabel("Iniciar Sesión")
+        lbl_t.setStyleSheet(qss_titulo())
+        lbl_t.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        form_lay.addWidget(lbl_t)
+        form_lay.addSpacing(8)
 
-        self.card_usuario = RoleCard("USUARIO")
-        self.card_usuario.clicked.connect(self.usuario_solicitado.emit)
-        fila.addWidget(self.card_usuario)
+        lbl_s = QLabel("Ingresa tus credenciales de evaluador\no continúa como usuario.")
+        lbl_s.setStyleSheet(qss_subtitulo())
+        lbl_s.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl_s.setWordWrap(True)
+        form_lay.addWidget(lbl_s)
+        form_lay.addSpacing(20)
 
-        panel_lay.addLayout(fila)
+        self.inp_usuario = QLineEdit()
+        self.inp_usuario.setPlaceholderText("Usuario o correo electrónico")
+        self.inp_usuario.setFixedHeight(46)
+        form_lay.addWidget(self.inp_usuario)
+        form_lay.addSpacing(10)
+
+        self.inp_password = QLineEdit()
+        self.inp_password.setEchoMode(QLineEdit.EchoMode.Password)
+        self.inp_password.setPlaceholderText("Contraseña")
+        self.inp_password.setFixedHeight(46)
+        self.inp_password.returnPressed.connect(self._iniciar_sesion)
+        form_lay.addWidget(self.inp_password)
+        form_lay.addSpacing(16)
+
+        btn_ingresar = QPushButton("Ingresar")
+        btn_ingresar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_ingresar.setStyleSheet(qss_btn_primario())
+        _suffix_avanzar(btn_ingresar)
+        btn_ingresar.clicked.connect(self._iniciar_sesion)
+        form_lay.addWidget(btn_ingresar)
+        form_lay.addSpacing(18)
+
+        sep = QFrame()
+        sep.setFixedHeight(1)
+        sep.setStyleSheet(f"background:{BORDE}; border:none;")
+        form_lay.addWidget(sep)
+        form_lay.addSpacing(18)
+
+        btn_usuario = QPushButton("USUARIO")
+        btn_usuario.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_usuario.setStyleSheet(qss_btn_secundario())
+        btn_usuario.clicked.connect(self.usuario_solicitado.emit)
+        form_lay.addWidget(btn_usuario)
+
+        panel_lay.addWidget(form_w, alignment=Qt.AlignmentFlag.AlignHCenter)
+        panel_lay.addStretch(4)
+
         root_lay.addWidget(panel)
 
-    def _on_click_tester(self):
-        dlg = DialogoLoginTester(self)
-        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.datos_tester:
-            self.datos_tester_activo = dlg.datos_tester
-            self.tester_autenticado.emit(dlg.datos_tester)
-            self.tester_solicitado.emit()
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.inp_usuario.setFocus()
+
+    def _iniciar_sesion(self):
+        """Autenticación del Tester directamente desde la pantalla principal."""
+        identificador = self.inp_usuario.text().strip()
+        contrasena = self.inp_password.text().strip()
+
+        if not identificador:
+            fitts_toast.mostrar_toast(self, "INGRESA TU USUARIO O CORREO", exito=False)
+            return
+        if not contrasena:
+            fitts_toast.mostrar_toast(self, "INGRESA TU CONTRASEÑA", exito=False)
+            return
+
+        if not fitts_db:
+            fitts_toast.mostrar_toast(self, "NO HAY CONEXIÓN A LA BASE DE DATOS", exito=False)
+            return
+
+        try:
+            doc = fitts_db.autenticar_tester(identificador, contrasena)
+            if not doc:
+                fitts_toast.mostrar_toast(self, "CREDENCIALES INCORRECTAS", exito=False)
+                return
+
+            self.datos_tester_activo = doc
+            rol_txt = "Super Tester" if doc.get("rol") == "super_tester" else "Tester"
+            fitts_toast.mostrar_toast(self, f"SESIÓN INICIADA: {doc.get('nombre') or doc.get('usuario')} ({rol_txt})")
+            self.tester_autenticado.emit(doc)
+        except ValueError as exc:
+            # Casos de negocio (p.ej. cuenta inactiva): mostrar mensaje tal cual
+            fitts_toast.mostrar_toast(self, str(exc).upper(), exito=False)
+        except Exception:
+            # Fallos de red/servidor (p.ej. cluster pausado, sin internet)
+            fitts_toast.mostrar_toast(
+                self,
+                "SIN CONEXIÓN A LA BASE DE DATOS:\n"
+                "REVISA TU INTERNET O QUE EL CLUSTER DE MONGODB ESTÉ ACTIVO",
+                exito=False,
+            )
 
 
 BienvenidaWindow = FittsLoginView
@@ -1207,12 +1328,10 @@ class DialogoDatosAdicionales(QDialog):
         fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
         btn_atras = QPushButton("Atrás")
         btn_atras.setObjectName("sec")
-        btn_atras.setFixedWidth(170)
         btn_atras.clicked.connect(self.reject)
 
         btn_sig = QPushButton("Siguiente")
         _suffix_avanzar(btn_sig)
-        btn_sig.setFixedWidth(170)
         btn_sig.clicked.connect(self._validar)
 
         fila.addWidget(btn_atras)
@@ -1301,12 +1420,10 @@ class DialogoEscolaridadCorreo(QDialog):
         fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
         btn_atras = QPushButton("Atrás")
         btn_atras.setObjectName("sec")
-        btn_atras.setFixedWidth(170)
         btn_atras.clicked.connect(self.reject)
 
         btn_sig = QPushButton("Siguiente")
         _suffix_avanzar(btn_sig)
-        btn_sig.setFixedWidth(170)
         btn_sig.clicked.connect(self._validar)
 
         fila.addWidget(btn_atras)
@@ -1397,12 +1514,10 @@ class DialogoFormularioRegistro(QDialog):
         fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
         btn_atras = QPushButton("Atrás")
         btn_atras.setObjectName("sec")
-        btn_atras.setFixedWidth(170)
         btn_atras.clicked.connect(self.reject)
 
         btn_sig = QPushButton("Siguiente")
         _suffix_avanzar(btn_sig)
-        btn_sig.setFixedWidth(170)
         btn_sig.clicked.connect(self._validar)
 
         fila.addWidget(btn_atras)

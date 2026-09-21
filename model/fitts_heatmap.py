@@ -16,6 +16,52 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QPixmap
 
 
+def componer_heatmap_png(pixmap_base: QPixmap, heatmap_data_url: str) -> str:
+    """
+    Compone el PNG del mapa de calor (dataURL generado en JS, estilo
+    dcmox/heatmapper) sobre la captura de la página y guarda el resultado.
+    El heatmap viene a tamaño de página completa; se escala al tamaño de la
+    captura si difieren. Devuelve la ruta del PNG temporal, o None si falla.
+    """
+    if not heatmap_data_url or not isinstance(heatmap_data_url, str):
+        return None
+    if not heatmap_data_url.startswith("data:image"):
+        return None
+    if not pixmap_base or pixmap_base.isNull():
+        return None
+
+    try:
+        import base64
+        from PyQt6.QtGui import QPixmap, QPainter
+
+        datos = base64.b64decode(heatmap_data_url.split(',', 1)[1])
+        hm = QPixmap()
+        if not hm.loadFromData(datos, "PNG") or hm.isNull():
+            return None
+
+        w, h = pixmap_base.width(), pixmap_base.height()
+        hm_escalado = hm.scaled(
+            w, h,
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation
+        )
+
+        resultado = QPixmap(pixmap_base)
+        resultado.setDevicePixelRatio(1.0)
+        painter = QPainter(resultado)
+        painter.drawPixmap(0, 0, hm_escalado)
+        painter.end()
+
+        fd, path = tempfile.mkstemp(suffix='.png', prefix='heatmap_js_')
+        os.close(fd)
+        if resultado.save(path, "PNG"):
+            return path
+        return None
+    except Exception as e:
+        print("[fitts_heatmap] Error componiendo heatmap JS:", e)
+        return None
+
+
 def interpolar_trayectoria(trayectoria: list, paso_px: float = 4.0) -> list:
     """
     Subdivide segmentos de trayectoria rápida cada `paso_px` píxeles para
@@ -29,7 +75,9 @@ def interpolar_trayectoria(trayectoria: list, paso_px: float = 4.0) -> list:
     puntos = []
     for pt in trayectoria:
         if isinstance(pt, dict):
-            puntos.append((float(pt.get("x", 0)), float(pt.get("y", 0)), float(pt.get("t", 0.0))))
+            px = pt.get("page_x", pt.get("x", 0))
+            py = pt.get("page_y", pt.get("y", 0))
+            puntos.append((float(px), float(py), float(pt.get("t", 0.0))))
         elif isinstance(pt, (list, tuple)):
             puntos.append((float(pt[0]), float(pt[1]), float(pt[2]) if len(pt) > 2 else 0.0))
 

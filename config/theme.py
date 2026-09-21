@@ -22,6 +22,7 @@ FONDO          = "#F7F7F8"   # fondo general de ventanas
 CARD           = "#FFFFFF"   # tarjetas / paneles elevados
 BORDE          = "#E5E7EB"   # borde suave (cards, inputs, divisores)
 BORDE_FUERTE   = "#1F2937"   # borde fuerte / destacados oscuros
+BORDE_BOTON    = "#D1D5DB"   # borde nítido 1px de botones secundarios
 TEXTO          = "#111827"   # texto principal
 TEXTO_SEC      = "#4B5563"   # texto secundario
 TEXTO_TER      = "#6B7280"   # texto terciario / guías
@@ -126,11 +127,11 @@ QPushButton:disabled {{
     border-color: {BORDE};
 }}
 
-/* Secundario: blanco con borde suave */
+/* Secundario: blanco con borde parejo 3px, sin sombra */
 QPushButton#sec, QPushButton#gris, QPushButton#btn_cancelar {{
     background: {CARD};
     color: {TEXTO};
-    border: 3px solid {BORDE};
+    border: 3px solid {BORDE_BOTON};
 }}
 QPushButton#sec:hover, QPushButton#gris:hover, QPushButton#btn_cancelar:hover {{
     background: {FONDO};
@@ -286,7 +287,7 @@ _CHEVRON_DER_URL = _ruta_chevron_dir(1)
 _QSS_INPUTS = f"""
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QDateEdit {{
     background: {CARD};
-    border: none;
+    border: 3px solid transparent;
     border-radius: 8px;
     color: {TEXTO};
     padding: 8px 14px;
@@ -296,7 +297,7 @@ QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QDateEdit {{
 }}
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus,
 QComboBox:focus, QDateEdit:focus {{
-    border: none;
+    border: 3px solid {PRIMARIO};
 }}
 QComboBox::drop-down {{
     border: none;
@@ -452,6 +453,9 @@ QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 6px; }}
 #  QSS — VENTANAS PRINCIPALES (tester / usuario)
 # ─────────────────────────────────────────────────────────────
 ESTILO_APP = f"""
+* {{
+    font-family: {FUENTE};
+}}
 QMainWindow, QWidget {{
     background-color: {FONDO};
     color: {TEXTO};
@@ -484,6 +488,9 @@ QSplitter::handle {{ background: {BORDE}; }}
 #  QSS — DIÁLOGOS Y MODALES
 # ─────────────────────────────────────────────────────────────
 ESTILO_DIALOGO = f"""
+* {{
+    font-family: {FUENTE};
+}}
 QDialog {{
     background: {FONDO};
     color: {TEXTO};
@@ -520,10 +527,10 @@ def qss_btn_primario() -> str:
 
 
 def qss_btn_secundario() -> str:
-    """Botón secundario blanco con borde suave (inline)."""
+    """Botón secundario blanco: borde parejo 3px gris, sin sombra (inline)."""
     return (
         f"QPushButton{{background:{CARD};color:{TEXTO};"
-        f"border:3px solid {BORDE};border-radius:8px;"
+        f"border:3px solid {BORDE_BOTON};border-radius:8px;"
         f"padding:10px 20px;font-size:13px;font-weight:700;font-family:{FUENTE};}}"
         f"QPushButton:hover{{background:{FONDO};border-color:{BORDE_FUERTE};}}"
         f"QPushButton:disabled{{background:{INPUT_DESHAB_BG};color:{TEXTO_DESHAB};"

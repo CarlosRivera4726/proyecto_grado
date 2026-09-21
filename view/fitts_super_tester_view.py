@@ -9,18 +9,20 @@ Provee el panel centralizado para:
 - Supervisar los conjuntos de prueba y los resultados de evaluaciones en MongoDB.
 """
 
+import threading
 from datetime import datetime
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView, QTabWidget, QWidget,
     QFrame, QMessageBox, QComboBox, QFormLayout, QSplitter
 )
-from PyQt6.QtCore import Qt, QSize
+from PyQt6.QtCore import Qt, QSize, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QCursor
+import qtawesome as qta
 
 import db.fitts_db as fitts_db
 import view.fitts_toast as fitts_toast
-from view.fitts_icono import icono_fitts, icono_volver, icono_avanzar
+from view.fitts_icono import icono_fitts
 from config.theme import (
     C, ESTILO_DIALOGO, PRIMARIO, PRIMARIO_HOVER, FONDO, CARD, BORDE,
     BORDE_FUERTE, TEXTO, TEXTO_SEC, TEXTO_TER, EXITO, ERROR, ADVERTENCIA,
@@ -142,6 +144,10 @@ class DialogoPanelSuperTester(QDialog):
     """
     Panel centralizado de administración para el Super Tester.
     """
+    # Entrega los datos consultados en MongoDB desde el hilo de fondo:
+    # (testers, conjuntos, sesiones) o la excepción capturada.
+    datos_cargados = pyqtSignal(object)
+
     def __init__(self, datos_super_tester: dict, parent=None):
         super().__init__(parent)
         self.super_tester = datos_super_tester or {}
@@ -155,6 +161,7 @@ class DialogoPanelSuperTester(QDialog):
         self.conjuntos_lista = []
         self.sesiones_lista = []
 
+        self.datos_cargados.connect(self._aplicar_datos)
         self._build_ui()
         self._recargar_todo()
 
@@ -176,16 +183,18 @@ class DialogoPanelSuperTester(QDialog):
         titulos_box.addWidget(lbl_tit)
 
         nombre_sup = self.super_tester.get("nombre") or self.usuario_actual
-        lbl_sub = QLabel(f"Sesión activa: {nombre_sup} (@{self.usuario_actual}) — Rol: Super Tester")
+        lbl_sub = QLabel(f"Usuario actual: {nombre_sup}")
         lbl_sub.setStyleSheet(f"color:{PRIMARIO}; font-size:12px; font-weight:700;")
         titulos_box.addWidget(lbl_sub)
         header.addLayout(titulos_box)
 
         header.addStretch()
 
-        btn_cerrar = QPushButton("Volver")
+        btn_cerrar = QPushButton(" Volver")
+        btn_cerrar.setIcon(qta.icon("fa5s.arrow-left", color=TEXTO))
+        btn_cerrar.setIconSize(QSize(16, 16))
         btn_cerrar.setObjectName("sec")
-        btn_cerrar.setFixedWidth(110)
+        btn_cerrar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         btn_cerrar.clicked.connect(self.accept)
         header.addWidget(btn_cerrar)
 
@@ -238,37 +247,45 @@ class DialogoPanelSuperTester(QDialog):
 
         # Pestaña 1: Testers
         tab_testers = self._crear_tab_testers()
-        self.tabs.addTab(tab_testers, "👥 Gestión de Testers")
+        self.tabs.addTab(
+            tab_testers,
+            qta.icon("fa5s.users", color=TEXTO_SEC),
+            "Gestión de Testers",
+        )
 
         # Pestaña 2: Pruebas y Resultados
         tab_pruebas = self._crear_tab_pruebas()
-        self.tabs.addTab(tab_pruebas, "📊 Monitoreo de Pruebas")
+        self.tabs.addTab(
+            tab_pruebas,
+            qta.icon("fa5s.chart-bar", color=TEXTO_SEC),
+            "Monitoreo de Pruebas",
+        )
 
         lay.addWidget(self.tabs, 1)
 
     def _crear_kpi_card(self, titulo: str, valor_ini: str, color_acento: str) -> QFrame:
         card = QFrame()
-        card.setFixedHeight(74)
+        card.setFixedHeight(52)
         card.setStyleSheet(f"""
             QFrame {{
                 background-color: {CARD};
-                border: 1px solid {BORDE};
-                border-left: 4px solid {color_acento};
+                border: none;
                 border-radius: 8px;
             }}
         """)
-        c_lay = QVBoxLayout(card)
+        c_lay = QHBoxLayout(card)
         c_lay.setContentsMargins(14, 8, 14, 8)
-        c_lay.setSpacing(2)
+        c_lay.setSpacing(10)
 
         lbl_t = QLabel(titulo)
-        lbl_t.setStyleSheet(f"color:{TEXTO_SEC}; font-size:10px; font-weight:700; letter-spacing:1px; border:none;")
+        lbl_t.setStyleSheet(f"color:{TEXTO_SEC}; font-size:11px; font-weight:700; letter-spacing:1px; border:none;")
         c_lay.addWidget(lbl_t)
 
         lbl_v = QLabel(valor_ini)
         lbl_v.setObjectName("lbl_valor")
-        lbl_v.setStyleSheet(f"color:{TEXTO}; font-size:22px; font-weight:800; border:none;")
+        lbl_v.setStyleSheet(f"color:{TEXTO}; font-size:15px; font-weight:800; border:none;")
         c_lay.addWidget(lbl_v)
+        c_lay.addStretch()
         return card
 
     def _actualizar_kpi(self, card: QFrame, valor: str):
@@ -287,46 +304,56 @@ class DialogoPanelSuperTester(QDialog):
         toolbar.setSpacing(10)
 
         self.inp_buscar_tester = QLineEdit()
-        self.inp_buscar_tester.setPlaceholderText("🔍 Buscar por usuario, nombre o correo...")
+        self.inp_buscar_tester.setPlaceholderText("Buscar por usuario, nombre o correo...")
         self.inp_buscar_tester.setFixedWidth(280)
         self.inp_buscar_tester.textChanged.connect(self._filtrar_tabla_testers)
         toolbar.addWidget(self.inp_buscar_tester)
 
         toolbar.addStretch()
 
-        btn_crear = QPushButton("➕ Crear Nuevo Tester")
+        btn_crear = QPushButton(" Crear Nuevo Tester")
+        btn_crear.setIcon(qta.icon("fa5s.user-plus", color="#FFFFFF"))
+        btn_crear.setIconSize(QSize(14, 14))
         btn_crear.setStyleSheet(qss_btn_primario())
         btn_crear.clicked.connect(self._abrir_crear_tester)
         toolbar.addWidget(btn_crear)
 
-        btn_cambiar_rol = QPushButton("⭐ Cambiar Rol (Promover / Degradar)")
+        btn_cambiar_rol = QPushButton(" Cambiar Rol (Promover / Degradar)")
+        btn_cambiar_rol.setIcon(qta.icon("fa5s.user-shield", color=TEXTO))
+        btn_cambiar_rol.setIconSize(QSize(14, 14))
         btn_cambiar_rol.setObjectName("sec")
         btn_cambiar_rol.clicked.connect(self._cambiar_rol_seleccionado)
         toolbar.addWidget(btn_cambiar_rol)
 
-        btn_eliminar = QPushButton("🗑️ Eliminar")
+        btn_eliminar = QPushButton(" Eliminar")
+        btn_eliminar.setIcon(qta.icon("fa5s.trash-alt", color=ERROR))
+        btn_eliminar.setIconSize(QSize(14, 14))
         btn_eliminar.setObjectName("btn_eliminar")
         btn_eliminar.setStyleSheet(f"""
             QPushButton#btn_eliminar {{
-                background-color: transparent;
+                background-color: {CARD};
                 color: {ERROR};
-                border: 1px solid {ERROR};
-                border-radius: 6px;
-                padding: 6px 14px;
+                border: 3px solid #EDB4B4;
+                border-radius: 8px;
+                padding: 10px 20px;
+                font-size: 13px;
                 font-weight: 700;
             }}
             QPushButton#btn_eliminar:hover {{
-                background-color: {ERROR};
-                color: #FFFFFF;
+                background-color: {CARD};
+                border-color: {ERROR};
+                color: {ERROR};
             }}
         """)
         btn_eliminar.clicked.connect(self._eliminar_tester_seleccionado)
         toolbar.addWidget(btn_eliminar)
 
-        btn_refrescar = QPushButton("🔄")
+        btn_refrescar = QPushButton()
+        btn_refrescar.setIcon(qta.icon("fa5s.sync-alt", color=TEXTO))
+        btn_refrescar.setIconSize(QSize(14, 14))
         btn_refrescar.setToolTip("Actualizar listado")
         btn_refrescar.setObjectName("sec")
-        btn_refrescar.setFixedWidth(40)
+        btn_refrescar.setFixedWidth(46)
         btn_refrescar.clicked.connect(self._recargar_todo)
         toolbar.addWidget(btn_refrescar)
 
@@ -402,11 +429,31 @@ class DialogoPanelSuperTester(QDialog):
         return widget
 
     def _recargar_todo(self):
-        try:
-            self.testers_lista = fitts_db.listar_testers()
-            self.conjuntos_lista = fitts_db.listar_conjuntos_resumen()
-            self.sesiones_lista = fitts_db.listar_sesiones_resultados()
+        """Consulta MongoDB en un hilo de fondo para no congelar la UI."""
+        self._actualizar_kpi(self.card_testers, "…")
+        self._actualizar_kpi(self.card_conjuntos, "…")
+        self._actualizar_kpi(self.card_sesiones, "…")
 
+        def _work():
+            try:
+                datos = (
+                    fitts_db.listar_testers(),
+                    fitts_db.listar_conjuntos_resumen(),
+                    fitts_db.listar_sesiones_resultados(),
+                )
+            except Exception as exc:
+                datos = exc
+            self.datos_cargados.emit(datos)
+
+        threading.Thread(target=_work, daemon=True).start()
+
+    def _aplicar_datos(self, datos):
+        if isinstance(datos, Exception):
+            fitts_toast.mostrar_toast(self, f"ERROR AL CARGAR DATOS:\n{datos}", exito=False)
+            return
+
+        self.testers_lista, self.conjuntos_lista, self.sesiones_lista = datos
+        try:
             total_testers = len(self.testers_lista)
             total_supers = sum(1 for t in self.testers_lista if t.get("rol") == "super_tester")
             self._actualizar_kpi(
@@ -439,7 +486,7 @@ class DialogoPanelSuperTester(QDialog):
                 t.get("usuario", ""),
                 t.get("nombre", ""),
                 t.get("correo", "") or "—",
-                "🛡️ Super Tester" if es_super else "👤 Tester",
+                "Super Tester" if es_super else "Tester",
                 t.get("creado_por", "—"),
                 f_creado,
                 f_acceso or "—"
