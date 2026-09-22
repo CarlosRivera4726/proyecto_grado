@@ -8,6 +8,11 @@ import os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+try:
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
+except ImportError:
+    pass
+
 from model.fitts_model import (
     dist, w_menor, calc_ID, calc_MT, validar_tarea, FittsModel
 )
@@ -72,7 +77,210 @@ class TestFittsWeb(unittest.TestCase):
         self.assertIn("data-fitts-target", JS_USUARIO_RUNNER)
         self.assertIn("QWebChannel", QWEBCHANNEL_JS)
 
+    def test_fitts_start_task_soporta_clics_iniciales(self):
+        """Verifica que window.fittsStartTask acepte initialClicks para acumular clics al repetir."""
+        self.assertIn("window.fittsStartTask = function(initialClicks)", JS_USUARIO_RUNNER)
+        self.assertIn("typeof initialClicks === 'number'", JS_USUARIO_RUNNER)
+
+    def test_dialogo_aviso_tester_existencia_y_opciones(self):
+        """Verifica que DialogoAvisoTesterObjetivo esté disponible con las acciones requeridas."""
+        from PyQt6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+
+        from view.fitts_web_usuario_view import DialogoAvisoTesterObjetivo
+        dlg = DialogoAvisoTesterObjetivo(
+            parent=None,
+            tarea={"nombre": "Clic en Comprar", "selector_css": "#btn-buy"},
+            num_tarea=1,
+            total_tareas=3,
+            mt_real=450.5,
+            mt_teorico=400.0,
+            delta=50.5,
+            clics=3
+        )
+        self.assertEqual(dlg.accion, "continuar")
+        dlg._on_repetir()
+        self.assertEqual(dlg.accion, "repetir")
+        dlg._on_continuar()
+        self.assertEqual(dlg.accion, "continuar")
+
+    def test_acumulacion_clics_en_vm(self):
+        """Verifica que el ViewModel de usuario web acumule clics en fallos y repeticiones."""
+        from unittest.mock import MagicMock
+        from PyQt6.QtCore import QObject
+        from PyQt6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+
+        from viewmodel.fitts_web_usuario_vm import FittsWebUsuarioViewModel
+
+        mock_view = MagicMock()
+        dummy_page = QObject()
+        dummy_page.setWebChannel = MagicMock()
+        dummy_page.runJavaScript = MagicMock()
+        mock_view.web_view.page.return_value = dummy_page
+        mock_view.web_view.url.return_value.toString.return_value = "about:blank"
+
+        vm = FittsWebUsuarioViewModel(mock_view)
+        vm.tareas = [
+            {"nombre": "Tarea 1", "url": "https://test.com", "mt_teorico": 500},
+            {"nombre": "Tarea 2", "url": "https://test.com/2", "mt_teorico": 600}
+        ]
+        vm.idx_actual = 0
+        vm._cargar_tarea_actual()
+        self.assertEqual(vm._clics_tarea_actual, 0)
+
+        # Inicia la tarea y ocurren clics fallidos
+        vm._tarea_activa = True
+        vm._on_clic_usuario({"hit": False, "click_count": 1})
+        self.assertEqual(vm._clics_tarea_actual, 1)
+
+        vm._on_clic_usuario({"hit": False, "click_count": 2})
+        self.assertEqual(vm._clics_tarea_actual, 2)
+
+        # Se repite la tarea: los clics se conservan
+        vm._repetir_tarea()
+        self.assertEqual(vm._clics_tarea_actual, 2)
+
+        # Al volver a iniciar, los clics siguen acumulados
+        vm._iniciar_tarea()
+        self.assertEqual(vm._clics_tarea_actual, 2)
+
+        # Al avanzar a una nueva tarea (índice 1), se reinician a 0
+        vm.idx_actual = 1
+        vm._cargar_tarea_actual()
+        self.assertEqual(vm._clics_tarea_actual, 0)
+
+    def test_visibilidad_herramientas_definicion_tester(self):
+        """Verifica que mostrar_herramientas_definicion oculte o muestre los botones de inicio y objetivo."""
+        from unittest.mock import patch
+        from PyQt6.QtCore import QUrl
+        from PyQt6.QtWidgets import QApplication, QWidget
+
+        class DummyWebView(QWidget):
+            def setUrl(self, u): pass
+            def url(self): return QUrl('about:blank')
+            def page(self):
+                class DummyPage:
+                    def runJavaScript(self, *a, **kw): pass
+                    def setWebChannel(self, *a, **kw): pass
+                return DummyPage()
+
+        with patch("view.fitts_web_tester_view.QWebEngineView", DummyWebView):
+            from view.fitts_web_tester_view import FittsWebTesterView
+            vista = FittsWebTesterView()
+            self.assertTrue(hasattr(vista, "herramientas_w"))
+            self.assertTrue(hasattr(vista, "mostrar_herramientas_definicion"))
+
+            vista.mostrar_herramientas_definicion(False)
+            self.assertTrue(vista.herramientas_w.isHidden())
+
+            vista.mostrar_herramientas_definicion(True)
+            self.assertFalse(vista.herramientas_w.isHidden())
+
+    def test_sincronizacion_sesiones_en_vivo_db(self):
+        """Verifica las funciones de sincronización en vivo en fitts_db usando colecciones mockeadas."""
+        from unittest.mock import MagicMock
+        import db.fitts_db as fitts_db
+        from bson import ObjectId
+
+        sesion_mock_id = ObjectId()
+        mock_doc = {
+            "_id": sesion_mock_id,
+            "usuario": "Juan Perez",
+            "conjunto": "Prueba Ecommerce",
+            "estado": "activa",
+            "ultimo_evento": None,
+            "comando_tester": {"accion": "continuar", "atendido": False}
+        }
+
+        mock_col = MagicMock()
+        mock_col.insert_one.return_value.inserted_id = sesion_mock_id
+        mock_col.find_one.return_value = mock_doc
+        mock_col.find_one_and_update.return_value = {**mock_doc, "comando_tester": "continuar"}
+
+        mock_db = MagicMock()
+        mock_db.sesiones_en_vivo = mock_col
+
+        orig_conectar = fitts_db.conectar
+        fitts_db.conectar = lambda: mock_db
+
+        try:
+            # 1. Crear sesión
+            s_id = fitts_db.crear_sesion_en_vivo("Juan Perez", "Prueba Ecommerce")
+            self.assertEqual(s_id, str(sesion_mock_id))
+
+            # 2. Notificar objetivo
+            fitts_db.notificar_objetivo_en_vivo(s_id, {"num_tarea": 1, "mt_real": 420})
+            mock_col.update_one.assert_called()
+
+            # 3. Enviar comando tester
+            fitts_db.enviar_comando_tester_en_vivo(s_id, "continuar")
+            self.assertEqual(mock_col.update_one.call_count, 2)
+
+            # 4. Consumir comando tester
+            cmd = fitts_db.consultar_y_consumir_comando_tester(s_id)
+            self.assertEqual(cmd, "continuar")
+
+            # 5. Finalizar sesión
+            fitts_db.finalizar_sesion_en_vivo(s_id)
+            self.assertEqual(mock_col.update_one.call_count, 4)
+        finally:
+            fitts_db.conectar = orig_conectar
+
+    def test_usuario_vm_consume_comando_continuar_y_repetir(self):
+        """Verifica que el ViewModel del usuario avance o repita la tarea según la orden del tester."""
+        from unittest.mock import MagicMock, patch
+        from PyQt6.QtCore import QObject
+        from PyQt6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+
+        from viewmodel.fitts_web_usuario_vm import FittsWebUsuarioViewModel
+
+        mock_view = MagicMock()
+        dummy_page = QObject()
+        dummy_page.setWebChannel = MagicMock()
+        dummy_page.runJavaScript = MagicMock()
+        mock_view.web_view.page.return_value = dummy_page
+        mock_view.web_view.url.return_value.toString.return_value = "about:blank"
+
+        vm = FittsWebUsuarioViewModel(mock_view)
+        vm.tareas = [
+            {"nombre": "Tarea 1", "url": "https://test.com", "mt_teorico": 500},
+            {"nombre": "Tarea 2", "url": "https://test.com/2", "mt_teorico": 600}
+        ]
+        vm.idx_actual = 0
+        vm.sesion_en_vivo_id = "test_sesion_id"
+        vm._resultado_pendiente = {"nombre": "Tarea 1", "mt_real": 450}
+
+        # Simular comando 'continuar'
+        with patch("db.fitts_db.consultar_y_consumir_comando_tester", return_value="continuar"):
+            vm._verificar_comando_tester()
+            self.assertEqual(len(vm.resultados), 1)
+            self.assertEqual(vm.idx_actual, 1)
+
+        # Simular comando 'repetir'
+        vm.idx_actual = 1
+        vm._resultado_pendiente = {"nombre": "Tarea 2", "mt_real": 999}
+        with patch("db.fitts_db.consultar_y_consumir_comando_tester", return_value="repetir"):
+            with patch.object(vm, "_repetir_tarea") as mock_rep:
+                vm._verificar_comando_tester()
+                mock_rep.assert_called_once()
+                self.assertIsNone(vm._resultado_pendiente)
+
+    def test_dialogo_espera_validacion_tester(self):
+        """Verifica que el diálogo de espera para el usuario se instancie y cierre correctamente."""
+        from PyQt6.QtWidgets import QApplication
+        from view.fitts_web_usuario_view import DialogoEsperaValidacionTester
+        app = QApplication.instance() or QApplication([])
+
+        dlg = DialogoEsperaValidacionTester()
+        self.assertTrue(dlg.isModal())
+        self.assertEqual(dlg.windowTitle(), "Validación en curso")
+        dlg.accept()
+
 
 if __name__ == "__main__":
     unittest.main()
+
+
 

@@ -82,6 +82,13 @@ class FittsWebTesterViewModel(QObject):
         self._poll_timer.setInterval(100)
         self._poll_timer.timeout.connect(self._poll_inspeccion)
 
+        # Supervisión remota en vivo de sesiones de usuarios
+        self._sesion_supervisada_id = None
+        self._alerta_tester_abierta = False
+        self._timer_supervision = QTimer(self)
+        self._timer_supervision.setInterval(400)
+        self._timer_supervision.timeout.connect(self._poll_supervision_en_vivo)
+
         self.channel = QWebChannel(self.view.web_view.page())
         self.bridge = FittsWebBridge(self)
         self.channel.registerObject("fittsBridge", self.bridge)
@@ -100,14 +107,17 @@ class FittsWebTesterViewModel(QObject):
         if hasattr(self.view, "configurar_sesion_tester"):
             self.view.configurar_sesion_tester(self.datos_tester)
 
-        # El flujo de inicio (registrar/importar) se muestra siempre al entrar,
-        # para todos los roles (tester y super_tester).
-        self._mostrar_dialogo_inicio(forzar_salida_al_cerrar=True)
+        # Los botones de definir objetivo y posición inicial no se muestran hasta registrar o importar
+        if hasattr(self.view, "mostrar_herramientas_definicion"):
+            self.view.mostrar_herramientas_definicion(False)
 
-    def _mostrar_dialogo_inicio(self, forzar_salida_al_cerrar=None):
-        if forzar_salida_al_cerrar is None:
-            forzar_salida_al_cerrar = (self.datos_tester.get("rol") != "super_tester")
+        # El menú de inicio (registrar/importar) ya no es obligatorio al entrar.
+        # Si no hay URL cargada, se navega por defecto a Google para que el navegador esté listo.
+        url_actual = self.view.web_view.url().toString()
+        if not url_actual or url_actual == "about:blank":
+            self._navegar_a_url("https://www.google.com")
 
+    def _mostrar_dialogo_inicio(self, forzar_salida_al_cerrar=False):
         if not hasattr(fitts_login_view, "DialogInicioTester"):
             url_inicial = "https://www.google.com"
             self._navegar_a_url(url_inicial)
@@ -148,6 +158,9 @@ class FittsWebTesterViewModel(QObject):
             if primera_url:
                 self._navegar_a_url(primera_url)
 
+            if hasattr(self.view, "mostrar_herramientas_definicion"):
+                self.view.mostrar_herramientas_definicion(True)
+
             fitts_toast.mostrar_toast(self.view, f"CONJUNTO '{self.nombre_conjunto}' CARGADO ({len(self.tareas)} tareas)")
             return True
         except Exception as exc:
@@ -163,6 +176,8 @@ class FittsWebTesterViewModel(QObject):
             self.usuario_actual = dlg.nombre
         url = dlg.url.strip() or "https://www.google.com"
         self._navegar_a_url(url)
+        if hasattr(self.view, "mostrar_herramientas_definicion"):
+            self.view.mostrar_herramientas_definicion(True)
         fitts_toast.mostrar_toast(
             self.view,
             "SIGA LOS PASOS DE LA PARTE SUPERIOR,\n"
@@ -191,6 +206,10 @@ class FittsWebTesterViewModel(QObject):
             self.view.solicitar_ver_resultados.connect(self._abrir_historial_resultados)
         if hasattr(self.view, "solicitar_panel_super_tester"):
             self.view.solicitar_panel_super_tester.connect(self._abrir_panel_super_tester)
+        if hasattr(self.view, "solicitar_menu_inicio"):
+            self.view.solicitar_menu_inicio.connect(lambda: self._mostrar_dialogo_inicio(forzar_salida_al_cerrar=False))
+        if hasattr(self.view, "solicitar_supervisar_en_vivo"):
+            self.view.solicitar_supervisar_en_vivo.connect(self._toggle_supervision_en_vivo)
         self.view.solicitar_volver.connect(self._volver_al_inicio)
 
     def _navegar_a_url(self, url: str):
@@ -429,6 +448,9 @@ class FittsWebTesterViewModel(QObject):
             fitts_toast.mostrar_toast(self.view, f"TAREA '{eliminada.get('nombre')}' ELIMINADA")
 
     def _editar_tarea(self, idx: int):
+        if hasattr(self.view, "mostrar_herramientas_definicion"):
+            self.view.mostrar_herramientas_definicion(True)
+
         if 0 <= idx < len(self.tareas):
             t = self.tareas[idx]
             self.view.inp_tarea_nom.setText(t.get("nombre", ""))
@@ -545,6 +567,8 @@ class FittsWebTesterViewModel(QObject):
             self.view.inp_url.clear()
         self._restaurar_boton_anadir()
         self.view.actualizar_metricas_fitts(0, 0, 0, 0)
+        if hasattr(self.view, "mostrar_herramientas_definicion"):
+            self.view.mostrar_herramientas_definicion(False)
         self._navegar_a_url("about:blank")
 
     def _abrir_historial_resultados(self):
@@ -593,7 +617,100 @@ class FittsWebTesterViewModel(QObject):
         except Exception as exc:
             fitts_toast.mostrar_toast(self.view, f"ERROR AL ABRIR PANEL SUPER TESTER:\n{exc}", exito=False)
 
+    def _detener_supervision_en_vivo(self):
+        self._timer_supervision.stop()
+        self._sesion_supervisada_id = None
+        self._alerta_tester_abierta = False
+        if hasattr(self.view, "btn_supervisar"):
+            self.view.btn_supervisar.setText(" Supervisar en Vivo")
+            self.view.btn_supervisar.setIcon(qta.icon("fa5s.satellite-dish", color=TEXTO))
+        fitts_toast.mostrar_toast(self.view, "SUPERVISIÓN EN VIVO DETENIDA")
+
+    def _toggle_supervision_en_vivo(self):
+        if not MONGO_OK:
+            fitts_toast.mostrar_toast(self.view, "MONGODB NO ESTÁ DISPONIBLE EN ESTE ENTORNO", exito=False)
+            return
+
+        if self._sesion_supervisada_id:
+            self._detener_supervision_en_vivo()
+            return
+
+        try:
+            activas = fitts_db.listar_sesiones_en_vivo_activas()
+        except Exception as e:
+            fitts_toast.mostrar_toast(self.view, f"ERROR AL CONSULTAR SESIONES EN VIVO:\n{e}", exito=False)
+            return
+
+        if not activas:
+            fitts_toast.mostrar_toast(self.view, "NO HAY SESIONES EN VIVO ACTIVAS DE USUARIOS", exito=False)
+            return
+
+        sesion_elegida = None
+        if len(activas) == 1:
+            sesion_elegida = activas[0]
+        else:
+            opciones = [
+                f"{s.get('usuario', 'Usuario')} - {s.get('conjunto_nombre') or s.get('conjunto', 'Prueba')} ({str(s.get('sesion_id') or s.get('_id', ''))[-6:]})"
+                for s in activas
+            ]
+            item, ok = QInputDialog.getItem(
+                self.view,
+                "Seleccionar Sesión de Usuario",
+                "Sesiones en vivo disponibles:",
+                opciones,
+                0,
+                False
+            )
+            if not ok or not item:
+                return
+            idx = opciones.index(item)
+            sesion_elegida = activas[idx]
+
+        self._sesion_supervisada_id = str(sesion_elegida.get("sesion_id") or sesion_elegida.get("_id"))
+        usuario_nom = sesion_elegida.get("usuario", "Usuario")
+        if hasattr(self.view, "btn_supervisar"):
+            self.view.btn_supervisar.setText(f" Supervisando: {usuario_nom}")
+            self.view.btn_supervisar.setIcon(qta.icon("fa5s.stop", color="#e74c3c"))
+
+        self._timer_supervision.start()
+        fitts_toast.mostrar_toast(self.view, f"SUPERVISANDO A: {usuario_nom.upper()}")
+
+    def _poll_supervision_en_vivo(self):
+        if not self._sesion_supervisada_id or self._alerta_tester_abierta:
+            return
+
+        try:
+            doc = fitts_db.consultar_estado_sesion_en_vivo(self._sesion_supervisada_id)
+        except Exception as e:
+            print("[Supervisión] Error consultando estado:", e)
+            return
+
+        if not doc or doc.get("estado") == "finalizada":
+            self._detener_supervision_en_vivo()
+            fitts_toast.mostrar_toast(self.view, "LA SESIÓN EN VIVO HA FINALIZADO")
+            return
+
+        if doc.get("estado") == "esperando_aprobacion":
+            evento = doc.get("ultimo_evento") or {}
+            self._alerta_tester_abierta = True
+            try:
+                from view.fitts_web_usuario_view import DialogoAvisoTesterObjetivo
+                dlg = DialogoAvisoTesterObjetivo(parent=self.view, **evento)
+                dlg.exec()
+                if getattr(dlg, "accion", "") == "repetir":
+                    fitts_db.enviar_comando_tester_en_vivo(self._sesion_supervisada_id, "repetir")
+                    fitts_toast.mostrar_toast(self.view, "ORDEN ENVIADA: REPETIR TAREA")
+                else:
+                    fitts_db.enviar_comando_tester_en_vivo(self._sesion_supervisada_id, "continuar")
+                    fitts_toast.mostrar_toast(self.view, "ORDEN ENVIADA: APROBAR Y CONTINUAR")
+            except Exception as ex:
+                print("[Supervisión] Error mostrando aviso modal:", ex)
+            finally:
+                self._alerta_tester_abierta = False
+
     def _volver_al_inicio(self):
+        if self._sesion_supervisada_id:
+            self._detener_supervision_en_vivo()
         if self.tareas:
             dlg = fitts_login_view.DialogoConfirmarSalir(parent=self.view)
             if dlg.exec() != QDialog.DialogCode.Accepted:

@@ -180,25 +180,26 @@ class TestFittsAuthTester(unittest.TestCase):
         resultado = fitts_db.eliminar_tester("admin_solitario")
         self.assertTrue(resultado)
 
-    def test_super_tester_muestra_dialogo_inicio_y_permite_cancelar_sin_salir(self):
-        """El diálogo de inicio se muestra para todos los roles al arrancar,
-        y si se cancela sin forzar salida no debe expulsar al inicio."""
+    def test_dialogo_inicio_opcional_al_arrancar_y_permite_cancelar_sin_salir(self):
+        """El diálogo de inicio ya NO es obligatorio al arrancar para ningún tester,
+        y si se abre voluntariamente y se cancela, no debe expulsar al inicio."""
         from viewmodel.fitts_web_tester_vm import FittsWebTesterViewModel
 
         mock_view = MagicMock()
+        mock_view.web_view.url.return_value.toString.return_value = "about:blank"
         with patch("viewmodel.fitts_web_tester_vm.QWebChannel"):
             vm = FittsWebTesterViewModel(mock_view)
 
         with patch.object(vm, "_mostrar_dialogo_inicio") as mock_dialogo, \
              patch.object(vm, "_navegar_a_url") as mock_navegar:
 
-            # Caso 1: Super Tester arranca -> se muestra el flujo registrar/importar
+            # Caso 1: Tester arranca -> ya NO se le impone el diálogo obligatorio
             datos_super = {"usuario": "carlos", "rol": "super_tester", "nombre": "Carlos"}
             vm.arrancar(datos_tester=datos_super)
 
-            # Debe llamar al diálogo de inicio para todos los roles
-            mock_dialogo.assert_called_once_with(forzar_salida_al_cerrar=True)
-            mock_navegar.assert_not_called()
+            # No debe forzarse el diálogo de inicio al arrancar
+            mock_dialogo.assert_not_called()
+            mock_navegar.assert_called_once_with("https://www.google.com")
             mock_view.configurar_sesion_tester.assert_called_with(datos_super)
 
         # Caso 2: Si abre el diálogo posteriormente y lo cancela, no llama a _volver_al_inicio()

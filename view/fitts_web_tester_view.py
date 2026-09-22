@@ -94,6 +94,8 @@ class FittsWebTesterView(QWidget):
     solicitar_ver_resultados = pyqtSignal()
     solicitar_panel_super_tester = pyqtSignal()
     solicitar_volver = pyqtSignal()
+    solicitar_menu_inicio = pyqtSignal()
+    solicitar_supervisar_en_vivo = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -156,12 +158,28 @@ class FittsWebTesterView(QWidget):
 
         lbl_logo = QLabel()
         lbl_logo.setPixmap(icono_fitts().pixmap(44, 44))
-        lbl_logo.setStyleSheet("padding-right: 20px;")
+        lbl_logo.setStyleSheet("padding-right: 12px;")
         lay.addWidget(lbl_logo)
 
-        # Herramientas principales
-        herramientas_w = QWidget()
-        herramientas_lay = QHBoxLayout(herramientas_w)
+        # Botón para abrir el menú de inicio (Registrar o Importar prueba)
+        self.btn_menu_inicio = QPushButton(" Registrar o Importar Prueba")
+        self.btn_menu_inicio.setIcon(qta.icon("fa5s.folder-open", color=TEXTO))
+        self.btn_menu_inicio.setIconSize(QSize(14, 14))
+        self.btn_menu_inicio.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_menu_inicio.setStyleSheet(qss_btn_secundario())
+        self.btn_menu_inicio.setToolTip("Abrir menú para registrar una nueva prueba o importar un conjunto")
+        self.btn_menu_inicio.clicked.connect(self.solicitar_menu_inicio.emit)
+        lay.addWidget(self.btn_menu_inicio)
+
+        self.sep_herramientas = QFrame()
+        self.sep_herramientas.setFixedWidth(1)
+        self.sep_herramientas.setFixedHeight(30)
+        self.sep_herramientas.setStyleSheet(f"background:{BORDE}; border:none;")
+        lay.addWidget(self.sep_herramientas)
+
+        # Herramientas principales (Definir objetivo y Posición inicial)
+        self.herramientas_w = QWidget()
+        herramientas_lay = QHBoxLayout(self.herramientas_w)
         herramientas_lay.setContentsMargins(0, 0, 0, 0)
         herramientas_lay.setSpacing(8)
 
@@ -183,8 +201,18 @@ class FittsWebTesterView(QWidget):
         self.btn_marcar_inicio.clicked.connect(self.solicitar_marcar_inicio.emit)
         herramientas_lay.addWidget(self.btn_marcar_inicio)
 
-        lay.addWidget(herramientas_w)
+        lay.addWidget(self.herramientas_w)
         lay.addStretch()
+
+        # Botón para Supervisar Sesión de Usuario en Vivo
+        self.btn_supervisar = QPushButton(" Supervisar en Vivo")
+        self.btn_supervisar.setIcon(qta.icon("fa5s.broadcast-tower", color=TEXTO))
+        self.btn_supervisar.setIconSize(QSize(14, 14))
+        self.btn_supervisar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_supervisar.setStyleSheet(qss_btn_secundario())
+        self.btn_supervisar.setToolTip("Supervisar y aprobar tareas en tiempo real de usuarios ejecutando pruebas")
+        self.btn_supervisar.clicked.connect(self.solicitar_supervisar_en_vivo.emit)
+        lay.addWidget(self.btn_supervisar)
 
         # Botones secundarios: resultados y panel administrativo
         self.btn_ver_resultados = QPushButton("Resultados de usuarios")
@@ -233,7 +261,15 @@ class FittsWebTesterView(QWidget):
 
         lay.addWidget(perfil_w)
 
+        # Ocultar herramientas de definición inicialmente
+        self.mostrar_herramientas_definicion(False)
+
         return barra
+
+    def mostrar_herramientas_definicion(self, visible: bool):
+        """Oculta o muestra los botones de definir objetivo y posición inicial."""
+        self.herramientas_w.setVisible(visible)
+        self.sep_herramientas.setVisible(visible)
 
     def configurar_sesion_tester(self, datos_tester: dict = None):
         """Actualiza el bloque de perfil (nombre + rol) y la visibilidad

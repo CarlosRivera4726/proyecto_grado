@@ -83,6 +83,14 @@ class FittsWebUsuarioViewModel(QObject):
         self._poll_timer.setInterval(50)
         self._poll_timer.timeout.connect(self._poll_click_usuario)
 
+        # Sincronización en tiempo real con Tester remoto vía MongoDB
+        self.sesion_en_vivo_id = None
+        self._resultado_pendiente = None
+        self._dialogo_espera = None
+        self._timer_poll_comando = QTimer(self)
+        self._timer_poll_comando.setInterval(350)
+        self._timer_poll_comando.timeout.connect(self._verificar_comando_tester)
+
         # Configuración del canal WebEngine
         self.channel = QWebChannel(self.view.web_view.page())
         self.bridge = FittsWebUserBridge(self)
@@ -97,6 +105,19 @@ class FittsWebUsuarioViewModel(QObject):
         self.conjunto_nombre = conjunto_nombre or "Prueba Web Fitts"
         self.resultados = []
         self.idx_actual = 0
+
+        # Crear sesión en vivo en MongoDB para que el tester remoto pueda supervisarla
+        if MONGO_OK:
+            try:
+                self.sesion_en_vivo_id = fitts_db.crear_sesion_en_vivo(
+                    self.datos_usuario,
+                    conjunto_id=self.conjunto_id,
+                    conjunto_nombre=self.conjunto_nombre,
+                    total_tareas=len(self.tareas) if self.tareas else 1
+                )
+            except Exception as e:
+                print("[FittsWebUsuario] Error creando sesión en vivo:", e)
+                self.sesion_en_vivo_id = None
 
         if tareas:
             self.tareas = tareas
@@ -307,7 +328,7 @@ class FittsWebUsuarioViewModel(QObject):
             return
 
         self._conteo_segundos = 5
-        self._clics_tarea_actual = 0
+        # Los clics acumulados se conservan si la tarea viene de repetición
         self.view.set_estado_conteo(self._conteo_segundos)
         self._timer_conteo.start()
 
@@ -331,8 +352,9 @@ class FittsWebUsuarioViewModel(QObject):
         pos_global = self.view.web_view.mapToGlobal(QPoint(int(ini_x), int(ini_y)))
         QCursor.setPos(pos_global)
 
-        # 2. Iniciar cronómetro invisible en JavaScript
-        self.view.web_view.page().runJavaScript("if (window.fittsStartTask) window.fittsStartTask();")
+        # 2. Iniciar cronómetro invisible en JavaScript con los clics ya acumulados
+        clics_base = getattr(self, '_clics_tarea_actual', 0)
+        self.view.web_view.page().runJavaScript(f"if (window.fittsStartTask) window.fittsStartTask({clics_base});")
 
         self._tarea_activa = True
         self._tiempo_inicio_tarea = time.time()
@@ -371,12 +393,15 @@ class FittsWebUsuarioViewModel(QObject):
         self._clics_tarea_actual = clics
 
         if hit:
+            # Congelar el tiempo y detener la tarea inmediatamente
             self._tarea_activa = False
+            self._poll_timer.stop()
             self.view.web_view.page().runJavaScript("if (window.fittsStopTask) window.fittsStopTask();")
             
             tarea = self.tareas[self.idx_actual]
             self._iniciar_captura_completa(tarea, duracion_ms, hit=True)
         else:
+            # Clic fuera del objetivo: acumular contador en silencio sin avisos que distraigan al usuario
             pass
 
     def _repetir_tarea(self):
@@ -385,6 +410,8 @@ class FittsWebUsuarioViewModel(QObject):
             self.resultados.pop()
 
         self._tarea_activa = False
+        self._poll_timer.stop()
+        self.view.web_view.page().runJavaScript("if (window.fittsStopTask) window.fittsStopTask();")
         self.view.reset_botones_nueva_tarea()
         self._armar_marcador_invisible()
         fitts_toast.mostrar_toast(self.view, "TAREA REINICIADA: PRESIONA 'INICIAR TAREA' CUANDO ESTÉS LISTO")
@@ -497,15 +524,121 @@ class FittsWebUsuarioViewModel(QObject):
             "timeout": not hit,
             "heatmap": ruta_hm
         }
-        self.resultados.append(resultado)
-        
-        self.idx_actual += 1
-        if self.idx_actual < len(self.tareas):
-            self._cargar_tarea_actual()
+
+        if hit:
+            if MONGO_OK and self.sesion_en_vivo_id:
+                # Notificar a MongoDB para que el tester remoto reciba la alerta
+                self._resultado_pendiente = resultado
+                evento = {
+                    "tarea": tarea,
+                    "num_tarea": self.idx_actual + 1,
+                    "total_tareas": len(self.tareas),
+                    "mt_real": duracion_ms,
+                    "mt_teorico": mt_teorico,
+                    "delta": delta,
+                    "clics": clics
+                }
+                try:
+                    fitts_db.notificar_objetivo_en_vivo(self.sesion_en_vivo_id, evento)
+                except Exception as e:
+                    print("[FittsWebUsuario] Error notificando objetivo a MongoDB:", e)
+
+                # Estado de espera neutro para el usuario
+                if hasattr(self.view, "set_esperando_evaluador"):
+                    self.view.set_esperando_evaluador()
+                else:
+                    self.view.badge_estado.setText("OBJETIVO LOGRADO — ESPERANDO AL EVALUADOR...")
+                    self.view.btn_iniciar.setEnabled(False)
+                    self.view.btn_repetir.setEnabled(False)
+                    self.view.btn_siguiente.setEnabled(False)
+
+                # Desplegar modal informativo para el usuario
+                from view.fitts_web_usuario_view import DialogoEsperaValidacionTester
+                if self._dialogo_espera is None:
+                    self._dialogo_espera = DialogoEsperaValidacionTester(parent=self.view)
+                self._dialogo_espera.show()
+
+                self._timer_poll_comando.start()
+            else:
+                # Modo local / offline (sin tester remoto): Diálogo modal local de respaldo
+                from view.fitts_web_usuario_view import DialogoAvisoTesterObjetivo
+                dlg = DialogoAvisoTesterObjetivo(
+                    parent=self.view,
+                    tarea=tarea,
+                    num_tarea=self.idx_actual + 1,
+                    total_tareas=len(self.tareas),
+                    mt_real=duracion_ms,
+                    mt_teorico=mt_teorico,
+                    delta=delta,
+                    clics=clics
+                )
+                dlg.exec()
+
+                if getattr(dlg, "accion", "") == "continuar":
+                    self.resultados.append(resultado)
+                    self.idx_actual += 1
+                    if self.idx_actual < len(self.tareas):
+                        self._cargar_tarea_actual()
+                    else:
+                        self._finalizar_sesion()
+                else:
+                    self._repetir_tarea()
         else:
-            self._finalizar_sesion()
+            self.resultados.append(resultado)
+            self.idx_actual += 1
+            if self.idx_actual < len(self.tareas):
+                self._cargar_tarea_actual()
+            else:
+                self._finalizar_sesion()
+
+    def _cerrar_dialogo_espera(self):
+        if self._dialogo_espera is not None:
+            try:
+                self._dialogo_espera.accept()
+            except Exception:
+                pass
+            self._dialogo_espera = None
+
+    def _verificar_comando_tester(self):
+        if not self.sesion_en_vivo_id or not MONGO_OK:
+            return
+
+        try:
+            comando = fitts_db.consultar_y_consumir_comando_tester(self.sesion_en_vivo_id)
+        except Exception as e:
+            print("[FittsWebUsuario] Error consultando comando:", e)
+            return
+
+        if not comando:
+            return
+
+        self._timer_poll_comando.stop()
+        self._cerrar_dialogo_espera()
+
+        if comando == "continuar":
+            if self._resultado_pendiente:
+                self.resultados.append(self._resultado_pendiente)
+                self._resultado_pendiente = None
+            self.idx_actual += 1
+            if self.idx_actual < len(self.tareas):
+                self._cargar_tarea_actual()
+            else:
+                self._finalizar_sesion()
+        elif comando == "repetir":
+            self._resultado_pendiente = None
+            self._repetir_tarea()
 
     def _finalizar_sesion(self):
+        self._cerrar_dialogo_espera()
+        if self.sesion_en_vivo_id:
+            self._timer_poll_comando.stop()
+            if MONGO_OK:
+                try:
+                    fitts_db.finalizar_sesion_en_vivo(self.sesion_en_vivo_id)
+                except Exception as e:
+                    print("[FittsWebUsuario] Error finalizando sesión en vivo:", e)
+            self.sesion_en_vivo_id = None
+
         if not self.resultados:
             fitts_toast.mostrar_toast(self.view, "NO SE REGISTRARON RESULTADOS", exito=False)
             self._volver_al_inicio()
@@ -846,6 +979,14 @@ class FittsWebUsuarioViewModel(QObject):
             fitts_toast.mostrar_toast(parent_dlg, f"ERROR EXPORTANDO CSV: {exc}", exito=False)
 
     def _volver_al_inicio(self):
+        self._cerrar_dialogo_espera()
         self._timer_conteo.stop()
+        self._timer_poll_comando.stop()
+        if self.sesion_en_vivo_id and MONGO_OK:
+            try:
+                fitts_db.finalizar_sesion_en_vivo(self.sesion_en_vivo_id)
+            except Exception:
+                pass
+            self.sesion_en_vivo_id = None
         self._tarea_activa = False
         self.volver_a_inicio.emit()

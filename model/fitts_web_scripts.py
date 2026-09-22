@@ -541,12 +541,12 @@ JS_USUARIO_RUNNER = r"""
         return { found: false };
     };
 
-    window.fittsStartTask = function() {
+    window.fittsStartTask = function(initialClicks) {
         window.__fittsUserActive = true;
         window.__fittsStartTime = performance.now();
         window.__lastUserClick = null;
         window.__fittsTrajectory = [];
-        window.__fittsTotalClicks = 0;
+        window.__fittsTotalClicks = (typeof initialClicks === 'number') ? initialClicks : 0;
     };
 
     window.fittsStopTask = function() {

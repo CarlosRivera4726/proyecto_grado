@@ -22,6 +22,7 @@ from config.theme import (
     qss_titulo, qss_subtitulo, qss_mensaje_card,
     qss_btn_primario, qss_btn_secundario,
 )
+from view.fitts_logo_helper import configurar_logo_dinamico
 try:
     import db.fitts_db as fitts_db
 except ImportError:
@@ -35,6 +36,12 @@ QFrame#panel_central {{
     background-color: {FONDO};
     border: 1px solid {BORDE};
     border-radius: 10px;
+}}
+QLabel#logo_inicio {{
+    background-color: {CARD};
+    border: 1px solid {BORDE};
+    border-radius: 12px;
+    padding: 8px 14px;
 }}
 QFrame#logo_box {{
     background-color: {CARD};
@@ -1133,31 +1140,11 @@ class FittsLoginView(QWidget):
 
         panel_lay.addStretch(3)
 
-        logo_box = QFrame()
-        logo_box.setObjectName("logo_box")
-        logo_box.setFixedSize(120, 100)
-
-        logo_lay = QVBoxLayout(logo_box)
-        logo_lay.setContentsMargins(0, 0, 0, 0)
-        logo_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-        pill = QFrame(logo_box)
-        pill.setFixedSize(88, 42)
-        pill.setStyleSheet(
-            f"background-color: {PRIMARIO}; border-radius: 14px; border: none;"
-        )
-
-        pill_lay = QVBoxLayout(pill)
-        pill_lay.setContentsMargins(0, 0, 0, 0)
-        pill_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-        lbl_fitts = QLabel("FITTS")
-        lbl_fitts.setObjectName("fitts_label")
-        lbl_fitts.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        pill_lay.addWidget(lbl_fitts)
-
-        logo_lay.addWidget(pill)
-        panel_lay.addWidget(logo_box, alignment=Qt.AlignmentFlag.AlignHCenter)
+        self.lbl_logo = QLabel()
+        self.lbl_logo.setObjectName("logo_inicio")
+        self.lbl_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        configurar_logo_dinamico(self.lbl_logo, max_w=190, max_h=120, parent_widget=self)
+        panel_lay.addWidget(self.lbl_logo, alignment=Qt.AlignmentFlag.AlignHCenter)
         panel_lay.addSpacing(24)
 
         # Tarjeta de login: todo el formulario dentro de un cuadro blanco
@@ -1348,7 +1335,7 @@ class DialogoDatosAdicionales(QDialog):
         if " " in sitio:
             fitts_toast.mostrar_toast(ventana_modulo, "FORMATO DE SITIO WEB INVÁLIDO, NO DEBE CONTENER ESPACIOS", exito=False)
             return
-        patron = r'^https://.+\.(com|org|gov)$'
+        patron = r'^https://.+\.(com|org|gov|co|dev)$'
         if not re.match(patron, sitio):
             fitts_toast.mostrar_toast(ventana_modulo, "FORMATO DE SITIO WEB INVALIDO, DEBE INICIAR CON https:// Y TERMINAR CON .com, .org o .gov", exito=False)
             return

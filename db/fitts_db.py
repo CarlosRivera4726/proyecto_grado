@@ -2,7 +2,7 @@ import hashlib
 import secrets
 from pymongo import MongoClient, DESCENDING, IndexModel, ASCENDING
 from datetime import datetime, timezone
-from bson import ObjectId
+from bson import ObjectId, Binary
 
 try:
     from config import MONGO_URI, DB_NAME
@@ -390,3 +390,267 @@ def obtener_sesion_resultado(sesion_id: str) -> dict:
     if doc is None:
         raise ValueError(f"Sesión de resultados {sesion_id} no encontrada.")
     return doc
+
+
+def guardar_logo_app(imagen_bytes: bytes, formato: str = "png") -> bool:
+    """Guarda o actualiza el logo institucional de la app en MongoDB."""
+    db = conectar()
+    ahora = datetime.now(timezone.utc)
+    db.configuracion.update_one(
+        {"clave": "logo_app"},
+        {
+            "$set": {
+                "clave": "logo_app",
+                "datos_bin": Binary(imagen_bytes),
+                "formato": (formato or "png").lower(),
+                "tamano_bytes": len(imagen_bytes),
+                "actualizado_en": ahora,
+            }
+        },
+        upsert=True
+    )
+    return True
+
+
+def obtener_logo_app(timeout_ms: int = 2000) -> bytes | None:
+    """
+    Obtiene los bytes del logo almacenado en MongoDB.
+    Si ocurre timeout o error de conexión, devuelve None para permitir fallback.
+    """
+    try:
+        db = conectar()
+        doc = db.configuracion.find_one({"clave": "logo_app"}, max_time_ms=timeout_ms)
+        if not doc:
+            return None
+
+        datos = doc.get("datos_bin")
+        if isinstance(datos, (bytes, bytearray)):
+            return bytes(datos)
+        elif isinstance(datos, str):
+            import base64
+            return base64.b64decode(datos)
+        elif "datos_base64" in doc:
+            import base64
+            return base64.b64decode(doc["datos_base64"])
+        return None
+    except Exception:
+        return None
+
+
+def asegurar_logo_en_db(ruta_local: str = None) -> bool:
+    """
+    Si el logo aún no existe en MongoDB, lee el archivo de assets/logo y lo almacena.
+    """
+    try:
+        db = conectar()
+        doc = db.configuracion.find_one({"clave": "logo_app"}, {"_id": 1})
+        if doc is not None:
+            return True
+
+        from pathlib import Path
+        if not ruta_local:
+            base_dir = Path(__file__).resolve().parent.parent
+            ruta_local = base_dir / "assets" / "logo" / "logo.png"
+        else:
+            ruta_local = Path(ruta_local)
+
+        if not ruta_local.exists():
+            return False
+
+        with open(ruta_local, "rb") as f:
+            contenido = f.read()
+
+        ext = ruta_local.suffix.replace(".", "") or "png"
+        return guardar_logo_app(contenido, formato=ext)
+    except Exception:
+        return False
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  SUPERVISIÓN EN TIEMPO REAL: SESIONES EN VIVO (TESTER REMOTO ↔ USUARIO)
+# ─────────────────────────────────────────────────────────────────────────────
+def crear_sesion_en_vivo(datos_usuario: dict | str, conjunto_id: str = None,
+                         conjunto_nombre: str = "", total_tareas: int = 1) -> str:
+    """Crea un documento de sesión activa en MongoDB para supervisión remota en tiempo real."""
+    db = conectar()
+    ahora = datetime.now(timezone.utc)
+    if isinstance(datos_usuario, str):
+        datos_usuario = {"nombre": datos_usuario}
+    elif not isinstance(datos_usuario, dict):
+        datos_usuario = {"nombre": "Usuario Web"}
+
+    nom_usuario = datos_usuario.get("nombre", datos_usuario.get("nombres", "Usuario"))
+    ape_usuario = datos_usuario.get("apellido", datos_usuario.get("apellidos", ""))
+    completo = f"{nom_usuario} {ape_usuario}".strip() or "Usuario Web"
+
+    doc = {
+        "usuario": completo,
+        "datos_usuario": datos_usuario,
+        "conjunto_id": str(conjunto_id) if conjunto_id else None,
+        "conjunto_nombre": conjunto_nombre or "Prueba Fitts",
+        "total_tareas": total_tareas,
+        "tarea_actual_idx": 0,
+        "estado": "en_curso",  # en_curso | esperando_aprobacion | completada
+        "ultimo_evento": None,
+        "comando_tester": None,
+        "actualizado_en": ahora,
+        "creado_en": ahora,
+    }
+    res = db.sesiones_en_vivo.insert_one(doc)
+    return str(res.inserted_id)
+
+
+def notificar_objetivo_en_vivo(sesion_id: str, tarea: dict, num_tarea: int = 1,
+                               total_tareas: int = 1, mt_real: float = 0.0, mt_teorico: float = 0.0,
+                               delta: float = 0.0, clics: int = 1) -> bool:
+    """Publica el evento de objetivo alcanzado para que la PC del tester lo capture de inmediato."""
+    if not sesion_id:
+        return False
+    try:
+        db = conectar()
+        ahora = datetime.now(timezone.utc)
+        if isinstance(tarea, dict) and ("mt_real" in tarea or "num_tarea" in tarea):
+            # Se pasó directamente el diccionario del evento
+            evento = dict(tarea)
+            if "timestamp" not in evento:
+                evento["timestamp"] = ahora.isoformat()
+        else:
+            evento = {
+                "tarea": {
+                    "nombre": (tarea or {}).get("nombre", f"Tarea {num_tarea}"),
+                    "selector_css": (tarea or {}).get("selector_css", ""),
+                    "descripcion": (tarea or {}).get("descripcion", ""),
+                },
+                "num_tarea": num_tarea,
+                "total_tareas": total_tareas,
+                "mt_real": round(float(mt_real), 2),
+                "mt_teorico": round(float(mt_teorico), 2),
+                "delta": round(float(delta), 2),
+                "clics": int(clics),
+                "timestamp": ahora.isoformat(),
+            }
+        db.sesiones_en_vivo.update_one(
+            {"_id": ObjectId(sesion_id)},
+            {
+                "$set": {
+                    "estado": "esperando_aprobacion",
+                    "ultimo_evento": evento,
+                    "comando_tester": None,
+                    "actualizado_en": ahora,
+                }
+            }
+        )
+        return True
+    except Exception as e:
+        print("[fitts_db] Error notificando objetivo en vivo:", e)
+        return False
+
+
+def consultar_estado_sesion_en_vivo(sesion_id: str) -> dict | None:
+    """Consulta el estado actual de una sesión en vivo por ID."""
+    if not sesion_id:
+        return None
+    try:
+        db = conectar()
+        doc = db.sesiones_en_vivo.find_one({"_id": ObjectId(sesion_id)})
+        if doc:
+            doc["_id"] = str(doc["_id"])
+        return doc
+    except Exception:
+        return None
+
+
+def enviar_comando_tester_en_vivo(sesion_id: str, accion: str) -> bool:
+    """El Tester envía la orden ('continuar' o 'repetir') hacia la PC del usuario."""
+    if not sesion_id:
+        return False
+    try:
+        db = conectar()
+        ahora = datetime.now(timezone.utc)
+        db.sesiones_en_vivo.update_one(
+            {"_id": ObjectId(sesion_id)},
+            {
+                "$set": {
+                    "comando_tester": {
+                        "accion": accion,
+                        "atendido": False,
+                        "enviado_en": ahora,
+                    },
+                    "actualizado_en": ahora,
+                }
+            }
+        )
+        return True
+    except Exception as e:
+        print("[fitts_db] Error enviando comando de tester:", e)
+        return False
+
+
+def consultar_y_consumir_comando_tester(sesion_id: str) -> str | None:
+    """La PC del usuario verifica si el tester emitió un comando y lo marca como atendido."""
+    if not sesion_id:
+        return None
+    try:
+        db = conectar()
+        doc = db.sesiones_en_vivo.find_one({
+            "_id": ObjectId(sesion_id),
+            "comando_tester.atendido": False
+        })
+        if not doc or not doc.get("comando_tester"):
+            return None
+
+        accion = doc["comando_tester"].get("accion")
+        ahora = datetime.now(timezone.utc)
+        db.sesiones_en_vivo.update_one(
+            {"_id": ObjectId(sesion_id)},
+            {
+                "$set": {
+                    "comando_tester.atendido": True,
+                    "estado": "en_curso",
+                    "actualizado_en": ahora,
+                }
+            }
+        )
+        return accion
+    except Exception:
+        return None
+
+
+def finalizar_sesion_en_vivo(sesion_id: str) -> bool:
+    """Marca la sesión en vivo como completada."""
+    if not sesion_id:
+        return False
+    try:
+        db = conectar()
+        ahora = datetime.now(timezone.utc)
+        db.sesiones_en_vivo.update_one(
+            {"_id": ObjectId(sesion_id)},
+            {"$set": {"estado": "completada", "actualizado_en": ahora}}
+        )
+        return True
+    except Exception:
+        return False
+
+
+def listar_sesiones_en_vivo_activas() -> list:
+    """Devuelve las sesiones en vivo activas para que el tester seleccione a quién supervisar."""
+    try:
+        db = conectar()
+        cursor = db.sesiones_en_vivo.find(
+            {"estado": {"$ne": "completada"}}
+        ).sort("actualizado_en", DESCENDING).limit(20)
+
+        sesiones = []
+        for s in cursor:
+            sesiones.append({
+                "sesion_id": str(s["_id"]),
+                "usuario": s.get("usuario", "Usuario"),
+                "conjunto_nombre": s.get("conjunto_nombre", "Prueba Web"),
+                "total_tareas": s.get("total_tareas", 0),
+                "estado": s.get("estado", "en_curso"),
+                "actualizado_en": s.get("actualizado_en"),
+            })
+        return sesiones
+    except Exception:
+        return []
+

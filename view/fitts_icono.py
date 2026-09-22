@@ -13,7 +13,15 @@ from config.theme import PRIMARIO, BORDE_FUERTE
 
 
 def icono_fitts(size: int = 256) -> QIcon:
-    """Logo FITTS renderizado a `size` px (proporciones del mockup)."""
+    """Logo FITTS institucional basado en assets/logo o renderizado con QPainter."""
+    try:
+        from view.fitts_logo_helper import obtener_icono_app
+        ico = obtener_icono_app(size)
+        if ico and not ico.isNull():
+            return ico
+    except Exception:
+        pass
+
     px = QPixmap(size, size)
     px.fill(Qt.GlobalColor.transparent)
 

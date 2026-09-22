@@ -23,7 +23,7 @@ from view.fitts_icono import icono_fitts, icono_volver, icono_avanzar
 from config.theme import (
     C, ESTILO_APP, PRIMARIO, PRIMARIO_HOVER, FONDO, CARD, BORDE,
     BORDE_FUERTE, TEXTO, TEXTO_SEC, TEXTO_TER, EXITO, ERROR, ADVERTENCIA,
-    qss_btn_primario, qss_btn_secundario, qss_titulo, qss_subtitulo
+    qss_btn_primario, qss_btn_secundario, qss_titulo, qss_subtitulo, FUENTE
 )
 
 
@@ -218,3 +218,302 @@ class FittsWebUsuarioView(QWidget):
                 font-weight: 700;
             }}
         """)
+
+    def set_esperando_evaluador(self):
+        """Deshabilita controles y actualiza el badge mientras el tester remoto valida la tarea."""
+        self.btn_iniciar.setEnabled(False)
+        self.btn_recargar.setEnabled(False)
+        self.btn_repetir.setEnabled(False)
+        self.btn_siguiente.setEnabled(False)
+        self.badge_estado.setText("OBJETIVO LOGRADO — ESPERANDO AL EVALUADOR...")
+        self.badge_estado.setStyleSheet(f"""
+            QLabel {{
+                background-color: {FONDO};
+                color: {EXITO};
+                border: 1px solid {EXITO};
+                border-radius: 18px;
+                font-size: 11px;
+                font-weight: 700;
+                padding: 0 16px;
+            }}
+        """)
+
+    @property
+    def btn_iniciar_tarea(self):
+        return self.btn_iniciar
+
+    @property
+    def btn_repetir_tarea(self):
+        return self.btn_repetir
+
+    @property
+    def btn_siguiente_tarea(self):
+        return self.btn_siguiente
+
+
+class DialogoAvisoTesterObjetivo(QDialog):
+    """
+    Diálogo modal de aviso automático para el Tester cuando el Usuario
+    completa el objetivo de una tarea.
+    Muestra las métricas congeladas al instante del impacto (MT real, MT teórico,
+    delta y clics acumulados) y le da al Tester la potestad de aprobar y continuar
+    o repetir la tarea actual conservando los clics acumulados.
+    """
+    def __init__(self, *args, parent=None, tarea=None, num_tarea=1, total_tareas=1,
+                 mt_real=0.0, mt_teorico=0.0, delta=0.0, clics=1, **kwargs):
+        # Soporte para paso de diccionario de evento como argumento
+        if args and isinstance(args[0], dict):
+            ev = dict(args[0])
+            tarea = ev.get("tarea", tarea)
+            num_tarea = ev.get("num_tarea", num_tarea)
+            total_tareas = ev.get("total_tareas", total_tareas)
+            mt_real = ev.get("mt_real", mt_real)
+            mt_teorico = ev.get("mt_teorico", mt_teorico)
+            delta = ev.get("delta", delta)
+            clics = ev.get("clics", clics)
+        elif args:
+            parent = args[0]
+            if len(args) > 1: tarea = args[1]
+            if len(args) > 2: num_tarea = args[2]
+            if len(args) > 3: total_tareas = args[3]
+            if len(args) > 4: mt_real = args[4]
+            if len(args) > 5: mt_teorico = args[5]
+            if len(args) > 6: delta = args[6]
+            if len(args) > 7: clics = args[7]
+
+        # Parámetros adicionales por kwargs
+        if "num_tarea" in kwargs: num_tarea = kwargs["num_tarea"]
+        if "total_tareas" in kwargs: total_tareas = kwargs["total_tareas"]
+        if "mt_real" in kwargs: mt_real = kwargs["mt_real"]
+        if "mt_teorico" in kwargs: mt_teorico = kwargs["mt_teorico"]
+        if "delta" in kwargs: delta = kwargs["delta"]
+        if "clics" in kwargs: clics = kwargs["clics"]
+
+        super().__init__(parent)
+        self.setWindowTitle("Fitts Lab — Aviso para el Tester")
+        self.setModal(True)
+        self.setFixedSize(500, 380)
+        self.setStyleSheet(f"""
+            QDialog {{
+                background-color: {FONDO};
+            }}
+            QLabel {{
+                font-family: {FUENTE};
+            }}
+        """)
+
+        self.accion = "continuar"
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 28, 28, 28)
+        lay.setSpacing(16)
+
+        # Encabezado
+        lay_header = QVBoxLayout()
+        lay_header.setSpacing(4)
+
+        lbl_badge = QLabel("AVISO PARA EL TESTER")
+        lbl_badge.setStyleSheet(f"""
+            QLabel {{
+                color: {PRIMARIO};
+                font-size: 11px;
+                font-weight: 800;
+                letter-spacing: 1px;
+            }}
+        """)
+        lay_header.addWidget(lbl_badge)
+
+        lbl_tit = QLabel("¡Objetivo Completado!")
+        lbl_tit.setStyleSheet(f"""
+            QLabel {{
+                font-size: 20px;
+                font-weight: 800;
+                color: {TEXTO};
+            }}
+        """)
+        lay_header.addWidget(lbl_tit)
+
+        lbl_sub = QLabel("El usuario ha alcanzado el objetivo de la tarea. La medición de tiempo se detuvo automáticamente.")
+        lbl_sub.setWordWrap(True)
+        lbl_sub.setStyleSheet(f"""
+            QLabel {{
+                font-size: 12px;
+                color: {TEXTO_SEC};
+                line-height: 1.4;
+            }}
+        """)
+        lay_header.addWidget(lbl_sub)
+        lay.addLayout(lay_header)
+
+        # Tarjeta con información y métricas congeladas
+        card = QFrame()
+        card.setObjectName("CardMetricas")
+        card.setStyleSheet(f"""
+            #CardMetricas {{
+                background-color: {CARD};
+                border: 1px solid {BORDE};
+                border-radius: 8px;
+            }}
+        """)
+        card_lay = QVBoxLayout(card)
+        card_lay.setContentsMargins(18, 16, 18, 16)
+        card_lay.setSpacing(12)
+
+        nom_tarea = (tarea or {}).get("nombre", f"Tarea {num_tarea}")
+        lbl_info_tarea = QLabel(
+            f"<span style='color: {TEXTO_TER}; font-size: 11px; font-weight: 700;'>TAREA {num_tarea} DE {total_tareas}</span><br>"
+            f"<b style='font-size: 14px; color: {TEXTO};'>{nom_tarea}</b>"
+        )
+        lbl_info_tarea.setWordWrap(True)
+        card_lay.addWidget(lbl_info_tarea)
+
+        # Línea divisoria suave
+        linea = QFrame()
+        linea.setFrameShape(QFrame.Shape.HLine)
+        linea.setStyleSheet(f"border: none; border-top: 1px solid {BORDE}; max-height: 1px;")
+        card_lay.addWidget(linea)
+
+        # Fila de métricas
+        fila_met = QHBoxLayout()
+        fila_met.setSpacing(12)
+
+        lbl_mt_real = QLabel(
+            f"<span style='color: {TEXTO_TER}; font-size: 11px; font-weight: 700;'>TIEMPO REAL (MT)</span><br>"
+            f"<b style='font-size: 16px; color: {PRIMARIO};'>{mt_real:.0f} ms</b>"
+        )
+        fila_met.addWidget(lbl_mt_real)
+
+        lbl_mt_teo = QLabel(
+            f"<span style='color: {TEXTO_TER}; font-size: 11px; font-weight: 700;'>TEÓRICO (FITTS)</span><br>"
+            f"<b style='font-size: 16px; color: {TEXTO_SEC};'>{mt_teorico:.0f} ms</b>"
+        )
+        fila_met.addWidget(lbl_mt_teo)
+
+        texto_clics = f"{clics} clic" if clics == 1 else f"{clics} clics"
+        color_clic = EXITO if clics == 1 else ADVERTENCIA
+        lbl_clics = QLabel(
+            f"<span style='color: {TEXTO_TER}; font-size: 11px; font-weight: 700;'>CLICS ACUMULADOS</span><br>"
+            f"<b style='font-size: 16px; color: {color_clic};'>{texto_clics}</b>"
+        )
+        fila_met.addWidget(lbl_clics)
+
+        card_lay.addLayout(fila_met)
+        lay.addWidget(card)
+
+        lay.addStretch()
+
+        # Botones de Acción (estrictamente primario y secundario del tema)
+        fila_btn = QHBoxLayout()
+        fila_btn.setSpacing(12)
+
+        btn_repetir = QPushButton("Repetir Tarea")
+        btn_repetir.setIcon(qta.icon("fa5s.redo", color=TEXTO))
+        btn_repetir.setIconSize(QSize(14, 14))
+        btn_repetir.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_repetir.setStyleSheet(qss_btn_secundario())
+        btn_repetir.clicked.connect(self._on_repetir)
+        fila_btn.addWidget(btn_repetir)
+
+        btn_continuar = QPushButton("Aprobar y Continuar")
+        btn_continuar.setIcon(qta.icon("fa5s.check", color="#FFFFFF"))
+        btn_continuar.setIconSize(QSize(14, 14))
+        btn_continuar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_continuar.setStyleSheet(qss_btn_primario())
+        btn_continuar.clicked.connect(self._on_continuar)
+        fila_btn.addWidget(btn_continuar)
+
+        lay.addLayout(fila_btn)
+
+    def _on_continuar(self):
+        self.accion = "continuar"
+        self.accept()
+
+    def _on_repetir(self):
+        self.accion = "repetir"
+        self.accept()
+
+
+class DialogoEsperaValidacionTester(QDialog):
+    """
+    Diálogo modal informativo para el Usuario evaluado.
+    Se muestra mientras el tester remoto valida la información y decide el flujo.
+    """
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Validación en curso")
+        self.setFixedSize(440, 240)
+        self.setModal(True)
+        # Prevenir cierre accidental con botones de control del sistema
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.CustomizeWindowHint | Qt.WindowType.WindowTitleHint)
+        self.setStyleSheet(f"""
+            QDialog {{
+                background-color: {FONDO};
+                border: 1px solid {BORDE};
+                border-radius: 12px;
+            }}
+        """)
+        self._build_ui()
+
+    def _build_ui(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(32, 28, 32, 28)
+        lay.setSpacing(16)
+        lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        # Icono central de espera
+        lbl_icon = QLabel()
+        lbl_icon.setPixmap(qta.icon("fa5s.hourglass-half", color=PRIMARIO).pixmap(36, 36))
+        lbl_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(lbl_icon)
+
+        # Título del modal
+        lbl_tit = QLabel("Validando Información")
+        lbl_tit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl_tit.setStyleSheet(f"""
+            QLabel {{
+                font-size: 18px;
+                font-weight: 800;
+                color: {TEXTO};
+            }}
+        """)
+        lay.addWidget(lbl_tit)
+
+        # Mensaje claro y cordial para el usuario
+        lbl_msg = QLabel("El evaluador está validando la información de la tarea.<br>Por favor, espere un momento...")
+        lbl_msg.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl_msg.setWordWrap(True)
+        lbl_msg.setStyleSheet(f"""
+            QLabel {{
+                font-size: 13px;
+                color: {TEXTO_SEC};
+                line-height: 1.4;
+            }}
+        """)
+        lay.addWidget(lbl_msg)
+
+        # Barra de progreso indeterminada elegante
+        pbar = QProgressBar()
+        pbar.setRange(0, 0)
+        pbar.setFixedHeight(4)
+        pbar.setTextVisible(False)
+        pbar.setStyleSheet(f"""
+            QProgressBar {{
+                background-color: {CARD};
+                border: none;
+                border-radius: 2px;
+            }}
+            QProgressBar::chunk {{
+                background-color: {PRIMARIO};
+                border-radius: 2px;
+            }}
+        """)
+        lay.addWidget(pbar)
+
+    def keyPressEvent(self, event):
+        # Evitar que el usuario cierre el diálogo con ESC mientras espera al evaluador
+        if event.key() == Qt.Key.Key_Escape:
+            event.ignore()
+        else:
+            super().keyPressEvent(event)
+
+
