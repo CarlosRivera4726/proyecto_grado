@@ -306,7 +306,7 @@ class FittsWebTesterView(QWidget):
         lay.setSpacing(0)
 
         # Botón Recargar página (equivalente al del usuario)
-        self.btn_recargar = QPushButton(" Recargar página")
+        self.btn_recargar = QPushButton(" Recargar Página")
         self.btn_recargar.setIcon(qta.icon("fa5s.sync-alt", color=TEXTO))
         self.btn_recargar.setIconSize(QSize(14, 14))
         self.btn_recargar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))

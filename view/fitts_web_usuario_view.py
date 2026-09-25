@@ -151,7 +151,7 @@ class FittsWebUsuarioView(QWidget):
         lay.addWidget(self.badge_estado)
 
         # Botón Recargar Página (antes de Iniciar Tarea)
-        self.btn_recargar = QPushButton(" Recargar página")
+        self.btn_recargar = QPushButton(" Recargar Página")
         self.btn_recargar.setIcon(qta.icon("fa5s.sync-alt", color=TEXTO))
         self.btn_recargar.setIconSize(QSize(14, 14))
         self.btn_recargar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
@@ -168,9 +168,9 @@ class FittsWebUsuarioView(QWidget):
         self.btn_iniciar.clicked.connect(self.solicitar_iniciar_tarea.emit)
         lay.addWidget(self.btn_iniciar)
 
-        # Botón Detener prueba: el usuario nunca alcanzó el objetivo y decide
+        # Botón Mandar a Revisión: el usuario nunca alcanzó el objetivo y decide
         # forzar el cierre de la tarea (igual que si hubiera hecho clic en él).
-        self.btn_detener = QPushButton(" Detener prueba")
+        self.btn_detener = QPushButton(" Mandar a Revisión")
         self.btn_detener.setIcon(qta.icon("fa5s.stop", color="#FFFFFF"))
         self.btn_detener.setIconSize(QSize(14, 14))
         self.btn_detener.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
@@ -365,7 +365,7 @@ class DialogoAvisoTesterObjetivo(QDialog):
         lay_header.addWidget(lbl_tit)
 
         if self.detenido_por_usuario:
-            lbl_sub = QLabel("El usuario no alcanzó el objetivo y pulsó «Detener prueba». Decide si apruebas la tarea o la repite.")
+            lbl_sub = QLabel("El usuario no alcanzó el objetivo y pulsó «Mandar a Revisión». Decide si apruebas la tarea o la repite.")
         else:
             lbl_sub = QLabel("El usuario ha alcanzado el objetivo de la tarea. La medición de tiempo se detuvo automáticamente.")
         lbl_sub.setWordWrap(True)
