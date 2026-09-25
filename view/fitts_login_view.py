@@ -16,7 +16,7 @@ from PyQt6.QtCore import Qt, QTimer, QDate, QSize, pyqtSignal
 from PyQt6.QtGui import QFont, QCursor, QColor
 import qtawesome as qta
 
-from model.fitts_validadores import validar_url, validar_correo, mensaje_error_url, mensaje_error_correo, quitar_barra_final, primer_termino
+from model.fitts_validadores import validar_url, validar_correo, mensaje_error_url, mensaje_error_correo, quitar_barra_final, primer_termino, validar_fecha_registro, mensaje_error_fecha
 
 import view.fitts_toast as fitts_toast
 from config.theme import (
@@ -199,6 +199,9 @@ class LoginDialog(QDialog):
         self.inp_fecha.setDate(QDate.currentDate())
         self.inp_fecha.setDisplayFormat("dd/MM/yyyy")
         self.inp_fecha.setCalendarPopup(True)
+        # Rango normal de fecha: año > actual−2 y fecha ≤ actual + 1 mes
+        self.inp_fecha.setMinimumDate(QDate(QDate.currentDate().year() - 1, 1, 1))
+        self.inp_fecha.setMaximumDate(QDate.currentDate().addMonths(1))
 
         form_lay.addRow("Nombre:", self.inp_nombre)
         form_lay.addRow("Apellido:", self.inp_apellido)
@@ -254,6 +257,11 @@ class LoginDialog(QDialog):
         sitio_web = self.inp_sitioweb.text().strip()
         if sitio_web and not validar_url(sitio_web):
             fitts_toast.mostrar_toast(self.parent() or self, mensaje_error_url(), exito=False)
+            return
+
+        if not validar_fecha_registro(self.inp_fecha.date().toPyDate()):
+            fitts_toast.mostrar_toast(self.parent() or self, mensaje_error_fecha(), exito=False)
+            self.inp_fecha.setStyleSheet(self.inp_fecha.styleSheet() + f"border-color:{ERROR};")
             return
 
         self.datos_usuario = {
@@ -1375,6 +1383,9 @@ class DialogoDatosAdicionales(QDialog):
         self.date_eval = QDateEdit()
         self.date_eval.setCalendarPopup(True)
         self.date_eval.setDate(QDate.currentDate())
+        # Mismo rango normal de fecha que el registro del usuario
+        self.date_eval.setMinimumDate(QDate(QDate.currentDate().year() - 1, 1, 1))
+        self.date_eval.setMaximumDate(QDate.currentDate().addMonths(1))
 
         form.addRow("SITIO WEB A MEDIR", self.inp_sitio)
         form.addRow("NAVEGADOR USADO", self.cmb_navegador)
@@ -1407,6 +1418,10 @@ class DialogoDatosAdicionales(QDialog):
             return
         if not validar_url(sitio):
             fitts_toast.mostrar_toast(ventana_modulo, mensaje_error_url(), exito=False)
+            return
+        if not validar_fecha_registro(self.date_eval.date().toPyDate()):
+            fitts_toast.mostrar_toast(ventana_modulo, mensaje_error_fecha(), exito=False)
+            self.date_eval.setStyleSheet(self.date_eval.styleSheet() + f"border-color:{ERROR};")
             return
         navegador = self.cmb_navegador.currentText()
         self.datos = {
