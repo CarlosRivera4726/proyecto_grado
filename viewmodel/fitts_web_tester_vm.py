@@ -141,6 +141,10 @@ class FittsWebTesterViewModel(QObject):
                 if self._cargar_conjunto_inicio():
                     break
                 continue
+            if dlg.eleccion == "importar_mongo":
+                if self._cargar_conjunto_mongo():
+                    break
+                continue
             if not self._flujo_registrar_prueba():
                 continue
             break
@@ -157,32 +161,99 @@ class FittsWebTesterViewModel(QObject):
                 fitts_toast.mostrar_toast(self.view, "EL ARCHIVO NO CONTIENE TAREAS VÁLIDAS", exito=False)
                 return False
 
-            self.tareas = tareas_cargadas
-            self.nombre_conjunto = doc.get("nombre", os.path.splitext(os.path.basename(ruta))[0])
-            self.view.refrescar_lista_tareas(self.tareas)
-
-            primera_url = self.tareas[0].get("url")
-            if primera_url:
-                self._navegar_a_url(primera_url)
-
-            if hasattr(self.view, "mostrar_herramientas_definicion"):
-                self.view.mostrar_herramientas_definicion(True)
-
-            fitts_toast.mostrar_toast(self.view, f"CONJUNTO '{self.nombre_conjunto}' CARGADO ({len(self.tareas)} tareas)")
+            nombre = doc.get("nombre", os.path.splitext(os.path.basename(ruta))[0])
+            self._aplicar_conjunto_cargado(tareas_cargadas, nombre)
             return True
         except Exception as exc:
             fitts_toast.mostrar_toast(self.view, f"ERROR AL CARGAR JSON: {exc}", exito=False)
             return False
 
-    def _flujo_registrar_prueba(self):
-        dlg = fitts_login_view.DialogoRegistrarPrueba(es_web=True, parent=self.view)
+    def _cargar_conjunto_mongo(self):
+        """Permite al tester recuperar un conjunto de pruebas guardado antes en
+        MongoDB, usando el mismo selector que el módulo usuario."""
+        if not MONGO_OK:
+            fitts_toast.mostrar_toast(self.view, "MONGODB NO ESTÁ DISPONIBLE", exito=False)
+            return False
+        try:
+            conjuntos = fitts_db.listar_conjuntos()
+        except Exception as exc:
+            fitts_toast.mostrar_toast(self.view, f"NO SE PUDO CONECTAR A MONGODB:\n{exc}", exito=False)
+            return False
+
+        if not conjuntos:
+            fitts_toast.mostrar_toast(self.view, "NO HAY CONJUNTOS DE PRUEBA EN MONGODB", exito=False)
+            return False
+
+        dlg = fitts_login_view.SelectorConjuntoDialog(conjuntos, self.view)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return False
+
+        sel_id = dlg.conjunto_id_seleccionado
+        if not sel_id:
+            return False
+
+        try:
+            conjunto = fitts_db.obtener_conjunto(sel_id)
+        except Exception as exc:
+            fitts_toast.mostrar_toast(self.view, f"ERROR AL OBTENER EL CONJUNTO:\n{exc}", exito=False)
+            return False
+
+        tareas_cargadas = conjunto.get("tareas", [])
+        if not tareas_cargadas:
+            fitts_toast.mostrar_toast(self.view, "EL CONJUNTO SELECCIONADO NO TIENE TAREAS", exito=False)
+            return False
+
+        self._aplicar_conjunto_cargado(tareas_cargadas, conjunto.get("nombre", "Conjunto MongoDB"))
+        return True
+
+    def _aplicar_conjunto_cargado(self, tareas_cargadas, nombre):
+        """Deja el conjunto cargado en el estado del tester y abre su primera
+        página. Compartido por la importación desde JSON y desde MongoDB."""
+        self.tareas = tareas_cargadas
+        self.nombre_conjunto = nombre
+        self.view.refrescar_lista_tareas(self.tareas)
+
+        primera_url = self.tareas[0].get("url")
+        if primera_url:
+            self._navegar_a_url(primera_url)
+
+        if hasattr(self.view, "mostrar_herramientas_definicion"):
+            self.view.mostrar_herramientas_definicion(True)
+
+        fitts_toast.mostrar_toast(self.view, f"CONJUNTO '{self.nombre_conjunto}' CARGADO ({len(self.tareas)} tareas)")
+
+    def _url_actual_registrable(self) -> str:
+        """URL de la página abierta en el navegador, para ofrecerse al diálogo
+        de registro. Se acepta cualquier página web real (http, https, con
+        puerto, IP o intranet): el diálogo es quien valida al confirmar. Solo
+        se descarta lo que no es una página navegable (about:, file:// y las
+        páginas de error de Chromium)."""
+        try:
+            url_actual = self.view.web_view.url().toString().strip()
+        except Exception:
+            return ""
+        if not url_actual.lower().startswith(("http://", "https://")):
+            return ""
+        return quitar_barra_final(url_actual)
+
+    def _flujo_registrar_prueba(self, precargar_url=False):
+        """precargar_url solo lo activa el flujo de exportación: cuando el
+        tester ya está midiendo sobre una página y descubre que faltaba
+        registrarla. En el menú de inicio el campo arranca vacío para que la
+        URL se elija a propósito."""
+        url_predefinida = self._url_actual_registrable() if precargar_url else ""
+        dlg = fitts_login_view.DialogoRegistrarPrueba(
+            es_web=True, parent=self.view, url_predefinida=url_predefinida)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return False
         self.nombre_conjunto = dlg.nombre
         if not self.datos_tester or not self.datos_tester.get("usuario"):
             self.usuario_actual = dlg.nombre
         url = dlg.url.strip() or "https://www.google.com"
-        self._navegar_a_url(url)
+        # Si la URL confirmada es la que ya está abierta, no se renavega:
+        # la página visible no se recarga ni pierde el estado de la prueba.
+        if url != self.view.web_view.url().toString().strip():
+            self._navegar_a_url(url)
         if hasattr(self.view, "mostrar_herramientas_definicion"):
             self.view.mostrar_herramientas_definicion(True)
         fitts_toast.mostrar_toast(
@@ -578,7 +649,7 @@ class FittsWebTesterViewModel(QObject):
         if not self.nombre_conjunto:
             fitts_toast.mostrar_toast(
                 self.view, "DEBES REGISTRAR LA PRUEBA ANTES DE EXPORTAR", exito=False)
-            if not self._flujo_registrar_prueba():
+            if not self._flujo_registrar_prueba(precargar_url=True):
                 return
 
         if not self.tareas:

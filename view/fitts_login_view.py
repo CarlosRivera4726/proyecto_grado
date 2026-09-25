@@ -461,7 +461,7 @@ class DialogoRegistrarPrueba(QDialog):
 
     _ESTILO_MODAL = ESTILO_DIALOGO
 
-    def __init__(self, es_web=True, parent=None):
+    def __init__(self, es_web=True, parent=None, url_predefinida=""):
         super().__init__(parent)
         self.es_web = es_web
         self.setWindowTitle("Tester — Registrar prueba web")
@@ -472,6 +472,7 @@ class DialogoRegistrarPrueba(QDialog):
         )
         self.nombre = ""
         self.url = ""
+        self.url_predefinida = (url_predefinida or "").strip()
         self._build()
 
     def _build(self):
@@ -507,6 +508,10 @@ class DialogoRegistrarPrueba(QDialog):
             
             self.inp_url = QLineEdit()
             self.inp_url.setPlaceholderText("Ej: https://ejemplo.com")
+            # La página que ya está abierta en el navegador de la app es la
+            # URL que se está evaluando: se ofrece como valor inicial.
+            if self.url_predefinida:
+                self.inp_url.setText(quitar_barra_final(self.url_predefinida))
             self.inp_url.returnPressed.connect(self._siguiente)
             lay.addWidget(self.inp_url)
         else:
@@ -656,9 +661,10 @@ class DialogInicioTester(QDialog):
     """
     Aparece al abrir el módulo Tester.
     Resultado via self.eleccion:
-      'importar'  → el usuario quiere cargar un JSON existente
-      'registrar' → el usuario quiere empezar desde cero
-      None        → cerró sin elegir (volver al inicio)
+      'importar'       → el usuario quiere cargar un JSON existente
+      'importar_mongo' → el usuario quiere cargar un conjunto desde MongoDB
+      'registrar'      → el usuario quiere empezar desde cero
+      None             → cerró sin elegir (volver al inicio)
     """
 
     # Estilo propio del diálogo (usa el tema centralizado)
@@ -667,7 +673,7 @@ class DialogInicioTester(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Inicio Tester")
-        self.setFixedSize(460, 200)
+        self.setFixedSize(560, 300)
         self.setStyleSheet(self._ESTILO_MODAL)
         self.setWindowFlags(
             Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
@@ -690,25 +696,35 @@ class DialogInicioTester(QDialog):
         lbl.setWordWrap(True)
         lay.addWidget(lbl)
 
-        # Fila de botones de acción
-        fila_btn = QHBoxLayout()
-        fila_btn.setSpacing(20)
-        fila_btn.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        # Botones de acción apilados: los rótulos completos no caben en fila
+        cent = QVBoxLayout()
+        cent.setSpacing(12)
+        cent.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        btn_importar = QPushButton("Importar")
-        btn_importar.setObjectName("sec")
-        btn_importar.clicked.connect(self._elegir_importar)
+        btn_json = QPushButton("Importar Conjunto desde JSON")
+        btn_json.setFixedWidth(380)
+        btn_json.clicked.connect(self._elegir_importar)
+
+        btn_mongo = QPushButton("Importar conjunto desde MongoDB")
+        btn_mongo.setFixedWidth(380)
+        btn_mongo.clicked.connect(self._elegir_importar_mongo)
 
         btn_registrar = QPushButton("Registrar")
         btn_registrar.setObjectName("sec")
+        btn_registrar.setFixedWidth(380)
         btn_registrar.clicked.connect(self._elegir_registrar)
 
-        fila_btn.addWidget(btn_importar)
-        fila_btn.addWidget(btn_registrar)
-        lay.addLayout(fila_btn)
+        cent.addWidget(btn_json)
+        cent.addWidget(btn_mongo)
+        cent.addWidget(btn_registrar)
+        lay.addLayout(cent, 1)
 
     def _elegir_importar(self):
         self.eleccion = "importar"
+        self.accept()
+
+    def _elegir_importar_mongo(self):
+        self.eleccion = "importar_mongo"
         self.accept()
 
     def _elegir_registrar(self):
