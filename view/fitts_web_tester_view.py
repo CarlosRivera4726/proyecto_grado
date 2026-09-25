@@ -546,3 +546,97 @@ class FittsWebTesterView(QWidget):
 
             lay.addWidget(tarj)
         lay.addStretch(1)
+
+
+class DialogoSeleccionSupervisionEnVivo(QDialog):
+    """Listado de usuarios cuya prueba está en vivo (desde que terminaron el
+    registro hasta que finaliza del todo la evaluación). El tester elige a
+    quién supervisar de forma clara e intuitiva."""
+
+    def __init__(self, sesiones: list, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Supervisar en Vivo")
+        self.setModal(True)
+        self.setMinimumWidth(520)
+        self.sesion_seleccionada = None
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 18, 22, 18)
+        lay.setSpacing(14)
+
+        lbl_titulo = QLabel("USUARIOS REALIZANDO UNA PRUEBA AHORA")
+        lbl_titulo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl_titulo.setStyleSheet(qss_titulo())
+        lay.addWidget(lbl_titulo)
+
+        lbl_sub = QLabel("Selecciona el usuario y presiona Supervisar")
+        lbl_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl_sub.setStyleSheet(qss_subtitulo())
+        lay.addWidget(lbl_sub)
+
+        self.lista = QListWidget()
+        self.lista.setStyleSheet(f"""
+            QListWidget {{
+                background-color: {FONDO};
+                border: 1px solid {BORDE};
+                border-radius: 10px;
+                padding: 6px;
+                font-family: 'Inter';
+                font-size: 13px;
+                color: {TEXTO};
+            }}
+            QListWidget::item {{
+                padding: 10px 12px;
+                border-radius: 6px;
+                margin: 2px 0;
+            }}
+            QListWidget::item:hover {{ background-color: {CARD}; }}
+            QListWidget::item:selected {{
+                background-color: {PRIMARIO};
+                color: #FFFFFF;
+            }}
+        """)
+        self.lista.itemDoubleClicked.connect(self._aceptar)
+        lay.addWidget(self.lista, 1)
+
+        for s in sesiones:
+            nombre = s.get("usuario") or "Usuario Web"
+            conjunto = s.get("conjunto_nombre") or s.get("conjunto") or "Prueba Fitts"
+            estado_bruto = s.get("estado") or "en_curso"
+            estado_lbl = {
+                "en_curso": "EN CURSO",
+                "esperando_aprobacion": "ESPERANDO APROBACIÓN",
+                "completada": "COMPLETADA",
+            }.get(estado_bruto, str(estado_bruto).upper())
+            sid = str(s.get("sesion_id") or s.get("_id", ""))
+            item = QListWidgetItem(f"{nombre}   •   {conjunto}   •   {estado_lbl}")
+            item.setData(Qt.ItemDataRole.UserRole, sid)
+            self.lista.addItem(item)
+
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        btn_cancelar = QPushButton(" Cancelar")
+        btn_cancelar.setIcon(qta.icon("fa5s.times", color=TEXTO))
+        btn_cancelar.setIconSize(QSize(14, 14))
+        btn_cancelar.setStyleSheet(qss_btn_secundario())
+        btn_cancelar.clicked.connect(self.reject)
+        row.addWidget(btn_cancelar)
+
+        btn_supervisar = QPushButton(" Supervisar")
+        btn_supervisar.setIcon(qta.icon("fa5s.satellite-dish", color="#FFFFFF"))
+        btn_supervisar.setIconSize(QSize(14, 14))
+        btn_supervisar.setStyleSheet(qss_btn_primario())
+        btn_supervisar.clicked.connect(self._aceptar)
+        row.addStretch(1)
+        row.addWidget(btn_supervisar)
+        lay.addLayout(row)
+
+        if self.lista.count():
+            self.lista.setCurrentRow(0)
+
+    def _aceptar(self):
+        item = self.lista.currentItem()
+        if item is None:
+            return
+        self.sesion_seleccionada = item.data(Qt.ItemDataRole.UserRole)
+        self.accept()

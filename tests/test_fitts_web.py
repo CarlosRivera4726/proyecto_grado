@@ -338,7 +338,10 @@ class TestFittsWeb(unittest.TestCase):
             vm._finalizar_tarea_con_captura(tarea, duracion_ms, hit, None, [], 1, None)
 
         with patch("db.fitts_db.notificar_objetivo_en_vivo", return_value=True) as mock_notif, \
+             patch("db.fitts_db.consultar_estado_sesion_en_vivo",
+                   return_value={"id": "sid-123", "supervisada_por": True}), \
              patch("view.fitts_web_usuario_view.DialogoEsperaValidacionTester") as mock_dlg, \
+             patch("view.fitts_toast.mostrar_toast"), \
              patch.object(vm, "_iniciar_captura_completa", side_effect=_captura_directa):
 
             vm._on_clic_usuario({"hit": True, "duration_ms": 450.0, "click_count": 1})
@@ -388,6 +391,8 @@ class TestFittsWeb(unittest.TestCase):
 
         with patch("view.fitts_toast.mostrar_toast"), \
              patch("db.fitts_db.notificar_objetivo_en_vivo", return_value=True) as mock_notif, \
+             patch("db.fitts_db.consultar_estado_sesion_en_vivo",
+                   return_value={"id": "sid-789", "supervisada_por": True}), \
              patch("db.fitts_db.consultar_y_consumir_comando_tester", return_value=None), \
              patch("viewmodel.fitts_web_usuario_vm.QTimer") as mock_qtimer, \
              patch("view.fitts_web_usuario_view.DialogoEsperaValidacionTester") as mock_dlg:
@@ -395,6 +400,8 @@ class TestFittsWeb(unittest.TestCase):
             # El grab diferido (singleShot 500 ms) se ejecuta de inmediato
             mock_qtimer.singleShot.side_effect = lambda _ms, cb: cb()
 
+            # El usuario impacta el objetivo: se muestra la validación al instante
+            vm._comenzar_validacion_hit()
             vm._iniciar_captura_completa(vm.tareas[0], 450.0, True)
 
             # Invocar manualmente el callback JS con datos de documento completo

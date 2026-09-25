@@ -248,7 +248,7 @@ class FittsWebTesterViewModel(QObject):
     def _on_url_cambiada(self, qurl: QUrl):
         nueva_url = qurl.toString()
         if hasattr(self.view, 'inp_url'):
-            self.view.inp_url.setText(nueva_url)
+            self.view.inp_url.setText(quitar_barra_final(nueva_url))
 
     def _on_pagina_cargada(self, ok: bool):
         if not ok:
@@ -409,14 +409,11 @@ class FittsWebTesterViewModel(QObject):
             fitts_toast.mostrar_toast(self.view, "DEBES FIJAR LA POSICIÓN INICIAL DE LA PRUEBA", exito=False)
             return
 
-        view_size = self.view.web_view.size()
-
         nombre_manual = self.view.inp_tarea_nom.text().strip()
         if len(nombre_manual) > 255:
             fitts_toast.mostrar_toast(self.view, "EL NOMBRE DE LA TAREA NO DEBE SUPERAR LOS 255 CARACTERES", exito=False)
             return
         nombre = nombre_manual or f"Tarea Web {len(self.tareas) + 1}"
-        descripcion = ""
 
         url_actual = ""
         if hasattr(self.view, "inp_url"):
@@ -428,6 +425,28 @@ class FittsWebTesterViewModel(QObject):
         if url_actual and url_actual != "about:blank" and not validar_url(url_actual):
             fitts_toast.mostrar_toast(self.view, mensaje_error_url(), exito=False)
             return
+
+        # Capturar el scroll actual del navegador y guardarlo en la tarea:
+        # así el usuario replica EXACTAMENTE la posición inicial de la prueba.
+        self.view.web_view.page().runJavaScript(
+            "(function(){ return { x: window.scrollX || window.pageXOffset || 0, "
+            "y: window.scrollY || window.pageYOffset || 0 }; })()",
+            lambda res: self._guardar_tarea_con_scroll(nombre, url_actual, res)
+        )
+
+    def _guardar_tarea_con_scroll(self, nombre: str, url_actual: str, scroll):
+        try:
+            if isinstance(scroll, dict):
+                scroll_x = int(scroll.get("x", 0) or 0)
+                scroll_y = int(scroll.get("y", 0) or 0)
+            else:
+                scroll_x, scroll_y = 0, 0
+        except Exception:
+            scroll_x, scroll_y = 0, 0
+
+        view_size = self.view.web_view.size()
+
+        descripcion = ""
 
         ini_px, ini_py = getattr(self, "punto_inicio_pagina", self.punto_inicio)
         elem_px = self.elemento_activo.get("page_x", self.elemento_activo.get("x", 0))
@@ -453,6 +472,8 @@ class FittsWebTesterViewModel(QObject):
             "ini_y": self.punto_inicio[1],
             "ini_page_x": ini_px,
             "ini_page_y": ini_py,
+            "scroll_x": scroll_x,
+            "scroll_y": scroll_y,
             "resolucion_w": view_size.width(),
             "resolucion_h": view_size.height(),
             "A": round(self.metricas_actuales["A"], 2),
@@ -659,7 +680,12 @@ class FittsWebTesterViewModel(QObject):
         except Exception as exc:
             fitts_toast.mostrar_toast(self.view, f"ERROR AL ABRIR PANEL SUPER TESTER:\n{exc}", exito=False)
 
-    def _detener_supervision_en_vivo(self):
+    def _detener_supervision_en_vivo(self, silencioso=False):
+        if self._sesion_supervisada_id and MONGO_OK:
+            try:
+                fitts_db.marcar_supervision_tester(self._sesion_supervisada_id, activo=False)
+            except Exception:
+                pass
         self._timer_supervision.stop()
         self._sesion_supervisada_id = None
         self._alerta_tester_abierta = False
@@ -668,7 +694,8 @@ class FittsWebTesterViewModel(QObject):
         if hasattr(self.view, "btn_supervisar"):
             self.view.btn_supervisar.setText(" Supervisar en Vivo")
             self.view.btn_supervisar.setIcon(qta.icon("fa5s.satellite-dish", color=TEXTO))
-        fitts_toast.mostrar_toast(self.view, "SUPERVISIÓN EN VIVO DETENIDA")
+        if not silencioso:
+            fitts_toast.mostrar_toast(self.view, "SUPERVISIÓN EN VIVO DETENIDA")
 
     def _toggle_supervision_en_vivo(self):
         if not MONGO_OK:
@@ -689,42 +716,33 @@ class FittsWebTesterViewModel(QObject):
             fitts_toast.mostrar_toast(self.view, "NO HAY SESIONES EN VIVO ACTIVAS DE USUARIOS", exito=False)
             return
 
+        # Diálogo en su propia ventana: lista los usuarios con prueba en vivo
+        # (nombre completo, conjunto y estado) para elegir a quién supervisar.
+        try:
+            from view.fitts_web_tester_view import DialogoSeleccionSupervisionEnVivo
+            dlg = DialogoSeleccionSupervisionEnVivo(activas, parent=self.view)
+        except Exception as e:
+            fitts_toast.mostrar_toast(self.view, f"ERROR AL MOSTRAR LISTADO EN VIVO:\n{e}", exito=False)
+            return
+        if dlg.exec() != QDialog.DialogCode.Accepted or not dlg.sesion_seleccionada:
+            return
+
         sesion_elegida = None
-        if len(activas) == 1:
-            sesion_elegida = activas[0]
-        else:
-            # Etiqueta: "{primer_termino(usuario)} - {conjunto_nombre}".
-            # Con etiquetas repetidas se añade el sufijo corto del ID.
-            partes = []
-            conteo = {}
-            for s in activas:
-                base = (
-                    f"{primer_termino(s.get('usuario', 'Usuario'))} - "
-                    f"{s.get('conjunto_nombre') or s.get('conjunto', 'Prueba')}"
-                )
-                sid = str(s.get("sesion_id") or s.get("_id", ""))
-                partes.append((base, sid))
-                conteo[base] = conteo.get(base, 0) + 1
-            opciones = [
-                f"{base} (-{sid[-6:]})" if conteo[base] > 1 else base
-                for base, sid in partes
-            ]
-            item, ok = QInputDialog.getItem(
-                self.view,
-                "Seleccionar Sesión de Usuario",
-                "Sesiones en vivo disponibles:",
-                opciones,
-                0,
-                False
-            )
-            if not ok or not item:
-                return
-            idx = opciones.index(item)
-            sesion_elegida = activas[idx]
+        for s in activas:
+            if str(s.get("sesion_id") or s.get("_id", "")) == dlg.sesion_seleccionada:
+                sesion_elegida = s
+                break
+        if sesion_elegida is None:
+            return
 
         self._sesion_supervisada_id = str(sesion_elegida.get("sesion_id") or sesion_elegida.get("_id"))
         self._ultimo_evento_atendido = None
         self._fallos_poll_supervision = 0
+        if MONGO_OK:
+            try:
+                fitts_db.marcar_supervision_tester(self._sesion_supervisada_id, activo=True)
+            except Exception:
+                pass
         usuario_nom = sesion_elegida.get("usuario", "Usuario")
         if hasattr(self.view, "btn_supervisar"):
             self.view.btn_supervisar.setText(f" Supervisando: {usuario_nom}")

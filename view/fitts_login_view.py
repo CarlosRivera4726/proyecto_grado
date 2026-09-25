@@ -1367,7 +1367,7 @@ class DialogoDatosAdicionales(QDialog):
         self.inp_sitio.setPlaceholderText("https://ejemplo.com")
         self.inp_sitio.returnPressed.connect(self._validar)
         if self.url_predefinida:
-            self.inp_sitio.setText(self.url_predefinida)
+            self.inp_sitio.setText(quitar_barra_final(self.url_predefinida))
 
         self.cmb_navegador = QComboBox()
         self.cmb_navegador.addItems(["Chrome","Firefox","Edge","Safari","Opera","Brave"])

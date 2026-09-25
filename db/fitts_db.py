@@ -663,6 +663,28 @@ def actualizar_heartbeat_sesion_en_vivo(sesion_id: str) -> bool:
         return False
 
 
+def marcar_supervision_tester(sesion_id: str, activo: bool) -> bool:
+    """Marca/desmarca que un tester está supervisando la sesión en vivo.
+    El usuario consulta esta bandera al atinar al objetivo: si nadie
+    supervisa, no se muestra la espera de validación."""
+    if not sesion_id:
+        return False
+    try:
+        db = conectar()
+        db.sesiones_en_vivo.update_one(
+            {"_id": ObjectId(sesion_id)},
+            {
+                "$set": {
+                    "supervisada_por": True if activo else None,
+                    "actualizado_en": datetime.now(timezone.utc),
+                }
+            }
+        )
+        return True
+    except Exception:
+        return False
+
+
 def finalizar_sesion_en_vivo(sesion_id: str) -> bool:
     """Marca la sesión en vivo como completada."""
     if not sesion_id:
