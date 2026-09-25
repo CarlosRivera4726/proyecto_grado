@@ -508,14 +508,21 @@ JS_TESTER_INSPECTOR = r"""
 # SCRIPT USUARIO: Marcador invisible y detector de clics ultra-robusto
 JS_USUARIO_RUNNER = r"""
 (function() {
-    window.__fittsUserActive = false;
-    window.__fittsTargetSelector = '';
-    window.__fittsTargetId = '';
-    window.__fittsCurrentTarget = null;
-    window.__fittsStartTime = 0;
-    window.__lastUserClick = null;
-    window.__fittsTrajectory = [];
-    window.__fittsTotalClicks = 0;
+    // Inicializar estado SOLO la primera vez. El IIFE se re-ejecuta en cada
+    // loadFinished (vía _on_pagina_cargada); reiniciar aquí mataría la
+    // medición activa si el sitio dispara una navegación/loadFinished extra
+    // (redirects, locale, consent) a mitad de la tarea.
+    if (!window.__fittsRunnerInit) {
+        window.__fittsUserActive = false;
+        window.__fittsTargetSelector = '';
+        window.__fittsTargetId = '';
+        window.__fittsCurrentTarget = null;
+        window.__fittsStartTime = 0;
+        window.__lastUserClick = null;
+        window.__fittsTrajectory = [];
+        window.__fittsTotalClicks = 0;
+        window.__fittsRunnerInit = true;
+    }
 
     window.fittsArmTask = function(selector, targetId) {
         window.__fittsTargetSelector = selector;
@@ -553,9 +560,78 @@ JS_USUARIO_RUNNER = r"""
         window.__fittsUserActive = false;
     };
 
+    window.fittsLockScroll = function(lock) {
+        window.__fittsScrollLocked = !!lock;
+        var de = document.documentElement;
+        var body = document.body || de;
+        if (lock) {
+            if (de) de.setAttribute('data-fitts-overflow-before', de.style.overflow || '');
+            if (body) body.setAttribute('data-fitts-overflow-before', body.style.overflow || '');
+            if (de) { de.style.overflow = 'hidden'; de.style.touchAction = 'none'; }
+            if (body) { body.style.overflow = 'hidden'; body.style.touchAction = 'none'; }
+        } else {
+            var prevDe = de ? (de.getAttribute('data-fitts-overflow-before') || '') : '';
+            var prevBody = body ? (body.getAttribute('data-fitts-overflow-before') || '') : '';
+            if (de) {
+                de.style.overflow = prevDe;
+                de.style.touchAction = '';
+                de.removeAttribute('data-fitts-overflow-before');
+            }
+            if (body) {
+                body.style.overflow = prevBody;
+                body.style.touchAction = '';
+                body.removeAttribute('data-fitts-overflow-before');
+            }
+        }
+        return window.__fittsScrollLocked;
+    };
+
+    if (!window.__fittsScrollBlockAttached) {
+        window.__fittsScrollBlockAttached = true;
+        // Mientras __fittsScrollLocked es true (durante el countdown previo a
+        // la medición) se impide CUALQUIER scroll del usuario: rueda, touch,
+        // teclado y anclas #. El scroll restaurado por script sigue funcionando
+        // (overflow:hidden no bloquea window.scrollTo).
+        function guardScroll(e) {
+            if (!window.__fittsScrollLocked) return;
+            if (e.cancelable) e.preventDefault();
+            e.stopImmediatePropagation();
+            e.stopPropagation();
+        }
+        ['wheel', 'mousewheel', 'touchmove', 'gesturestart'].forEach(function(t) {
+            window.addEventListener(t, guardScroll, { passive: false, capture: true });
+        });
+        window.addEventListener('keydown', function(e) {
+            if (!window.__fittsScrollLocked) return;
+            var k = e.key;
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+                 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar', 'Enter'].indexOf(k) !== -1) {
+                if (e.cancelable) e.preventDefault();
+                e.stopImmediatePropagation();
+                e.stopPropagation();
+            }
+        }, true);
+        document.addEventListener('click', function(e) {
+            if (!window.__fittsScrollLocked) return;
+            var a = e.target && typeof e.target.closest === 'function' ?
+                e.target.closest('a[href^="#"]') : null;
+            if (a) {
+                if (e.cancelable) e.preventDefault();
+                e.stopImmediatePropagation();
+                e.stopPropagation();
+            }
+        }, true);
+    }
+
     function eatUserEvent(e) {
         if (window.__fittsUserActive) {
             e.preventDefault();
+            if (e.type === 'pointerdown' || e.type === 'mousedown') {
+                // mousedown/pointerdown: solo preventDefault. NO detener la
+                // propagación ni el focus, o el botón objetivo nunca ve el
+                // press real y el clic no se registra.
+                return;
+            }
             e.stopImmediatePropagation();
             e.stopPropagation();
         }
@@ -578,13 +654,19 @@ JS_USUARIO_RUNNER = r"""
 
     if (!window.__fittsUserMoveAttached) {
         window.__fittsUserMoveAttached = true;
-        document.addEventListener('mousemove', function(e) {
+        function registrarMovimiento(e) {
             if (!window.__fittsUserActive) return;
+            // Dedupe: Chromium dispara mousemove Y pointermove para el mismo
+            // evento; quedarse solo con el de mouse (los otros ya cubren touch).
+            if (e.type === 'pointermove' && (!e.pointerType || e.pointerType === 'mouse')) return;
             var now = performance.now();
             var duration = now - window.__fittsStartTime;
-            // Guardar 1 punto cada ~20ms para no saturar memoria
             var last = window.__fittsTrajectory[window.__fittsTrajectory.length - 1];
-            if (!last || (duration - last.t > 20)) {
+            var movedPx = last ? Math.abs(e.clientX - last.x) + Math.abs(e.clientY - last.y) : 9999;
+            var dtMs = last ? Math.abs(now - last.t * 1000.0) : 9999;
+            // Registrar TODO movimiento real (>=2 CSS px de distancia) y puntos
+            // periódicos de reposo (60 ms) para no perder trazos veloces.
+            if (!last || movedPx >= 2 || dtMs >= 60) {
                 window.__fittsTrajectory.push({
                     x: Math.round(e.clientX),
                     y: Math.round(e.clientY),
@@ -593,7 +675,9 @@ JS_USUARIO_RUNNER = r"""
                     t: Math.round(duration) / 1000.0 // Segundos para Fitts
                 });
             }
-        }, true);
+        }
+        document.addEventListener('mousemove', registrarMovimiento, true);
+        document.addEventListener('pointermove', registrarMovimiento, true);
     }
 
     if (!window.__fittsUserClickAttached) {
@@ -608,6 +692,22 @@ JS_USUARIO_RUNNER = r"""
             var duration = now - window.__fittsStartTime;
             var clickedEl = e.target;
             var targetEl = window.__fittsCurrentTarget;
+
+            // Re-resolver el objetivo: si el DOM cambió (o el nodo se reemplazó)
+            // durante la tarea, __fittsCurrentTarget puede apuntar a un elemento
+            // desmontado. Re-consultar el selector y/o el id evita falsos MISS.
+            if (!targetEl || !targetEl.isConnected) {
+                try {
+                    targetEl = document.querySelector(window.__fittsTargetSelector);
+                    if (targetEl) window.__fittsCurrentTarget = targetEl;
+                } catch (e) {}
+            }
+            if (targetEl && (!targetEl.isConnected || targetEl.getAttribute('data-fitts-target') !== window.__fittsTargetId)) {
+                try {
+                    targetEl = document.querySelector('[' + window.__fittsTargetId + ']');
+                    if (targetEl) window.__fittsCurrentTarget = targetEl;
+                } catch (e) {}
+            }
 
             var hit = false;
             if (targetEl) {
@@ -688,10 +788,10 @@ window.fittsGenerateHeatmapper = function() {
     var ctx = canvas.getContext('2d');
     
     // Configurar shadowBlur para el efecto térmico (dibujar fuera del canvas y la sombra cae adentro)
-    var radius = 25;
-    var blur = 20;
+    var radius = 30;
+    var blur = 24;
     ctx.shadowBlur = blur;
-    ctx.shadowColor = "rgba(0, 0, 0, 0.08)";
+    ctx.shadowColor = "rgba(0, 0, 0, 0.16)";
     ctx.fillStyle = "rgba(0, 0, 0, 1)";
     
     // Dibujar trayectoria
@@ -716,7 +816,7 @@ window.fittsGenerateHeatmapper = function() {
     gradientCanvas.height = levels;
     var gradientCtx = gradientCanvas.getContext('2d');
     var gradient = gradientCtx.createLinearGradient(0, 0, 0, levels);
-    gradient.addColorStop(0.2, 'blue');
+    gradient.addColorStop(0.15, 'blue');
     gradient.addColorStop(0.4, 'cyan');
     gradient.addColorStop(0.6, 'lime');
     gradient.addColorStop(0.8, 'yellow');
@@ -739,7 +839,7 @@ window.fittsGenerateHeatmapper = function() {
             pixels[idx - 2] = gradientPixels[colorOffset * 4 + 1];
             pixels[idx - 1] = gradientPixels[colorOffset * 4 + 2];
             // pixels[idx] (alpha) lo aumentamos para asegurar opacidad donde hay datos
-            pixels[idx] = Math.min(255, pixels[idx] + 80);
+            pixels[idx] = Math.min(255, pixels[idx] + 110);
         }
     }
     ctx.putImageData(imageData, 0, 0);

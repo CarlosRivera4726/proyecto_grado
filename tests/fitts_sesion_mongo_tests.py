@@ -134,10 +134,10 @@ class FittsSesionMongoTests(unittest.TestCase):
         dlg = fitts_login_view.DialogoHistorialPruebasTester(sesiones)
         self.assertEqual(dlg.tabla_sesiones.rowCount(), 2)
 
-        # Filtro por usuario
+        # Filtro por usuario (se muestra solo el primer término + "...")
         dlg._filtrar_sesiones("Maria")
         self.assertEqual(dlg.tabla_sesiones.rowCount(), 1)
-        self.assertEqual(dlg.tabla_sesiones.item(0, 1).text(), "Maria Lopez")
+        self.assertEqual(dlg.tabla_sesiones.item(0, 1).text(), "Maria...")
 
         # Quitar filtro
         dlg._filtrar_sesiones("")

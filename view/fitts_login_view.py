@@ -16,13 +16,15 @@ from PyQt6.QtCore import Qt, QTimer, QDate, QSize, pyqtSignal
 from PyQt6.QtGui import QFont, QCursor, QColor
 import qtawesome as qta
 
+from model.fitts_validadores import validar_url, validar_correo, mensaje_error_url, mensaje_error_correo, quitar_barra_final, primer_termino
+
 import view.fitts_toast as fitts_toast
 from config.theme import (
     ESTILO_DIALOGO, PRIMARIO, FONDO, CARD, BORDE, OSCURO, TEXTO, FUENTE, ERROR,
     qss_titulo, qss_subtitulo, qss_mensaje_card,
     qss_btn_primario, qss_btn_secundario,
 )
-from view.fitts_logo_helper import configurar_logo_dinamico
+from view.fitts_logo_helper import configurar_logo_dinamico, obtener_pixmap_logo_ux
 try:
     import db.fitts_db as fitts_db
 except ImportError:
@@ -180,7 +182,7 @@ class LoginDialog(QDialog):
         self.inp_nombre = QLineEdit()
         self.inp_apellido = QLineEdit()
         self.inp_edad = QSpinBox()
-        self.inp_edad.setRange(0, 120)
+        self.inp_edad.setRange(3, 120)
         self.inp_edad.setValue(20)
         self.inp_edad.setStyleSheet(self.inp_nombre.styleSheet())
         
@@ -216,10 +218,15 @@ class LoginDialog(QDialog):
         btn_entrar = QPushButton("Entrar")
         _suffix_avanzar(btn_entrar)
         btn_entrar.clicked.connect(self._aceptar)
+        btn_entrar.setDefault(True)
         fila.addWidget(btn_cancelar)
         fila.addStretch()
         fila.addWidget(btn_entrar)
         lay.addLayout(fila)
+
+        # Enter en cualquier campo = presionar Entrar/Siguiente
+        for ed in (self.inp_nombre, self.inp_apellido, self.inp_correo, self.inp_sitioweb):
+            ed.returnPressed.connect(self._aceptar)
 
     def _aceptar(self):
         nombre = self.inp_nombre.text().strip()
@@ -228,14 +235,34 @@ class LoginDialog(QDialog):
                 self.parent() or self, "DEBE INGRESAR EL NOMBRE DEL USUARIO PARA CONTINUAR", exito=False)
             self.inp_nombre.setStyleSheet(self.inp_nombre.styleSheet() + f"border-color:{ERROR};")
             return
-        
+        if len(nombre) > 255:
+            fitts_toast.mostrar_toast(
+                self.parent() or self, "EL NOMBRE DEL USUARIO NO DEBE SUPERAR LOS 255 CARACTERES", exito=False)
+            return
+
+        apellido = self.inp_apellido.text().strip()
+        if not apellido:
+            fitts_toast.mostrar_toast(
+                self.parent() or self, "DEBE INGRESAR EL APELLIDO DEL USUARIO PARA CONTINUAR", exito=False)
+            return
+
+        correo = self.inp_correo.text().strip()
+        if correo and not validar_correo(correo):
+            fitts_toast.mostrar_toast(self.parent() or self, mensaje_error_correo(), exito=False)
+            return
+
+        sitio_web = self.inp_sitioweb.text().strip()
+        if sitio_web and not validar_url(sitio_web):
+            fitts_toast.mostrar_toast(self.parent() or self, mensaje_error_url(), exito=False)
+            return
+
         self.datos_usuario = {
             "nombre": nombre,
-            "apellido": self.inp_apellido.text().strip(),
+            "apellido": apellido,
             "edad": self.inp_edad.value(),
             "escolaridad": self.cmb_escolaridad.currentText(),
-            "correo": self.inp_correo.text().strip(),
-            "sitio_web": self.inp_sitioweb.text().strip(),
+            "correo": correo,
+            "sitio_web": sitio_web,
             "navegador": self.cmb_navegador.currentText(),
             "fecha_evaluacion": self.inp_fecha.date().toString(Qt.DateFormat.ISODate)
         }
@@ -289,6 +316,7 @@ class SelectorConjuntoDialog(QDialog):
         btn_sel = QPushButton("Cargar conjunto")
         _suffix_avanzar(btn_sel)
         btn_sel.clicked.connect(self._aceptar)
+        btn_sel.setDefault(True)
         fila.addWidget(btn_cancelar)
         fila.addStretch()
         fila.addWidget(btn_sel)
@@ -368,6 +396,7 @@ class DialogoFinalizado(QDialog):
         btn_sig = QPushButton("Siguiente")
         _suffix_avanzar(btn_sig)
         btn_sig.clicked.connect(self.accept)
+        btn_sig.setDefault(True)
         fila.addWidget(btn_sig)
         lay.addLayout(fila)
 
@@ -486,7 +515,7 @@ class DialogoRegistrarPrueba(QDialog):
         btn_sig = QPushButton("Siguiente")
         _suffix_avanzar(btn_sig)
         btn_sig.clicked.connect(self._siguiente)
-
+        btn_sig.setDefault(True)
         fila.addWidget(btn_cancelar)
         fila.addSpacing(20)
         fila.addWidget(btn_sig)
@@ -500,6 +529,10 @@ class DialogoRegistrarPrueba(QDialog):
             fitts_toast.mostrar_toast(
                 self.parent() or self, "DEBE INGRESAR UN NOMBRE PRUEBA PARA PODER CONTINUAR", exito=False)
             return
+        if len(nombre) > 255:
+            fitts_toast.mostrar_toast(
+                self.parent() or self, "EL NOMBRE DE LA PRUEBA NO DEBE SUPERAR LOS 255 CARACTERES", exito=False)
+            return
         self.nombre = nombre
         if self.es_web:
             url = self.inp_url.text().strip()
@@ -507,7 +540,10 @@ class DialogoRegistrarPrueba(QDialog):
                 fitts_toast.mostrar_toast(
                     self.parent() or self, "DEBE INGRESAR UNA URL PARA PODER CONTINUAR", exito=False)
                 return
-            self.url = url
+            if not validar_url(url):
+                fitts_toast.mostrar_toast(self.parent() or self, mensaje_error_url(), exito=False)
+                return
+            self.url = quitar_barra_final(url)
         self.accept()
 
 
@@ -563,6 +599,7 @@ class DialogoCargarDatos(QDialog):
         self.btn_siguiente = QPushButton("Siguiente")
         _suffix_avanzar(self.btn_siguiente)
         self.btn_siguiente.clicked.connect(self._siguiente)
+        self.btn_siguiente.setDefault(True)
         fila.addWidget(self.btn_siguiente)
         lay.addLayout(fila)
 
@@ -977,6 +1014,9 @@ class DialogoLoginTester(QDialog):
         btn_crear = QPushButton("Crear Super Tester e Ingresar")
         _suffix_avanzar(btn_crear)
         btn_crear.clicked.connect(self._crear_super_tester_inicial)
+        btn_crear.setDefault(True)
+        for ed in (self.inp_nombre, self.inp_usuario, self.inp_correo, self.inp_pass1, self.inp_pass2):
+            ed.returnPressed.connect(self._crear_super_tester_inicial)
 
         fila.addWidget(btn_cancelar)
         fila.addStretch()
@@ -995,6 +1035,18 @@ class DialogoLoginTester(QDialog):
             return
         if len(usuario) < 3:
             fitts_toast.mostrar_toast(self, "EL USUARIO DEBE TENER AL MENOS 3 CARACTERES", exito=False)
+            return
+        if not nombre:
+            fitts_toast.mostrar_toast(self, "DEBES INGRESAR EL NOMBRE DEL TESTER", exito=False)
+            return
+        if len(nombre) > 255:
+            fitts_toast.mostrar_toast(self, "EL NOMBRE NO DEBE SUPERAR LOS 255 CARACTERES", exito=False)
+            return
+        if not correo:
+            fitts_toast.mostrar_toast(self, "DEBES INGRESAR EL CORREO ELECTRÓNICO DEL TESTER", exito=False)
+            return
+        if not validar_correo(correo):
+            fitts_toast.mostrar_toast(self, mensaje_error_correo(), exito=False)
             return
         if not p1 or len(p1) < 4:
             fitts_toast.mostrar_toast(self, "LA CONTRASEÑA DEBE TENER AL MENOS 4 CARACTERES", exito=False)
@@ -1066,6 +1118,9 @@ class DialogoLoginTester(QDialog):
         btn_entrar = QPushButton("Entrar")
         _suffix_avanzar(btn_entrar)
         btn_entrar.clicked.connect(self._iniciar_sesion)
+        btn_entrar.setDefault(True)
+        for ed in (self.inp_usuario, self.inp_password):
+            ed.returnPressed.connect(self._iniciar_sesion)
 
         fila.addWidget(btn_cancelar)
         fila.addStretch()
@@ -1140,11 +1195,25 @@ class FittsLoginView(QWidget):
 
         panel_lay.addStretch(3)
 
+        fila_logos = QHBoxLayout()
+        fila_logos.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        fila_logos.setSpacing(20)
+
         self.lbl_logo = QLabel()
         self.lbl_logo.setObjectName("logo_inicio")
         self.lbl_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
         configurar_logo_dinamico(self.lbl_logo, max_w=190, max_h=120, parent_widget=self)
-        panel_lay.addWidget(self.lbl_logo, alignment=Qt.AlignmentFlag.AlignHCenter)
+        fila_logos.addWidget(self.lbl_logo)
+
+        self.lbl_logo_ux = QLabel()
+        self.lbl_logo_ux.setObjectName("logo_inicio")
+        self.lbl_logo_ux.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        px_ux = obtener_pixmap_logo_ux(max_w=140, max_h=90)
+        if px_ux and not px_ux.isNull():
+            self.lbl_logo_ux.setPixmap(px_ux)
+        fila_logos.addWidget(self.lbl_logo_ux)
+
+        panel_lay.addLayout(fila_logos)
         panel_lay.addSpacing(24)
 
         # Tarjeta de login: todo el formulario dentro de un cuadro blanco
@@ -1172,6 +1241,7 @@ class FittsLoginView(QWidget):
         self.inp_usuario = QLineEdit()
         self.inp_usuario.setPlaceholderText("Usuario o correo electrónico")
         self.inp_usuario.setFixedHeight(46)
+        self.inp_usuario.returnPressed.connect(self._iniciar_sesion)
         form_lay.addWidget(self.inp_usuario)
         form_lay.addSpacing(10)
 
@@ -1188,6 +1258,7 @@ class FittsLoginView(QWidget):
         btn_ingresar.setStyleSheet(qss_btn_primario())
         _suffix_avanzar(btn_ingresar)
         btn_ingresar.clicked.connect(self._iniciar_sesion)
+        btn_ingresar.setDefault(True)
         form_lay.addWidget(btn_ingresar)
         form_lay.addSpacing(18)
 
@@ -1294,6 +1365,7 @@ class DialogoDatosAdicionales(QDialog):
 
         self.inp_sitio = QLineEdit()
         self.inp_sitio.setPlaceholderText("https://ejemplo.com")
+        self.inp_sitio.returnPressed.connect(self._validar)
         if self.url_predefinida:
             self.inp_sitio.setText(self.url_predefinida)
 
@@ -1320,6 +1392,7 @@ class DialogoDatosAdicionales(QDialog):
         btn_sig = QPushButton("Siguiente")
         _suffix_avanzar(btn_sig)
         btn_sig.clicked.connect(self._validar)
+        btn_sig.setDefault(True)
 
         fila.addWidget(btn_atras)
         fila.addSpacing(20)
@@ -1332,12 +1405,8 @@ class DialogoDatosAdicionales(QDialog):
         if not sitio:
             fitts_toast.mostrar_toast(ventana_modulo, "COMPLETA EL CAMPO SITIO WEB A MEDIR", exito=False)
             return
-        if " " in sitio:
-            fitts_toast.mostrar_toast(ventana_modulo, "FORMATO DE SITIO WEB INVÁLIDO, NO DEBE CONTENER ESPACIOS", exito=False)
-            return
-        patron = r'^https://.+\.(com|org|gov|co|dev)$'
-        if not re.match(patron, sitio):
-            fitts_toast.mostrar_toast(ventana_modulo, "FORMATO DE SITIO WEB INVALIDO, DEBE INICIAR CON https:// Y TERMINAR CON .com, .org o .gov", exito=False)
+        if not validar_url(sitio):
+            fitts_toast.mostrar_toast(ventana_modulo, mensaje_error_url(), exito=False)
             return
         navegador = self.cmb_navegador.currentText()
         self.datos = {
@@ -1396,6 +1465,7 @@ class DialogoEscolaridadCorreo(QDialog):
 
         self.inp_correo = QLineEdit()
         self.inp_correo.setPlaceholderText("correo@ejemplo.com")
+        self.inp_correo.returnPressed.connect(self._validar)
 
         form.addRow("NIVEL DE ESCOLARIDAD", self.cmb_escolaridad)
         form.addRow("CORREO ELECTRÓNICO", self.inp_correo)
@@ -1412,6 +1482,7 @@ class DialogoEscolaridadCorreo(QDialog):
         btn_sig = QPushButton("Siguiente")
         _suffix_avanzar(btn_sig)
         btn_sig.clicked.connect(self._validar)
+        btn_sig.setDefault(True)
 
         fila.addWidget(btn_atras)
         fila.addSpacing(20)
@@ -1424,12 +1495,8 @@ class DialogoEscolaridadCorreo(QDialog):
             fitts_toast.mostrar_toast(ventana_modulo, "COMPLETA EL CAMPO CORREO ELECTRÓNICO", exito=False)
             return
         correo = self.inp_correo.text().strip()
-        if " " in correo:
-            fitts_toast.mostrar_toast(ventana_modulo, "EL CORREO ELECTRÓNICO NO DEBE CONTENER ESPACIOS", exito=False)
-            return
-        patron_correo = r'^[\w\.-]+@(gmail\.com|unimayor\.edu\.co)$'
-        if not re.match(patron_correo, correo):
-            fitts_toast.mostrar_toast(ventana_modulo, "FORMATO DE CORREO ELECTRÓNICO INVÁLIDO, DEBE TERMINAR EN @gmail.com O @unimayor.edu.co", exito=False)
+        if not validar_correo(correo):
+            fitts_toast.mostrar_toast(ventana_modulo, mensaje_error_correo(), exito=False)
             return
         self.datos = {
             "escolaridad": self.cmb_escolaridad.currentText(),
@@ -1487,7 +1554,9 @@ class DialogoFormularioRegistro(QDialog):
         self.inp_nombres = QLineEdit()
         self.inp_apellidos = QLineEdit()
         self.inp_edad = QSpinBox()
-        self.inp_edad.setRange(0, 120)
+        self.inp_nombres.returnPressed.connect(self._validar)
+        self.inp_apellidos.returnPressed.connect(self._validar)
+        self.inp_edad.setRange(3, 120)
         self.inp_edad.setValue(20)
 
         form.addRow("NOMBRES", self.inp_nombres)
@@ -1506,6 +1575,7 @@ class DialogoFormularioRegistro(QDialog):
         btn_sig = QPushButton("Siguiente")
         _suffix_avanzar(btn_sig)
         btn_sig.clicked.connect(self._validar)
+        btn_sig.setDefault(True)
 
         fila.addWidget(btn_atras)
         fila.addSpacing(20)

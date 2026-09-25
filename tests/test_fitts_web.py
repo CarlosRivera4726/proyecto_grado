@@ -227,6 +227,46 @@ class TestFittsWeb(unittest.TestCase):
         finally:
             fitts_db.conectar = orig_conectar
 
+    def test_sesion_en_vivo_heartbeat_y_dedupe(self):
+        """Verifica dedupe al crear (update_many de zombies del mismo usuario)
+        y el latido de sesión (update de actualizado_en)."""
+        from unittest.mock import MagicMock
+        import db.fitts_db as fitts_db
+        from bson import ObjectId
+
+        sesion_mock_id = ObjectId()
+        mock_col = MagicMock()
+        mock_col.insert_one.return_value.inserted_id = sesion_mock_id
+
+        mock_db = MagicMock()
+        mock_db.sesiones_en_vivo = mock_col
+
+        orig_conectar = fitts_db.conectar
+        fitts_db.conectar = lambda: mock_db
+        try:
+            # Crear sesión: marca como completadas las sesiones activas previas
+            # del mismo usuario (dedupe anti-zombies) y luego inserta la nueva.
+            s_id = fitts_db.crear_sesion_en_vivo(
+                {"nombre": "Juan", "apellido": "Perez"}, "c1", "Prueba", 3)
+            self.assertEqual(s_id, str(sesion_mock_id))
+            mock_col.update_many.assert_called_once()
+            args, kwargs = mock_col.update_many.call_args
+            self.assertEqual(args[0].get("usuario"), "Juan Perez")
+            self.assertEqual(args[0].get("estado"), {"$ne": "completada"})
+            mock_col.insert_one.assert_called_once()
+
+            # Heartbeat: refresca actualizado_en sin cambiar el estado
+            ok = fitts_db.actualizar_heartbeat_sesion_en_vivo(s_id)
+            self.assertTrue(ok)
+            mock_col.update_one.assert_called_once()
+            args, kwargs = mock_col.update_one.call_args
+            self.assertIn("actualizado_en", args[1]["$set"])
+
+            # IDs inválidos/vacíos no rompen
+            self.assertFalse(fitts_db.actualizar_heartbeat_sesion_en_vivo(""))
+        finally:
+            fitts_db.conectar = orig_conectar
+
     def test_usuario_vm_consume_comando_continuar_y_repetir(self):
         """Verifica que el ViewModel del usuario avance o repita la tarea según la orden del tester."""
         from unittest.mock import MagicMock, patch
@@ -266,6 +306,142 @@ class TestFittsWeb(unittest.TestCase):
                 vm._verificar_comando_tester()
                 mock_rep.assert_called_once()
                 self.assertIsNone(vm._resultado_pendiente)
+
+    def test_hit_objetivo_notifica_y_espera_aprobacion(self):
+        """Hit con sesión en vivo: notifica a MongoDB, muestra el diálogo de
+        espera al usuario y arranca el sondeo del comando del tester."""
+        from unittest.mock import MagicMock, patch
+        from PyQt6.QtCore import QObject
+        from PyQt6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+
+        from viewmodel.fitts_web_usuario_vm import FittsWebUsuarioViewModel
+
+        mock_view = MagicMock()
+        dummy_page = QObject()
+        dummy_page.setWebChannel = MagicMock()
+        dummy_page.runJavaScript = MagicMock()
+        mock_view.web_view.page.return_value = dummy_page
+        mock_view.web_view.url.return_value.toString.return_value = "about:blank"
+
+        vm = FittsWebUsuarioViewModel(mock_view)
+        vm.tareas = [
+            {"nombre": "Tarea 1", "url": "https://test.com", "mt_teorico": 500},
+            {"nombre": "Tarea 2", "url": "https://test.com/2", "mt_teorico": 600},
+        ]
+        vm.idx_actual = 0
+        vm.sesion_en_vivo_id = "sid-123"
+        vm._tarea_activa = True
+        vm._clics_tarea_actual = 0
+
+        def _captura_directa(tarea, duracion_ms, hit):
+            vm._finalizar_tarea_con_captura(tarea, duracion_ms, hit, None, [], 1, None)
+
+        with patch("db.fitts_db.notificar_objetivo_en_vivo", return_value=True) as mock_notif, \
+             patch("view.fitts_web_usuario_view.DialogoEsperaValidacionTester") as mock_dlg, \
+             patch.object(vm, "_iniciar_captura_completa", side_effect=_captura_directa):
+
+            vm._on_clic_usuario({"hit": True, "duration_ms": 450.0, "click_count": 1})
+
+            # 1. Se notificó el objetivo a la sesión en vivo exacta
+            mock_notif.assert_called_once()
+            args, _ = mock_notif.call_args
+            self.assertEqual(args[0], "sid-123")
+
+            # 2. Resultado queda pendiente de aprobación del tester
+            self.assertIsNotNone(vm._resultado_pendiente)
+
+            # 3. Diálogo de espera mostrado al usuario (instanciado + show)
+            self.assertIsNotNone(vm._dialogo_espera)
+            mock_dlg.return_value.show.assert_called_once()
+
+            # 4. Sondeo del comando del tester quedó activo
+            self.assertTrue(vm._timer_poll_comando.isActive())
+
+        vm._timer_poll_comando.stop()
+
+    def test_captura_doc_completo_mantiene_dialogos_supervision(self):
+        """La captura de página completa (resize temporal) NO debe interrumpir
+        el flujo: tras el grab deben seguir apareciendo el diálogo de espera
+        del usuario y la notificación al tester."""
+        from unittest.mock import MagicMock, patch
+        from PyQt6.QtCore import QObject
+        from PyQt6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+
+        from viewmodel.fitts_web_usuario_vm import FittsWebUsuarioViewModel
+
+        mock_view = MagicMock()
+        dummy_page = QObject()
+        dummy_page.setWebChannel = MagicMock()
+        dummy_page.runJavaScript = MagicMock()
+        mock_view.web_view.page.return_value = dummy_page
+        mock_view.web_view.url.return_value.toString.return_value = "about:blank"
+
+        vm = FittsWebUsuarioViewModel(mock_view)
+        vm.tareas = [
+            {"nombre": "Tarea 1", "url": "https://test.com", "mt_teorico": 500},
+        ]
+        vm.idx_actual = 0
+        vm.sesion_en_vivo_id = "sid-789"
+        vm._clics_tarea_actual = 0
+
+        with patch("view.fitts_toast.mostrar_toast"), \
+             patch("db.fitts_db.notificar_objetivo_en_vivo", return_value=True) as mock_notif, \
+             patch("db.fitts_db.consultar_y_consumir_comando_tester", return_value=None), \
+             patch("viewmodel.fitts_web_usuario_vm.QTimer") as mock_qtimer, \
+             patch("view.fitts_web_usuario_view.DialogoEsperaValidacionTester") as mock_dlg:
+
+            # El grab diferido (singleShot 500 ms) se ejecuta de inmediato
+            mock_qtimer.singleShot.side_effect = lambda _ms, cb: cb()
+
+            vm._iniciar_captura_completa(vm.tareas[0], 450.0, True)
+
+            # Invocar manualmente el callback JS con datos de documento completo
+            args, _ = dummy_page.runJavaScript.call_args
+            on_prepared = args[1]
+            on_prepared({
+                "trajectory": [(0, 0), (10, 10)],
+                "click_count": 1,
+                "heatmap_res": {"heatmap_data": None, "docW": 800, "docH": 1200},
+            })
+
+            mock_notif.assert_called_once()
+            self.assertIsNotNone(vm._dialogo_espera)
+            mock_dlg.return_value.show.assert_called_once()
+            self.assertTrue(vm._timer_poll_comando.isActive())
+
+        vm._timer_poll_comando.stop()
+
+    def test_restaurar_posicion_tarea_scroll(self):
+        """La restauración ubica el scroll donde el tester fijó el inicio:
+        scroll = coordenada de página − coordenada de viewport."""
+        from unittest.mock import MagicMock
+        from PyQt6.QtCore import QObject
+        from PyQt6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+
+        from viewmodel.fitts_web_usuario_vm import FittsWebUsuarioViewModel
+
+        mock_view = MagicMock()
+        dummy_page = QObject()
+        dummy_page.setWebChannel = MagicMock()
+        dummy_page.runJavaScript = MagicMock()
+        mock_view.web_view.page.return_value = dummy_page
+        mock_view.web_view.url.return_value.toString.return_value = "about:blank"
+
+        vm = FittsWebUsuarioViewModel(mock_view)
+        tarea = {"ini_x": 100, "ini_y": 200, "ini_page_x": 340, "ini_page_y": 1250}
+
+        ok = vm._restaurar_posicion_tarea(tarea)
+        self.assertTrue(ok)
+        args, _ = dummy_page.runJavaScript.call_args
+        js = args[0]
+        self.assertIn("window.scrollTo(240, 1050)", js)
+        self.assertIn("documentElement.scrollTop = 1050", js)
+
+        # Sin posición guardada → False y no rompe
+        self.assertFalse(vm._restaurar_posicion_tarea({"url": "https://x.com"}))
 
     def test_dialogo_espera_validacion_tester(self):
         """Verifica que el diálogo de espera para el usuario se instancie y cierre correctamente."""

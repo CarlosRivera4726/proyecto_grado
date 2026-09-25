@@ -152,8 +152,8 @@ class TestFittsAuthTester(unittest.TestCase):
 
     def test_actualizar_rol_y_proteger_ultimo_super_tester(self):
         """Verifica asignación de roles y que no se pueda degradar al único Super Tester."""
-        fitts_db.registrar_tester("admin_unico", "pass123", "Admin")
-        fitts_db.registrar_tester("tester_normal", "pass456", "Normal")
+        fitts_db.registrar_tester("admin_unico", "pass123", "Admin", "admin@unico.com")
+        fitts_db.registrar_tester("tester_normal", "pass456", "Normal", "tester@normal.com")
 
         # Promover tester normal a super_tester
         fitts_db.actualizar_rol_tester("tester_normal", "super_tester")
@@ -170,13 +170,13 @@ class TestFittsAuthTester(unittest.TestCase):
 
     def test_eliminar_tester_y_proteger_ultimo_super_tester(self):
         """No se debe permitir eliminar al único Super Tester."""
-        fitts_db.registrar_tester("admin_solitario", "pass123", "Admin")
+        fitts_db.registrar_tester("admin_solitario", "pass123", "Admin", "admin@solitario.com")
 
         with self.assertRaises(ValueError):
             fitts_db.eliminar_tester("admin_solitario")
 
         # Si creamos otro super_tester, sí se puede eliminar el primero
-        fitts_db.registrar_tester("admin2", "pass456", "Admin 2", rol="super_tester")
+        fitts_db.registrar_tester("admin2", "pass456", "Admin 2", "admin2@fitts.com", rol="super_tester")
         resultado = fitts_db.eliminar_tester("admin_solitario")
         self.assertTrue(resultado)
 

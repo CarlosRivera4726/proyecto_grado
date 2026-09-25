@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QFrame, QSplitter, QListWidget, QListWidgetItem,
     QSizePolicy, QDialog, QMessageBox, QTableWidget, QTableWidgetItem,
-    QHeaderView, QAbstractItemView, QGraphicsDropShadowEffect
+    QHeaderView, QAbstractItemView, QGraphicsDropShadowEffect, QGridLayout
 )
 from PyQt6.QtCore import Qt, QUrl, pyqtSignal, QSize
 from PyQt6.QtGui import QCursor, QFont, QColor
@@ -19,9 +19,10 @@ import qtawesome as qta
 
 import view.fitts_toast as fitts_toast
 from view.fitts_icono import icono_fitts
+from model.fitts_validadores import primer_termino
 from config.theme import (
     C, ESTILO_APP, PRIMARIO, PRIMARIO_HOVER, FONDO, CARD, BORDE,
-    BORDE_FUERTE, TEXTO, TEXTO_SEC, TEXTO_TER, EXITO, ERROR, ADVERTENCIA,
+    BORDE_FUERTE, BORDE_BOTON, TEXTO, TEXTO_SEC, TEXTO_TER, EXITO, ERROR, ADVERTENCIA,
     qss_card, qss_btn_primario, qss_btn_secundario, qss_btn_activo, qss_titulo, qss_subtitulo
 )
 
@@ -96,6 +97,7 @@ class FittsWebTesterView(QWidget):
     solicitar_volver = pyqtSignal()
     solicitar_menu_inicio = pyqtSignal()
     solicitar_supervisar_en_vivo = pyqtSignal()
+    solicitar_recargar_pagina = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -104,24 +106,29 @@ class FittsWebTesterView(QWidget):
         self._build_ui()
 
     def _build_ui(self):
-        root_lay = QHBoxLayout(self)
+        root_lay = QVBoxLayout(self)
         root_lay.setContentsMargins(0, 0, 0, 0)
         root_lay.setSpacing(0)
 
-        # Contenedor Izquierdo (Barra + Navegador)
+        # Barra superior (ancho completo)
+        self.barra_superior = self._crear_barra_superior()
+        root_lay.addWidget(self.barra_superior)
+
+        # Contenedor Izquierdo (Navegador + overlay flotante de recarga)
         col_izq = QWidget()
-        col_izq_lay = QVBoxLayout(col_izq)
+        col_izq_lay = QGridLayout(col_izq)
         col_izq_lay.setContentsMargins(0, 0, 0, 0)
         col_izq_lay.setSpacing(0)
-
-        # Barra superior
-        self.barra_superior = self._crear_barra_superior()
-        col_izq_lay.addWidget(self.barra_superior)
 
         # Vista del Navegador
         self.web_view = QWebEngineView()
         self.web_view.setUrl(QUrl("about:blank"))
-        col_izq_lay.addWidget(self.web_view, 1)
+        col_izq_lay.addWidget(self.web_view, 0, 0)
+
+        # Botón "Recargar página" flotante: esquina inferior izquierda
+        self.panel_recargar = self._crear_panel_recargar()
+        col_izq_lay.addWidget(self.panel_recargar, 0, 0,
+                              Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft)
 
         # Contenedor Central Dividido (Columna Izq vs Panel Der)
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -149,7 +156,7 @@ class FittsWebTesterView(QWidget):
         barra.setStyleSheet(f"""
             QFrame#barra_tester {{
                 background-color: {C['fondo_panel']};
-                border-bottom: none;
+                border-bottom: 1px solid {BORDE};
             }}
         """)
         lay = QHBoxLayout(barra)
@@ -261,10 +268,55 @@ class FittsWebTesterView(QWidget):
 
         lay.addWidget(perfil_w)
 
-        # Ocultar herramientas de definición inicialmente
-        self.mostrar_herramientas_definicion(False)
+        # Herramientas de definición visibles por defecto
+        self.mostrar_herramientas_definicion(True)
 
         return barra
+
+    def _crear_panel_recargar(self) -> QWidget:
+        """Panel flotante "Recargar página": esquina inferior izquierda sobre
+        el navegador, mismo lenguaje visual que la barra flotante del usuario
+        (tarjeta CARD/BORDE redondeada + sombra suave)."""
+        container = QWidget()
+        container.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        container.setStyleSheet("background: transparent;")
+
+        lay_container = QVBoxLayout(container)
+        lay_container.setContentsMargins(20, 0, 0, 24)
+
+        # Panel ceñido al botón: mismo tamaño y borde que "Recargar página"
+        # (mismas constantes visuales que qss_btn_secundario, sin padding extra).
+        panel = QFrame()
+        panel.setStyleSheet(f"""
+            QFrame {{
+                background-color: {CARD};
+                border: 3px solid {BORDE_BOTON};
+                border-radius: 8px;
+            }}
+        """)
+
+        shadow = QGraphicsDropShadowEffect()
+        shadow.setBlurRadius(15)
+        shadow.setOffset(0, 4)
+        shadow.setColor(QColor(0, 0, 0, 40))
+        panel.setGraphicsEffect(shadow)
+
+        lay = QHBoxLayout(panel)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+
+        # Botón Recargar página (equivalente al del usuario)
+        self.btn_recargar = QPushButton(" Recargar página")
+        self.btn_recargar.setIcon(qta.icon("fa5s.sync-alt", color=TEXTO))
+        self.btn_recargar.setIconSize(QSize(14, 14))
+        self.btn_recargar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_recargar.setStyleSheet(qss_btn_secundario())
+        self.btn_recargar.setToolTip("Recargar la página actual del navegador")
+        self.btn_recargar.clicked.connect(self.solicitar_recargar_pagina.emit)
+        lay.addWidget(self.btn_recargar)
+
+        lay_container.addWidget(panel)
+        return container
 
     def mostrar_herramientas_definicion(self, visible: bool):
         """Oculta o muestra los botones de definir objetivo y posición inicial."""
@@ -280,7 +332,7 @@ class FittsWebTesterView(QWidget):
         rol = datos.get("rol", "tester")
         es_super = (rol == "super_tester")
 
-        self.lbl_perfil_nombre.setText(nombre)
+        self.lbl_perfil_nombre.setText(primer_termino(nombre))
         self.lbl_perfil_rol.setText("SUPER TESTER" if es_super else "TESTER")
 
         if es_super:

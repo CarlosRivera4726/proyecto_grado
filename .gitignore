@@ -22,5 +22,8 @@ heatmap_*.png
 .claude
 .agents/
 
+# opencode (config local de la herramienta)
+.opencode/
+
 #json files
 *.json

@@ -23,11 +23,79 @@ import qtawesome as qta
 import db.fitts_db as fitts_db
 import view.fitts_toast as fitts_toast
 from view.fitts_icono import icono_fitts
+from model.fitts_validadores import (
+    primer_termino, validar_correo, mensaje_error_correo, fecha_local_str,
+)
 from config.theme import (
     C, ESTILO_DIALOGO, PRIMARIO, PRIMARIO_HOVER, FONDO, CARD, BORDE,
     BORDE_FUERTE, TEXTO, TEXTO_SEC, TEXTO_TER, EXITO, ERROR, ADVERTENCIA,
-    qss_card, qss_btn_primario, qss_btn_secundario, qss_titulo, qss_subtitulo
+    qss_card, qss_btn_primario, qss_btn_secundario, qss_btn_mini,
+    qss_titulo, qss_subtitulo
 )
+
+
+class DialogoConfirmarEliminarConjunto(QDialog):
+    """Confirmación propia (NO QMessageBox) para eliminar un conjunto de
+    pruebas: patrón tarjeta con botón volver (←), VOLVER (reject) y
+    ELIMINAR (accept)."""
+
+    def __init__(self, nombre_conjunto: str, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Eliminar conjunto")
+        self.setFixedSize(460, 230)
+        self.setStyleSheet(ESTILO_DIALOGO)
+        self.setWindowFlags(
+            Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
+        )
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 16, 28, 24)
+        lay.setSpacing(12)
+
+        # Fila superior con botón volver (cancelar)
+        fila_top = QHBoxLayout()
+        fila_top.setContentsMargins(0, 0, 0, 0)
+        btn_back = QPushButton()
+        btn_back.setIcon(qta.icon("fa5s.arrow-left", color=TEXTO))
+        btn_back.setIconSize(QSize(16, 16))
+        btn_back.setToolTip("Volver")
+        btn_back.setObjectName("sec")
+        btn_back.setFixedSize(40, 40)
+        btn_back.setAutoDefault(False)
+        btn_back.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_back.clicked.connect(self.reject)
+        fila_top.addWidget(btn_back, alignment=Qt.AlignmentFlag.AlignLeft)
+        fila_top.addStretch()
+        lay.addLayout(fila_top)
+
+        lbl = QLabel(f"¿Estás seguro de eliminar el conjunto «{nombre_conjunto}»?")
+        lbl.setStyleSheet(qss_titulo())
+        lbl.setWordWrap(True)
+        lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(lbl)
+
+        lbl_adv = QLabel("Esta acción no se puede deshacer.")
+        lbl_adv.setStyleSheet(qss_subtitulo())
+        lbl_adv.setWordWrap(True)
+        lbl_adv.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(lbl_adv)
+
+        lay.addStretch()
+
+        fila = QHBoxLayout()
+        fila.setAlignment(Qt.AlignmentFlag.AlignRight)
+        btn_volver = QPushButton("Volver")
+        btn_volver.setObjectName("sec")
+        btn_volver.setAutoDefault(False)
+        btn_volver.clicked.connect(self.reject)
+        btn_eliminar = QPushButton("Eliminar")
+        btn_eliminar.setObjectName("btn_eliminar")
+        btn_eliminar.setAutoDefault(False)
+        btn_eliminar.clicked.connect(self.accept)
+        fila.addWidget(btn_volver)
+        fila.addSpacing(10)
+        fila.addWidget(btn_eliminar)
+        lay.addLayout(fila)
 
 
 class DialogoCrearTesterModal(QDialog):
@@ -96,16 +164,23 @@ class DialogoCrearTesterModal(QDialog):
 
         btn_cancelar = QPushButton("Cancelar")
         btn_cancelar.setObjectName("sec")
+        btn_cancelar.setAutoDefault(False)
         btn_cancelar.clicked.connect(self.reject)
 
         btn_guardar = QPushButton("Crear Tester")
         btn_guardar.setStyleSheet(qss_btn_primario())
+        btn_guardar.setDefault(True)
+        btn_guardar.setAutoDefault(True)
         btn_guardar.clicked.connect(self._guardar)
 
         fila_botones.addWidget(btn_cancelar)
         fila_botones.addStretch()
         fila_botones.addWidget(btn_guardar)
         lay.addLayout(fila_botones)
+
+        # Enter en cualquier campo ejecuta la acción primaria (Crear Tester)
+        for inp in (self.inp_nombre, self.inp_usuario, self.inp_correo, self.inp_password):
+            inp.returnPressed.connect(self._guardar)
 
     def _guardar(self):
         nombre = self.inp_nombre.text().strip()
@@ -114,6 +189,18 @@ class DialogoCrearTesterModal(QDialog):
         password = self.inp_password.text().strip()
         rol = self.cmb_rol.currentData()
 
+        if not nombre:
+            fitts_toast.mostrar_toast(self, "DEBES INGRESAR EL NOMBRE DEL TESTER", exito=False)
+            return
+        if len(nombre) > 255:
+            fitts_toast.mostrar_toast(self, "EL NOMBRE NO DEBE SUPERAR LOS 255 CARACTERES", exito=False)
+            return
+        if not correo:
+            fitts_toast.mostrar_toast(self, "DEBES INGRESAR EL CORREO ELECTRÓNICO DEL TESTER", exito=False)
+            return
+        if not validar_correo(correo):
+            fitts_toast.mostrar_toast(self, mensaje_error_correo(), exito=False)
+            return
         if not usuario:
             fitts_toast.mostrar_toast(self, "DEBES INGRESAR UN NOMBRE DE USUARIO", exito=False)
             return
@@ -182,7 +269,7 @@ class DialogoPanelSuperTester(QDialog):
         lbl_tit.setStyleSheet(qss_titulo())
         titulos_box.addWidget(lbl_tit)
 
-        nombre_sup = self.super_tester.get("nombre") or self.usuario_actual
+        nombre_sup = primer_termino(self.super_tester.get("nombre") or self.usuario_actual)
         lbl_sub = QLabel(f"Usuario actual: {nombre_sup}")
         lbl_sub.setStyleSheet(f"color:{PRIMARIO}; font-size:12px; font-weight:700;")
         titulos_box.addWidget(lbl_sub)
@@ -394,12 +481,19 @@ class DialogoPanelSuperTester(QDialog):
         pc_lay.addWidget(lbl_c)
 
         self.tabla_conjuntos = QTableWidget()
-        self.tabla_conjuntos.setColumnCount(4)
+        self.tabla_conjuntos.setColumnCount(5)
         self.tabla_conjuntos.setHorizontalHeaderLabels([
-            "Nombre del Conjunto", "Creado Por", "N° de Tareas", "Fecha de Creación"
+            "Nombre del Conjunto", "Creado Por", "N° de Tareas", "Fecha de Creación", "Opciones"
         ])
-        self.tabla_conjuntos.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        header_conj = self.tabla_conjuntos.horizontalHeader()
+        header_conj.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        header_conj.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
         self.tabla_conjuntos.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.tabla_conjuntos.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.tabla_conjuntos.itemSelectionChanged.connect(self._al_seleccionar_conjunto)
+        # Filas 5 px más altas para que el botón de opciones se vea completo
+        header_v = self.tabla_conjuntos.verticalHeader()
+        header_v.setDefaultSectionSize(header_v.defaultSectionSize() + 5)
         pc_lay.addWidget(self.tabla_conjuntos)
         splitter.addWidget(panel_conjuntos)
 
@@ -409,7 +503,7 @@ class DialogoPanelSuperTester(QDialog):
         ps_lay.setContentsMargins(0, 8, 0, 0)
         ps_lay.setSpacing(6)
 
-        lbl_s = QLabel("Evaluaciones Realizadas por Usuarios")
+        lbl_s = QLabel("Pruebas Realizadas por Usuarios")
         lbl_s.setStyleSheet(qss_subtitulo())
         ps_lay.addWidget(lbl_s)
 
@@ -474,10 +568,10 @@ class DialogoPanelSuperTester(QDialog):
             self.tabla_testers.insertRow(row)
 
             fecha_c = t.get("creado_en")
-            f_creado = fecha_c.strftime("%d/%m/%Y %H:%M") if isinstance(fecha_c, datetime) else str(fecha_c or "")[:16]
+            f_creado = fecha_local_str(fecha_c)
 
             fecha_a = t.get("ultimo_acceso")
-            f_acceso = fecha_a.strftime("%d/%m/%Y %H:%M") if isinstance(fecha_a, datetime) else str(fecha_a or "")[:16]
+            f_acceso = fecha_local_str(fecha_a)
 
             rol = t.get("rol", "tester")
             es_super = (rol == "super_tester")
@@ -523,12 +617,16 @@ class DialogoPanelSuperTester(QDialog):
         self._poblar_tabla_testers(filtrados)
 
     def _poblar_tablas_pruebas(self):
-        # Tabla conjuntos
+        self._poblar_tabla_conjuntos()
+        self._poblar_tabla_sesiones()
+
+    def _poblar_tabla_conjuntos(self):
+        self.tabla_conjuntos.blockSignals(True)
         self.tabla_conjuntos.setRowCount(0)
         for row, c in enumerate(self.conjuntos_lista):
             self.tabla_conjuntos.insertRow(row)
             fecha = c.get("creado_en")
-            f_str = fecha.strftime("%d/%m/%Y %H:%M") if isinstance(fecha, datetime) else str(fecha or "")[:16]
+            f_str = fecha_local_str(fecha)
 
             valores = [
                 c.get("nombre", "Sin nombre"),
@@ -543,12 +641,46 @@ class DialogoPanelSuperTester(QDialog):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self.tabla_conjuntos.setItem(row, col, item)
 
-        # Tabla sesiones
+            # Columna Opciones: eliminar el conjunto (botón centrado en la celda)
+            btn_del = QPushButton()
+            btn_del.setIcon(qta.icon("fa5s.trash-alt", color="#FFFFFF"))
+            btn_del.setIconSize(QSize(12, 12))
+            btn_del.setToolTip("Eliminar conjunto")
+            btn_del.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+            btn_del.setStyleSheet(qss_btn_mini(C['rojo'], C['rojo']))
+            btn_del.clicked.connect(lambda _=False, conj=c: self._eliminar_conjunto_click(conj))
+            celda = QWidget()
+            celda.setStyleSheet("background: transparent;")
+            celda_lay = QHBoxLayout(celda)
+            celda_lay.setContentsMargins(0, 0, 0, 0)
+            celda_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            celda_lay.addWidget(btn_del)
+            self.tabla_conjuntos.setCellWidget(row, 4, celda)
+        self.tabla_conjuntos.blockSignals(False)
+
+    def _al_seleccionar_conjunto(self):
+        """Filtra la tabla de sesiones según el conjunto seleccionado.
+        Sin selección, muestra todas las sesiones."""
+        nombre = None
+        filas = self.tabla_conjuntos.selectionModel().selectedRows()
+        if filas:
+            item_nombre = self.tabla_conjuntos.item(filas[0].row(), 0)
+            if item_nombre:
+                nombre = item_nombre.text()
+        self._poblar_tabla_sesiones(nombre)
+
+    def _poblar_tabla_sesiones(self, filtro_conjunto: str = None):
+        sesiones = self.sesiones_lista
+        if filtro_conjunto:
+            sesiones = [
+                s for s in self.sesiones_lista
+                if str(s.get("conjunto_nombre", "—")) == filtro_conjunto
+            ]
         self.tabla_sesiones.setRowCount(0)
-        for row, s in enumerate(self.sesiones_lista):
+        for row, s in enumerate(sesiones):
             self.tabla_sesiones.insertRow(row)
             fecha = s.get("fecha")
-            f_str = fecha.strftime("%d/%m/%Y %H:%M") if isinstance(fecha, datetime) else str(fecha or "")[:16]
+            f_str = fecha_local_str(fecha)
             resumen = s.get("resumen", {})
             total_t = resumen.get("total_tareas", len(s.get("resultados", [])))
 
@@ -566,6 +698,20 @@ class DialogoPanelSuperTester(QDialog):
                 if col in (0, 4, 5):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self.tabla_sesiones.setItem(row, col, item)
+
+    def _eliminar_conjunto_click(self, conjunto: dict):
+        """Elimina un conjunto de pruebas de MongoDB previa confirmación."""
+        nombre = conjunto.get("nombre", "Sin nombre")
+        dlg = DialogoConfirmarEliminarConjunto(nombre, parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        try:
+            fitts_db.eliminar_conjunto(str(conjunto.get("_id")))
+            fitts_toast.mostrar_toast(self, f"CONJUNTO '{nombre}' ELIMINADO CON ÉXITO")
+            self._recargar_todo()
+        except Exception as exc:
+            fitts_toast.mostrar_toast(self, f"ERROR AL ELIMINAR CONJUNTO:\n{exc}", exito=False)
 
     def _abrir_crear_tester(self):
         dlg = DialogoCrearTesterModal(super_tester_actual=self.usuario_actual, parent=self)

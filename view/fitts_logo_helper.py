@@ -55,9 +55,63 @@ def obtener_pixmap_local(max_w: int = 190, max_h: int = 120) -> QPixmap | None:
     return px
 
 
+def obtener_ruta_logo_ux() -> "Path | None":
+    """Ruta del segundo logo de inicio (assets/logo/logo_ux.png)."""
+    exacto = _LOGO_DIR / "logo_ux.png"
+    return exacto if exacto.exists() else None
+
+
+def _cargar_pixmap(ruta, max_w: int, max_h: int) -> "QPixmap | None":
+    if not ruta or not ruta.exists():
+        return None
+    px = QPixmap(str(ruta))
+    if px.isNull():
+        return None
+    if max_w > 0 and max_h > 0:
+        return px.scaled(
+            max_w, max_h,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+    return px
+
+
+def obtener_pixmap_logo_ux(max_w: int = 190, max_h: int = 120) -> "QPixmap | None":
+    """Carga el segundo logo de inicio (logo_ux.png) escalado suavemente."""
+    return _cargar_pixmap(obtener_ruta_logo_ux(), max_w, max_h)
+
+
+def obtener_ruta_icono_local() -> Path | None:
+    """Busca la imagen del icono de la aplicación (assets/logo/icono.png)."""
+    exacto = _LOGO_DIR / "icono.png"
+    if exacto.exists():
+        return exacto
+    return obtener_ruta_logo_local()
+
+
+def obtener_pixmap_icono(max_w: int = 190, max_h: int = 120) -> QPixmap | None:
+    """Carga la imagen del icono (icono.png) escalada suavemente."""
+    ruta = obtener_ruta_icono_local()
+    if not ruta or not ruta.exists():
+        return None
+
+    px = QPixmap(str(ruta))
+    if px.isNull():
+        return None
+
+    if max_w > 0 and max_h > 0:
+        return px.scaled(
+            max_w,
+            max_h,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+    return px
+
+
 def obtener_icono_app(size: int = 256) -> QIcon | None:
-    """Retorna un QIcon basado en el logo local o disponible."""
-    px = obtener_pixmap_local(size, size)
+    """Retorna un QIcon basado en el icono (icono.png) o el logo local."""
+    px = obtener_pixmap_icono(size, size)
     if px and not px.isNull():
         return QIcon(px)
     return None
@@ -82,9 +136,21 @@ class LogoAsyncWorker(QThread):
             # Intentar obtener logo desde MongoDB (timeout corto de 2.5s)
             raw_bytes = fitts_db.obtener_logo_app(timeout_ms=2500)
 
+            # Mantener MongoDB sincronizado con el logo local empaquetado
+            ruta_local = obtener_ruta_logo_local()
+            if ruta_local:
+                try:
+                    with open(ruta_local, "rb") as f:
+                        bytes_local = f.read()
+                except Exception:
+                    bytes_local = None
+                if bytes_local and raw_bytes != bytes_local:
+                    ext = ruta_local.suffix.replace(".", "") or "png"
+                    fitts_db.guardar_logo_app(bytes_local, formato=ext)
+                    raw_bytes = bytes_local
+
             # Si la base de datos está conectada pero aún no tenía el logo, sembrarlo
             if not raw_bytes:
-                ruta_local = obtener_ruta_logo_local()
                 if ruta_local:
                     fitts_db.asegurar_logo_en_db(str(ruta_local))
                     raw_bytes = fitts_db.obtener_logo_app(timeout_ms=2000)

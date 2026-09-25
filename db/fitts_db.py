@@ -1,7 +1,7 @@
 import hashlib
 import secrets
 from pymongo import MongoClient, DESCENDING, IndexModel, ASCENDING
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from bson import ObjectId, Binary
 
 try:
@@ -79,6 +79,12 @@ def registrar_tester(usuario: str, contrasena: str, nombre: str = "",
     if not contrasena or len(contrasena) < 4:
         raise ValueError("La contraseña debe tener al menos 4 caracteres.")
 
+    correo_limpio = (correo or "").strip().lower()
+    if not correo_limpio:
+        raise ValueError("El correo electrónico es obligatorio.")
+    if " " in correo_limpio or "@" not in correo_limpio or correo_limpio.count("@") != 1:
+        raise ValueError("El correo electrónico debe contener el carácter @ sin espacios.")
+
     db = conectar()
     total_previo = db.testers.count_documents({})
 
@@ -91,8 +97,7 @@ def registrar_tester(usuario: str, contrasena: str, nombre: str = "",
     if db.testers.find_one({"usuario": usuario}):
         raise ValueError(f"El usuario '{usuario}' ya se encuentra registrado.")
 
-    correo_limpio = correo.strip().lower()
-    if correo_limpio and db.testers.find_one({"correo": correo_limpio}):
+    if db.testers.find_one({"correo": correo_limpio}):
         raise ValueError(f"El correo '{correo_limpio}' ya está registrado.")
 
     hash_pw, salt = _generar_hash_password(contrasena)
@@ -214,10 +219,20 @@ def listar_conjuntos_resumen() -> list:
 
 
 def login_usuario(datos: dict) -> dict:
+    edad = datos.get("edad")
+    if edad is not None:
+        try:
+            if float(edad) < 3:
+                raise ValueError("La edad del usuario debe ser de mínimo 3 años.")
+        except (TypeError, ValueError) as exc:
+            if "mínimo de 3" in str(exc):
+                raise
+            raise ValueError("La edad del usuario debe ser de mínimo 3 años.")
+
     db = conectar()
     ahora = datetime.now(timezone.utc)
     nombre = datos.get("nombre", "")
-    
+
     update_data = {k: v for k, v in datos.items() if k != "nombre"}
     update_data["ultimo_acceso"] = ahora
     
@@ -304,6 +319,16 @@ def guardar_resultado(conjunto_id: str, conjunto_nombre: str,
 def guardar_sesion_usuario(datos_usuario: dict, conjunto_id: str,
                            conjunto_nombre: str, resultados: list,
                            resumen: dict = None) -> str:
+    edad = datos_usuario.get("edad")
+    if edad is not None:
+        try:
+            if float(edad) < 3:
+                raise ValueError("La edad del usuario debe ser de mínimo 3 años.")
+        except (TypeError, ValueError) as exc:
+            if "mínimo de 3" in str(exc):
+                raise
+            raise ValueError("La edad del usuario debe ser de mínimo 3 años.")
+
     db = conectar()
     ahora = datetime.now(timezone.utc)
 
@@ -483,6 +508,13 @@ def crear_sesion_en_vivo(datos_usuario: dict | str, conjunto_id: str = None,
     ape_usuario = datos_usuario.get("apellido", datos_usuario.get("apellidos", ""))
     completo = f"{nom_usuario} {ape_usuario}".strip() or "Usuario Web"
 
+    # Dedupe: cualquier sesión anterior del mismo usuario que quedó activa
+    # por un cierre forzado se marca como completada antes de crear la nueva.
+    db.sesiones_en_vivo.update_many(
+        {"usuario": completo, "estado": {"$ne": "completada"}},
+        {"$set": {"estado": "completada", "actualizado_en": ahora}},
+    )
+
     doc = {
         "usuario": completo,
         "datos_usuario": datos_usuario,
@@ -616,6 +648,21 @@ def consultar_y_consumir_comando_tester(sesion_id: str) -> str | None:
         return None
 
 
+def actualizar_heartbeat_sesion_en_vivo(sesion_id: str) -> bool:
+    """Latido de sesión activa: refresca actualizado_en mientras la app del usuario vive."""
+    if not sesion_id:
+        return False
+    try:
+        db = conectar()
+        db.sesiones_en_vivo.update_one(
+            {"_id": ObjectId(sesion_id)},
+            {"$set": {"actualizado_en": datetime.now(timezone.utc)}}
+        )
+        return True
+    except Exception:
+        return False
+
+
 def finalizar_sesion_en_vivo(sesion_id: str) -> bool:
     """Marca la sesión en vivo como completada."""
     if not sesion_id:
@@ -633,11 +680,16 @@ def finalizar_sesion_en_vivo(sesion_id: str) -> bool:
 
 
 def listar_sesiones_en_vivo_activas() -> list:
-    """Devuelve las sesiones en vivo activas para que el tester seleccione a quién supervisar."""
+    """Devuelve las sesiones realmente en vivo para supervisión del tester.
+    Excluye completadas y zombies (sin latido en los últimos 60 s)."""
     try:
         db = conectar()
+        umbral = datetime.now(timezone.utc) - timedelta(seconds=60)
         cursor = db.sesiones_en_vivo.find(
-            {"estado": {"$ne": "completada"}}
+            {
+                "estado": {"$ne": "completada"},
+                "actualizado_en": {"$gte": umbral},
+            }
         ).sort("actualizado_en", DESCENDING).limit(20)
 
         sesiones = []

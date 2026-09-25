@@ -64,8 +64,11 @@ def main():
     if not nombre and not args.usuario:
         nombre = input("Ingrese nombre completo (opcional): ").strip()
 
-    if not correo and not args.usuario:
-        correo = input("Ingrese correo electrónico (opcional): ").strip()
+    if not correo:
+        correo = input("Ingrese correo electrónico: ").strip()
+        if not correo or "@" not in correo:
+            print("\n[ERROR] El correo electrónico es obligatorio y debe contener @.")
+            sys.exit(1)
 
     try:
         resultado = fitts_db.registrar_tester(

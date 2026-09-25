@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, QUrl, pyqtSignal, QSize
 from PyQt6.QtGui import QCursor, QFont, QColor
 from PyQt6.QtWebEngineWidgets import QWebEngineView
+from PyQt6.QtWebEngineCore import QWebEnginePage
 import qtawesome as qta
 
 import view.fitts_toast as fitts_toast
@@ -27,6 +28,43 @@ from config.theme import (
 )
 
 
+class PaginaWebBloqueada(QWebEnginePage):
+    """QWebEnginePage que bloquea la navegación libre del Usuario.
+
+    Solo se permite la URL de la tarea activa (y la inicial del conjunto).
+    Clics en enlaces, redirecciones o window.open hacia otra URL se
+    impiden silenciosamente (sin errores visibles).
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        # URL permitida actual (se actualiza con la tarea activa)
+        self.url_permitida = ""
+
+    def acceptNavigationRequest(self, url, tipo_navegacion, es_frame_principal):
+        if not es_frame_principal:
+            return True
+        destino = url.toString()
+        if not destino or destino == "about:blank":
+            return True
+        # Redirecciones del servidor (http→https, www↔sin-www, barra final):
+        # no son navegación libre del usuario, se permiten
+        _tipo_redirect = getattr(
+            QWebEnginePage.NavigationType, "NavigationTypeRedirect",
+            getattr(QWebEnginePage.NavigationType, "Redirect", None))
+        if _tipo_redirect is not None and tipo_navegacion == _tipo_redirect:
+            return True
+        permitida = (self.url_permitida or "").rstrip("/")
+        if permitida and destino.rstrip("/") == permitida:
+            return True
+        # Navegación a cualquier otra URL: bloqueada sin avisos
+        return False
+
+    def createWindow(self, tipo_ventana):
+        # window.open / target="_blank": no abrir ninguna ventana nueva
+        return None
+
+
 class FittsWebUsuarioView(QWidget):
     """
     Vista del Usuario para pruebas basadas en navegador web.
@@ -34,7 +72,6 @@ class FittsWebUsuarioView(QWidget):
     solicitar_recargar_pagina = pyqtSignal()
     solicitar_iniciar_tarea = pyqtSignal()
     solicitar_repetir_tarea = pyqtSignal()
-    solicitar_siguiente_tarea = pyqtSignal()
     solicitar_finalizar_sesion = pyqtSignal()
     solicitar_volver = pyqtSignal()
 
@@ -52,22 +89,26 @@ class FittsWebUsuarioView(QWidget):
         root_lay.setContentsMargins(0, 0, 0, 0)
         root_lay.setSpacing(0)
 
-        # 1. Navegador Web Central
+        # 1. Navegador Web (arriba; centrado en su celda si tiene tamaño fijo)
         self.web_view = QWebEngineView()
+        self.pagina_bloqueada = PaginaWebBloqueada(self.web_view)
+        self.web_view.setPage(self.pagina_bloqueada)
         self.web_view.setUrl(QUrl("about:blank"))
         root_lay.addWidget(self.web_view, 0, 0)
+        root_lay.setRowStretch(0, 1)
 
-        # 2. Panel Flotante Inferior
+        # 2. Barra de opciones DEBAJO del navegador (separada, sin rozar)
         self.barra_control = self._crear_barra_control()
-        root_lay.addWidget(self.barra_control, 0, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter)
+        root_lay.addWidget(self.barra_control, 1, 0)
 
     def _crear_barra_control(self) -> QWidget:
+        """Barra de opciones: va como fila propia debajo del navegador."""
         container = QWidget()
         container.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         container.setStyleSheet("background: transparent;")
-        
+
         lay_container = QVBoxLayout(container)
-        lay_container.setContentsMargins(0, 0, 0, 24)
+        lay_container.setContentsMargins(0, 12, 0, 24)
 
         panel = QFrame()
         panel.setFixedHeight(64)
@@ -108,7 +149,7 @@ class FittsWebUsuarioView(QWidget):
         """)
         lay.addWidget(self.badge_estado)
 
-        # Botón Recargar Página (al lado izquierdo de Iniciar Tarea)
+        # Botón Recargar Página (antes de Iniciar Tarea)
         self.btn_recargar = QPushButton(" Recargar página")
         self.btn_recargar.setIcon(qta.icon("fa5s.sync-alt", color=TEXTO))
         self.btn_recargar.setIconSize(QSize(14, 14))
@@ -117,7 +158,7 @@ class FittsWebUsuarioView(QWidget):
         self.btn_recargar.clicked.connect(self.solicitar_recargar_pagina.emit)
         lay.addWidget(self.btn_recargar)
 
-        # Botones de Acción (Iniciar, Repetir, Siguiente)
+        # Botones de Acción (Iniciar, Repetir)
         self.btn_iniciar = QPushButton(" Iniciar Tarea (5s)")
         self.btn_iniciar.setIcon(qta.icon("fa5s.play", color="#FFFFFF"))
         self.btn_iniciar.setIconSize(QSize(14, 14))
@@ -135,35 +176,8 @@ class FittsWebUsuarioView(QWidget):
         self.btn_repetir.clicked.connect(self.solicitar_repetir_tarea.emit)
         lay.addWidget(self.btn_repetir)
 
-        self.btn_siguiente = QPushButton(" Siguiente Tarea")
-        self.btn_siguiente.setIcon(qta.icon("fa5s.arrow-right", color="#FFFFFF"))
-        self.btn_siguiente.setIconSize(QSize(14, 14))
-        self.btn_siguiente.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_siguiente.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {EXITO};
-                color: #FFFFFF;
-                border: 3px solid {EXITO};
-                border-radius: 8px;
-                padding: 10px 20px;
-                font-size: 13px;
-                font-weight: 700;
-            }}
-            QPushButton:hover {{
-                background-color: #0B5C30;
-                border-color: #0B5C30;
-            }}
-            QPushButton:disabled {{
-                background-color: #E5E7EB;
-                color: #9CA3AF;
-                border-color: #E5E7EB;
-            }}
-        """)
-        self.btn_siguiente.setEnabled(False)
-        self.btn_siguiente.clicked.connect(self.solicitar_siguiente_tarea.emit)
-        lay.addWidget(self.btn_siguiente)
-
-        lay_container.addWidget(panel)
+        # Centrar la "píldora" horizontalmente dentro de la fila inferior
+        lay_container.addWidget(panel, alignment=Qt.AlignmentFlag.AlignHCenter)
         return container
 
     # Actualizadores de interfaz
@@ -200,13 +214,11 @@ class FittsWebUsuarioView(QWidget):
         self.btn_iniciar.setEnabled(False)
         self.btn_recargar.setEnabled(True)
         self.btn_repetir.setEnabled(True)
-        self.btn_siguiente.setEnabled(True)
 
     def reset_botones_nueva_tarea(self):
         self.btn_iniciar.setEnabled(True)
         self.btn_recargar.setEnabled(True)
         self.btn_repetir.setEnabled(False)
-        self.btn_siguiente.setEnabled(False)
         self.badge_estado.setText("ESPERANDO INICIO")
         self.badge_estado.setStyleSheet(f"""
             QLabel {{
@@ -224,8 +236,7 @@ class FittsWebUsuarioView(QWidget):
         self.btn_iniciar.setEnabled(False)
         self.btn_recargar.setEnabled(False)
         self.btn_repetir.setEnabled(False)
-        self.btn_siguiente.setEnabled(False)
-        self.badge_estado.setText("OBJETIVO LOGRADO — ESPERANDO AL EVALUADOR...")
+        self.badge_estado.setText("ESPERANDO AL EVALUADOR")
         self.badge_estado.setStyleSheet(f"""
             QLabel {{
                 background-color: {FONDO};
@@ -245,10 +256,6 @@ class FittsWebUsuarioView(QWidget):
     @property
     def btn_repetir_tarea(self):
         return self.btn_repetir
-
-    @property
-    def btn_siguiente_tarea(self):
-        return self.btn_siguiente
 
 
 class DialogoAvisoTesterObjetivo(QDialog):
@@ -282,6 +289,7 @@ class DialogoAvisoTesterObjetivo(QDialog):
             if len(args) > 7: clics = args[7]
 
         # Parámetros adicionales por kwargs
+        if "tarea" in kwargs: tarea = kwargs["tarea"]
         if "num_tarea" in kwargs: num_tarea = kwargs["num_tarea"]
         if "total_tareas" in kwargs: total_tareas = kwargs["total_tareas"]
         if "mt_real" in kwargs: mt_real = kwargs["mt_real"]

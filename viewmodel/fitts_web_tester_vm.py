@@ -12,6 +12,7 @@ from PyQt6.QtCore import QTimer
 import json
 import os
 import threading
+from datetime import datetime
 from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, QUrl, Qt
 from PyQt6.QtWidgets import QApplication, QFileDialog, QInputDialog, QDialog
 from PyQt6.QtWebChannel import QWebChannel
@@ -19,6 +20,7 @@ import qtawesome as qta
 
 from config.theme import TEXTO
 from model.fitts_model import dist, w_menor, calc_ID, calc_MT, FittsModel
+from model.fitts_validadores import primer_termino, validar_url, mensaje_error_url, quitar_barra_final
 from model.fitts_web_scripts import QWEBCHANNEL_JS, JS_TESTER_INSPECTOR
 import view.fitts_toast as fitts_toast
 
@@ -85,6 +87,11 @@ class FittsWebTesterViewModel(QObject):
         # Supervisión remota en vivo de sesiones de usuarios
         self._sesion_supervisada_id = None
         self._alerta_tester_abierta = False
+        # Marca del último evento de objetivo ya atendido (evita reabrir el
+        # diálogo mientras el usuario aún no consume el comando enviado)
+        self._ultimo_evento_atendido = None
+        # Fallos consecutivos de lectura (red/Mongo): solo detener al 3°
+        self._fallos_poll_supervision = 0
         self._timer_supervision = QTimer(self)
         self._timer_supervision.setInterval(400)
         self._timer_supervision.timeout.connect(self._poll_supervision_en_vivo)
@@ -107,9 +114,9 @@ class FittsWebTesterViewModel(QObject):
         if hasattr(self.view, "configurar_sesion_tester"):
             self.view.configurar_sesion_tester(self.datos_tester)
 
-        # Los botones de definir objetivo y posición inicial no se muestran hasta registrar o importar
+        # Los botones de definir objetivo y posición inicial permanecen siempre visibles
         if hasattr(self.view, "mostrar_herramientas_definicion"):
-            self.view.mostrar_herramientas_definicion(False)
+            self.view.mostrar_herramientas_definicion(True)
 
         # El menú de inicio (registrar/importar) ya no es obligatorio al entrar.
         # Si no hay URL cargada, se navega por defecto a Google para que el navegador esté listo.
@@ -210,13 +217,33 @@ class FittsWebTesterViewModel(QObject):
             self.view.solicitar_menu_inicio.connect(lambda: self._mostrar_dialogo_inicio(forzar_salida_al_cerrar=False))
         if hasattr(self.view, "solicitar_supervisar_en_vivo"):
             self.view.solicitar_supervisar_en_vivo.connect(self._toggle_supervision_en_vivo)
+        if hasattr(self.view, "solicitar_recargar_pagina"):
+            self.view.solicitar_recargar_pagina.connect(self._recargar_pagina)
         self.view.solicitar_volver.connect(self._volver_al_inicio)
 
+    def _recargar_pagina(self):
+        """Recarga la vista actual del navegador del tester sin tocar tareas,
+        objetivos registrados ni configuración guardada."""
+        self.view.web_view.reload()
+        fitts_toast.mostrar_toast(self.view, "PÁGINA RECARGADA")
+
     def _navegar_a_url(self, url: str):
-        if not url: return
-        if not (url.startswith("http://") or url.startswith("https://") or url.startswith("file://")):
+        if not url:
+            return
+        url = url.strip()
+        if url == "about:blank" or url.startswith("file://"):
+            self.view.web_view.setUrl(QUrl(url))
+            return
+        # Solo se valida el texto sin esquema que el tester escribió a mano:
+        # una vez que ya trae http(s):// se respeta tal cual (puede ser una
+        # intranet o localhost). Evita que 'hola mundo' navegue a basura.
+        prefijado = not (url.startswith("http://") or url.startswith("https://"))
+        if prefijado:
             url = "https://" + url
-        self.view.web_view.setUrl(QUrl(url))
+            if not validar_url(url):
+                fitts_toast.mostrar_toast(self.view, mensaje_error_url(), exito=False)
+                return
+        self.view.web_view.setUrl(QUrl(quitar_barra_final(url)))
 
     def _on_url_cambiada(self, qurl: QUrl):
         nueva_url = qurl.toString()
@@ -309,15 +336,12 @@ class FittsWebTesterViewModel(QObject):
     def _on_elemento_seleccionado(self, datos: dict):
         self.elemento_activo = datos
 
-        # Sugerir nombre y descripción por defecto basados en el elemento
-        texto_elem = datos.get("text", "").strip()
-        tag = datos.get("tag", "").lower()
-        if texto_elem:
-            nombre_sug = f"Clic en {tag} '{texto_elem[:20]}'"
-            desc_sug = f"Localiza y presiona '{texto_elem}'"
-        else:
-            nombre_sug = f"Clic en {tag} ({datos.get('id') or datos.get('classes') or 'elemento'})"
-            desc_sug = f"Haz clic sobre el {tag} resaltado"
+        # Sugerir nombre y descripción por defecto basados en el elemento.
+        # El texto visible solo muestra "Clic en <nombreDeEtiqueta>"; la
+        # metadata técnica (selector, id, clases) se conserva aparte.
+        tag = (datos.get("tag") or "elemento").lower()
+        nombre_sug = f"Clic en {tag}"
+        desc_sug = f"Haz clic sobre el {tag} resaltado"
 
         if not self.view.inp_tarea_nom.text().strip():
             self.view.inp_tarea_nom.setText(nombre_sug)
@@ -381,18 +405,29 @@ class FittsWebTesterViewModel(QObject):
             fitts_toast.mostrar_toast(self.view, "DEBES SELECCIONAR UN ELEMENTO OBJETIVO (DOM)", exito=False)
             return
 
-        view_size = self.view.web_view.size()
-        
         if not self.punto_inicio:
-            # Si no marcó inicio, usar el centro inferior del viewport como punto por defecto
-            self.punto_inicio = (view_size.width() // 2, view_size.height() - 40)
-            self.punto_inicio_pagina = self.punto_inicio
-            self._calcular_metricas()
+            fitts_toast.mostrar_toast(self.view, "DEBES FIJAR LA POSICIÓN INICIAL DE LA PRUEBA", exito=False)
+            return
 
-        nombre = self.view.inp_tarea_nom.text().strip() or f"Tarea Web {len(self.tareas) + 1}"
+        view_size = self.view.web_view.size()
+
+        nombre_manual = self.view.inp_tarea_nom.text().strip()
+        if len(nombre_manual) > 255:
+            fitts_toast.mostrar_toast(self.view, "EL NOMBRE DE LA TAREA NO DEBE SUPERAR LOS 255 CARACTERES", exito=False)
+            return
+        nombre = nombre_manual or f"Tarea Web {len(self.tareas) + 1}"
         descripcion = ""
 
-        url_actual = self.view.web_view.url().toString()
+        url_actual = ""
+        if hasattr(self.view, "inp_url"):
+            url_actual = self.view.inp_url.text().strip()
+        if not url_actual or url_actual == "about:blank":
+            url_actual = self.view.web_view.url().toString()
+        if url_actual:
+            url_actual = quitar_barra_final(url_actual)
+        if url_actual and url_actual != "about:blank" and not validar_url(url_actual):
+            fitts_toast.mostrar_toast(self.view, mensaje_error_url(), exito=False)
+            return
 
         ini_px, ini_py = getattr(self, "punto_inicio_pagina", self.punto_inicio)
         elem_px = self.elemento_activo.get("page_x", self.elemento_activo.get("x", 0))
@@ -514,6 +549,13 @@ class FittsWebTesterViewModel(QObject):
             self.elemento_activo["height"] = res.get("targetH", self.elemento_activo.get("height"))
 
     def _exportar_y_guardar(self):
+        # Exigir registro de la prueba antes de exportar
+        if not self.nombre_conjunto:
+            fitts_toast.mostrar_toast(
+                self.view, "DEBES REGISTRAR LA PRUEBA ANTES DE EXPORTAR", exito=False)
+            if not self._flujo_registrar_prueba():
+                return
+
         if not self.tareas:
             fitts_toast.mostrar_toast(self.view, "EL CONJUNTO NO TIENE TAREAS PARA GUARDAR", exito=False)
             return
@@ -568,7 +610,7 @@ class FittsWebTesterViewModel(QObject):
         self._restaurar_boton_anadir()
         self.view.actualizar_metricas_fitts(0, 0, 0, 0)
         if hasattr(self.view, "mostrar_herramientas_definicion"):
-            self.view.mostrar_herramientas_definicion(False)
+            self.view.mostrar_herramientas_definicion(True)
         self._navegar_a_url("about:blank")
 
     def _abrir_historial_resultados(self):
@@ -621,6 +663,8 @@ class FittsWebTesterViewModel(QObject):
         self._timer_supervision.stop()
         self._sesion_supervisada_id = None
         self._alerta_tester_abierta = False
+        self._ultimo_evento_atendido = None
+        self._fallos_poll_supervision = 0
         if hasattr(self.view, "btn_supervisar"):
             self.view.btn_supervisar.setText(" Supervisar en Vivo")
             self.view.btn_supervisar.setIcon(qta.icon("fa5s.satellite-dish", color=TEXTO))
@@ -649,9 +693,21 @@ class FittsWebTesterViewModel(QObject):
         if len(activas) == 1:
             sesion_elegida = activas[0]
         else:
+            # Etiqueta: "{primer_termino(usuario)} - {conjunto_nombre}".
+            # Con etiquetas repetidas se añade el sufijo corto del ID.
+            partes = []
+            conteo = {}
+            for s in activas:
+                base = (
+                    f"{primer_termino(s.get('usuario', 'Usuario'))} - "
+                    f"{s.get('conjunto_nombre') or s.get('conjunto', 'Prueba')}"
+                )
+                sid = str(s.get("sesion_id") or s.get("_id", ""))
+                partes.append((base, sid))
+                conteo[base] = conteo.get(base, 0) + 1
             opciones = [
-                f"{s.get('usuario', 'Usuario')} - {s.get('conjunto_nombre') or s.get('conjunto', 'Prueba')} ({str(s.get('sesion_id') or s.get('_id', ''))[-6:]})"
-                for s in activas
+                f"{base} (-{sid[-6:]})" if conteo[base] > 1 else base
+                for base, sid in partes
             ]
             item, ok = QInputDialog.getItem(
                 self.view,
@@ -667,6 +723,8 @@ class FittsWebTesterViewModel(QObject):
             sesion_elegida = activas[idx]
 
         self._sesion_supervisada_id = str(sesion_elegida.get("sesion_id") or sesion_elegida.get("_id"))
+        self._ultimo_evento_atendido = None
+        self._fallos_poll_supervision = 0
         usuario_nom = sesion_elegida.get("usuario", "Usuario")
         if hasattr(self.view, "btn_supervisar"):
             self.view.btn_supervisar.setText(f" Supervisando: {usuario_nom}")
@@ -685,13 +743,45 @@ class FittsWebTesterViewModel(QObject):
             print("[Supervisión] Error consultando estado:", e)
             return
 
-        if not doc or doc.get("estado") == "finalizada":
+        # Documento ausente o red caída: NO detener al primer fallo (un corte
+        # transitorio de Atlas no debe matar la supervisión). Detener solo tras
+        # 3 lecturas fallidas consecutivas (~1.2 s sin respuesta).
+        if doc is None:
+            self._fallos_poll_supervision += 1
+            if self._fallos_poll_supervision >= 3:
+                self._detener_supervision_en_vivo()
+            return
+        self._fallos_poll_supervision = 0
+
+        # La sesión terminó si el estado ya no es en_curso/esperando_aprobacion
+        # (p.ej. "completada" al cerrar o finalizar el usuario). Auto-detener
+        # como el stop manual.
+        estado = doc.get("estado")
+        if estado not in ("en_curso", "esperando_aprobacion"):
             self._detener_supervision_en_vivo()
-            fitts_toast.mostrar_toast(self.view, "LA SESIÓN EN VIVO HA FINALIZADO")
             return
 
-        if doc.get("estado") == "esperando_aprobacion":
+        # Sesión abandonada: sigue "en_curso" pero el latido supera 60 s
+        # (el usuario cerró a la fuerza o la app murió).
+        actualizado = doc.get("actualizado_en")
+        if isinstance(actualizado, datetime):
+            from datetime import timezone
+            if actualizado.tzinfo is None:
+                actualizado = actualizado.replace(tzinfo=timezone.utc)
+            if (datetime.now(timezone.utc) - actualizado).total_seconds() > 60:
+                self._detener_supervision_en_vivo()
+                return
+
+        if estado == "esperando_aprobacion":
             evento = doc.get("ultimo_evento") or {}
+            # Evita reabrir el diálogo mientras el usuario aún no consume el
+            # comando ya enviado para ESTE evento (carrera 350 ms vs 400 ms).
+            marca = evento.get("timestamp") or str(actualizado)
+            if marca and marca == self._ultimo_evento_atendido:
+                return
+            self._ultimo_evento_atendido = marca
+
+            print(f"[Supervisión] Objetivo detectado en sesión {self._sesion_supervisada_id}: abriendo diálogo de aprobación")
             self._alerta_tester_abierta = True
             try:
                 from view.fitts_web_usuario_view import DialogoAvisoTesterObjetivo
@@ -705,6 +795,7 @@ class FittsWebTesterViewModel(QObject):
                     fitts_toast.mostrar_toast(self.view, "ORDEN ENVIADA: APROBAR Y CONTINUAR")
             except Exception as ex:
                 print("[Supervisión] Error mostrando aviso modal:", ex)
+                self._ultimo_evento_atendido = None  # permitir reintento
             finally:
                 self._alerta_tester_abierta = False
 
