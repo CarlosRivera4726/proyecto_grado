@@ -96,6 +96,128 @@ class TestFittsWeb(unittest.TestCase):
         self.assertIn("window.fittsStartTask = function(initialClicks)", JS_USUARIO_RUNNER)
         self.assertIn("typeof initialClicks === 'number'", JS_USUARIO_RUNNER)
 
+    def test_navegacion_bloqueada_en_modo_medicion(self):
+        """EN MEDICIÓN el usuario jamás sale de la web de la tarea: se bloquea
+        cualquier URL distinta (enlaces, redirecciones, formularios) y se
+        permiten iframes, about:blank y la misma página por cualquier vía."""
+        try:
+            from view.fitts_web_usuario_view import _navegacion_permitida
+            from view.fitts_web_usuario_view import _destino_normalizado
+        except ImportError:
+            self.skipTest("QtWebEngine no disponible en este entorno")
+        self.assertEqual(_destino_normalizado("https://a.com/"), "https://a.com")
+        self.assertEqual(_destino_normalizado("https://a.com/#sec"), "https://a.com")
+        base = "https://tienda.example/pagina"
+
+        f = lambda d, r=False, modo=True, reload_=False, bck=False, pr=False: _navegacion_permitida(
+            d, base, es_frame_principal=True, es_redirect=r,
+            es_reload=reload_, es_back_forward=bck, modo_medicion=modo,
+            permitir_redirects=pr)
+
+        # Igual destino (con barra final o fragmento) -> permitido
+        self.assertTrue(f("https://tienda.example/pagina/"))
+        self.assertTrue(f("https://tienda.example/pagina#top"))
+        # Cualquier otra página -> BLOQUEADO, incluso si es redirect
+        self.assertFalse(f("https://tienda.example/otra", r=True))
+        self.assertFalse(f("https://otra.com/x", r=False))
+        self.assertFalse(f("https://otra.com/x", r=True))
+        # Recargar o volver durante la medición -> BLOQUEADO
+        self.assertFalse(f("https://tienda.example/pagina", reload_=True))
+        self.assertFalse(f("https://tienda.example/pagina", bck=True))
+        # about:blank e iframes pasan
+        self.assertTrue(f("about:blank"))
+        self.assertTrue(_navegacion_permitida(
+            "https://ads.example/1", base, es_frame_principal=False,
+            es_redirect=False, es_reload=False, es_back_forward=False,
+            modo_medicion=True, permitir_redirects=False))
+
+        # Redirecciones: SOLO durante la ventana de carga inicial de la tarea.
+        # Fuera (con y sin medición) a otra URL NUNCA pasan.
+        self.assertTrue(_navegacion_permitida(
+            "https://tienda2.example/", base, es_frame_principal=True,
+            es_redirect=True, es_reload=False, es_back_forward=False,
+            modo_medicion=False, permitir_redirects=True))
+        self.assertFalse(_navegacion_permitida(
+            "https://tienda2.example/", base, es_frame_principal=True,
+            es_redirect=True, es_reload=False, es_back_forward=False,
+            modo_medicion=False, permitir_redirects=False))
+        self.assertFalse(_navegacion_permitida(
+            "https://tienda2.example/", base, es_frame_principal=True,
+            es_redirect=True, es_reload=False, es_back_forward=False,
+            modo_medicion=True, permitir_redirects=False))
+        self.assertFalse(_navegacion_permitida(
+            "https://tienda2.example/", base, es_frame_principal=True,
+            es_redirect=False, es_reload=False, es_back_forward=False,
+            modo_medicion=False, permitir_redirects=True))
+        # Misma URL fuera de medición -> permitido (recarga de página normal)
+        self.assertTrue(_navegacion_permitida(
+            "https://tienda.example/pagina", base, es_frame_principal=True,
+            es_redirect=False, es_reload=True, es_back_forward=False,
+            modo_medicion=False, permitir_redirects=False))
+        # Iframe también pasa fuera de medición
+        self.assertTrue(_navegacion_permitida(
+            "https://any.example/x", base, es_frame_principal=False,
+            es_redirect=False, es_reload=False, es_back_forward=False,
+            modo_medicion=False, permitir_redirects=False))
+
+    def test_clic_no_objetivo_reespuesta_sondeo_multiples_clics(self):
+        """El poll se detiene al consumir CADA clic; tras un clic NO-objetivo
+        debe reiniciarse, o el clic ganador posterior jamás se detecta."""
+        from unittest.mock import MagicMock
+        from viewmodel.fitts_web_usuario_vm import FittsWebUsuarioViewModel
+
+        vm = FittsWebUsuarioViewModel.__new__(FittsWebUsuarioViewModel)
+        vm._tarea_activa = True
+        vm._clics_tarea_actual = 0
+        vm._poll_timer = MagicMock()
+        vm.view = MagicMock()
+        vm.tareas = [{"url": "https://x.com"}]
+        vm.idx_actual = 0
+
+        vm._on_clic_usuario({
+            "hit": False, "click_count": 4, "duration_ms": 300.0,
+            "trajectory": [], "target_found": True,
+        })
+        self.assertEqual(vm._clics_tarea_actual, 4)
+        # El sondeo se reanuda: próximo clic (el ganador) sí será consumido
+        vm._poll_timer.start.assert_called_once_with(50)
+        self.assertTrue(vm._tarea_activa)
+
+        vm._comenzar_validacion_hit = MagicMock()
+        vm._iniciar_captura_completa = MagicMock()
+        vm._on_clic_usuario({
+            "hit": True, "click_count": 5, "duration_ms": 400.0,
+            "trajectory": [], "target_found": True,
+        })
+        self.assertFalse(vm._tarea_activa)
+        vm._poll_timer.stop.assert_called_once()
+        vm._comenzar_validacion_hit.assert_called_once()
+        vm._iniciar_captura_completa.assert_called_with(vm.tareas[0], 400.0, hit=True)
+
+    def test_vm_activa_bloqueo_estricto_y_lo_libera(self):
+        """El VM activa modo_medicion al iniciar tarea y lo libera al finalizar."""
+        from unittest.mock import MagicMock
+        try:
+            from viewmodel.fitts_web_usuario_vm import FittsWebUsuarioViewModel
+        except ImportError:
+            self.skipTest("ViewModel no importable")
+        vm = FittsWebUsuarioViewModel.__new__(FittsWebUsuarioViewModel)
+        mock_page = MagicMock()
+        vm.view = MagicMock()
+        vm.view.web_view.page.return_value = mock_page
+
+        vm._set_modo_medicion(True)
+        self.assertTrue(mock_page.modo_medicion)
+        vm._set_modo_medicion(False)
+        self.assertFalse(mock_page.modo_medicion)
+
+    def test_js_bloquea_navegacion_durante_countdown(self):
+        """Durante el countdown (scroll bloqueado) NINGÚN enlace o botón de
+        envío debe navegar: la protección cubre a[href], area y submits."""
+        self.assertIn("closest('a[href], area[href]')", JS_USUARIO_RUNNER)
+        self.assertIn("button[type=submit]", JS_USUARIO_RUNNER)
+        self.assertIn("__fittsScrollLocked", JS_USUARIO_RUNNER)
+
     def test_dialogo_aviso_tester_existencia_y_opciones(self):
         """Verifica que DialogoAvisoTesterObjetivo esté disponible con las acciones requeridas."""
         from PyQt6.QtWidgets import QApplication
@@ -481,6 +603,69 @@ class TestFittsWeb(unittest.TestCase):
             mock_view.web_view.setFixedSize.assert_not_called()
             mock_view.web_view.resize.assert_not_called()
             mock_view.web_view.grab.assert_called()
+
+        vm._timer_poll_comando.stop()
+
+    def test_captura_usa_vista_oculta_para_pagina_completa(self):
+        """Con heatmap disponible, la captura delega en la vista oculta de
+        página completa (docW x docH del canvas) y NUNCA redimensiona la web
+        visible; la imagen resultante alimenta el reporte con la web entera."""
+        from unittest.mock import MagicMock, patch, ANY
+        from PyQt6.QtCore import QObject
+        from PyQt6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+
+        from viewmodel.fitts_web_usuario_vm import FittsWebUsuarioViewModel
+
+        mock_view = MagicMock()
+        dummy_page = QObject()
+        dummy_page.setWebChannel = MagicMock()
+        dummy_page.runJavaScript = MagicMock()
+        mock_view.web_view.page.return_value = dummy_page
+        mock_view.web_view.url.return_value.toString.return_value = "about:blank"
+
+        vm = FittsWebUsuarioViewModel(mock_view)
+        vm.tareas = [
+            {"nombre": "Tarea 1", "url": "https://test.com", "mt_teorico": 500},
+        ]
+        vm.idx_actual = 0
+        vm.sesion_en_vivo_id = "sid-999"
+
+        with patch("view.fitts_toast.mostrar_toast"), \
+             patch("db.fitts_db.notificar_objetivo_en_vivo", return_value=True) as mock_notif, \
+             patch("db.fitts_db.consultar_estado_sesion_en_vivo",
+                   return_value={"id": "sid-999", "supervisada_por": True}), \
+             patch("db.fitts_db.consultar_y_consumir_comando_tester", return_value=None), \
+             patch("viewmodel.fitts_web_usuario_vm.QTimer") as mock_qtimer, \
+             patch("view.fitts_web_usuario_view.DialogoEsperaValidacionTester"):
+            mock_qtimer.singleShot.side_effect = lambda _ms, cb: cb()
+
+            vm._comenzar_validacion_hit()
+            with patch.object(
+                    vm, "_capturar_pagina_completa",
+                    side_effect=lambda url, w, h, cb: cb(vm.view.web_view.grab())) as mock_snap:
+                vm._iniciar_captura_completa(vm.tareas[0], 450.0, True)
+                args, _ = dummy_page.runJavaScript.call_args
+                on_prepared = args[1]
+                on_prepared({
+                    "trajectory": [(0, 0), (5, 5)],
+                    "click_count": 1,
+                    "heatmap_res": {
+                        "heatmap_data": "data:image/png;base64,AAAA",
+                        "docW": 800,
+                        "docH": 1200,
+                    },
+                })
+
+                mock_snap.assert_called_once()
+                url_arg, w_arg, h_arg, _cb = mock_snap.call_args[0]
+                self.assertEqual(url_arg, "https://test.com")
+                self.assertEqual(w_arg, 800)
+                self.assertEqual(h_arg, 1200)
+                self.assertIn(ANY, mock_snap.call_args[0])
+                self.assertTrue(vm._timer_poll_comando.isActive())
+            mock_notif.assert_called_once()
+            mock_view.web_view.setFixedSize.assert_not_called()
 
         vm._timer_poll_comando.stop()
 

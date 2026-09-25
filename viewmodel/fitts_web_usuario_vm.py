@@ -283,6 +283,9 @@ class FittsWebUsuarioViewModel(QObject):
         self._tarea_activa = False
         self._detener_manual = False
         self.view.reset_botones_nueva_tarea()
+        # La recarga también puede redirigir del servidor: se abre la ventana
+        # de redirects y se cierra al completarse la carga.
+        self._set_permitir_redirects(True)
         self.view.web_view.reload()
         fitts_toast.mostrar_toast(self.view, "PÁGINA RECARGADA")
 
@@ -307,6 +310,22 @@ class FittsWebUsuarioViewModel(QObject):
         if pagina is not None and hasattr(pagina, "url_permitida"):
             pagina.url_permitida = url
 
+    def _set_modo_medicion(self, activo: bool):
+        """Activa/desactiva el bloqueo ESTRICTO de navegación. Durante el
+        countdown y la medición el usuario no debe salir de la web de la tarea
+        por ningún medio (enlace, redirección JS, formulario)."""
+        pagina = self.view.web_view.page()
+        if pagina is not None and hasattr(pagina, "modo_medicion"):
+            pagina.modo_medicion = bool(activo)
+
+    def _set_permitir_redirects(self, activo: bool):
+        """Abre/cierra la única ventana en que el bloqueo tolera redirecciones
+        de servidor: la carga inicial de una tarea (http→https, www, login).
+        Fuera de esa ventana ninguna redirección pasa, no importa el modo."""
+        pagina = self.view.web_view.page()
+        if pagina is not None and hasattr(pagina, "permitir_redirects"):
+            pagina.permitir_redirects = bool(activo)
+
     def _cargar_tarea_actual(self):
         if self.idx_actual >= len(self.tareas):
             self._finalizar_sesion()
@@ -316,6 +335,8 @@ class FittsWebUsuarioViewModel(QObject):
         tarea = self.tareas[self.idx_actual]
         url = self._url_efectiva(tarea.get("url", "about:blank"))
         self._establecer_url_permitida(url)
+        # Ventana de redirects SOLO para este primer load de la tarea.
+        self._set_permitir_redirects(True)
 
         # Actualizar textos de la barra de control
         self.view.set_info_tarea(
@@ -335,6 +356,10 @@ class FittsWebUsuarioViewModel(QObject):
             self.view.web_view.setUrl(QUrl(url))
 
     def _on_pagina_cargada(self, ok: bool):
+        # La ventana de redirects de la tarea terminó: a partir de aquí el
+        # bloqueo es total (misma URL o nada).
+        self._set_permitir_redirects(False)
+
         if not ok:
             self._bloquear_scroll(False)
             fitts_toast.mostrar_toast(self.view, "ERROR AL CARGAR LA PÁGINA DE LA TAREA", exito=False)
@@ -439,6 +464,9 @@ class FittsWebUsuarioViewModel(QObject):
         if self._tarea_activa:
             return
 
+        # Bloqueo estricto de navegación desde el countdown: el usuario no
+        # debe salir de la web de la tarea por ningún clic/redirección.
+        self._set_modo_medicion(True)
         self._conteo_segundos = 5
         # Reproducir la posición guardada por el tester: mismo scroll y mismo
         # punto de inicio en pantalla, tal como se dejó al guardar la tarea.
@@ -541,7 +569,11 @@ class FittsWebUsuarioViewModel(QObject):
             tarea = self.tareas[self.idx_actual]
             self._iniciar_captura_completa(tarea, duracion_ms, hit=True)
         else:
-            # Clic fuera del objetivo: acumular contador en silencio sin avisos que distraigan al usuario
+            # Clic fuera del objetivo: acumular contador en silencio sin avisos
+            # que distraigan al usuario. IMPORTANTE: _on_poll_click_resultado
+            # detuvo el poll al consumir el clic; hay que REINICIARLO o tras
+            # el primer clic no-objetivo ya no se detectaría el clic ganador.
+            self._poll_timer.start(50)
             print(f"[FittsWebUsuario] Clic NO objetivo registrado (clics={clics}, t={duracion_ms:.0f}ms)")
 
     def _on_usuario_detiene(self):
@@ -637,14 +669,14 @@ class FittsWebUsuarioViewModel(QObject):
                 self._finalizar_sesion()
 
     def _iniciar_captura_completa(self, tarea, duracion_ms, hit):
-        # Captura SIN alterar la página: ni se redimensiona web_view ni se
-        # mueve el scroll. El heatmap (canvas de página completa en CSS px,
-        # coordenadas de documento) se compone recortado a la región visible
-        # en el instante del grab. La web del usuario jamás cambia de tamaño,
-        # resolución ni posición por la captura.
+        # La web del usuario JAMÁS cambia de tamaño, resolución ni scroll por
+        # la captura. El informe necesita la página COMPLETA + heatmap completo
+        # (recorrido del usuario sobre toda la web): por eso la imagen se
+        # genera en una VISTA OCULTA aparte (mismo perfil/cookies), dimensionada
+        # a las medidas del documento (docW x docH en CSS px, las mismas del
+        # canvas del heatmap), mientras la vista visible permanece intacta.
         js_prepare = JS_HEATMAPPER + """
         \n(function(){
-            var saved = { x: window.scrollX || 0, y: window.scrollY || 0 };
             var res = null;
             if (window.fittsGenerateHeatmapper) {
                 try { res = window.fittsGenerateHeatmapper(); } catch(e) { console.error(e); }
@@ -652,8 +684,7 @@ class FittsWebUsuarioViewModel(QObject):
             return {
                 trajectory: window.__fittsTrajectory || [],
                 click_count: window.__fittsTotalClicks || 0,
-                heatmap_res: res,
-                saved_scroll: saved
+                heatmap_res: res
             };
         })();
         """
@@ -667,50 +698,20 @@ class FittsWebUsuarioViewModel(QObject):
             tray = res.get('trajectory', [])
             clics = res.get('click_count', getattr(self, '_clics_tarea_actual', 0))
             heatmap_data = None
-            saved_scroll = res.get('saved_scroll')
+            doc_w = 0
+            doc_h = 0
             hm_res = res.get('heatmap_res')
             if isinstance(hm_res, dict):
                 heatmap_data = hm_res.get('heatmap_data')
+                doc_w = int(hm_res.get('docW', 0) or 0)
+                doc_h = int(hm_res.get('docH', 0) or 0)
             elif isinstance(hm_res, str):
                 heatmap_data = hm_res
 
-            # Región visible del documento sobre la que captura el grab:
-            # vista desde el MAIN frame principal (sin zoom): el viewport del
-            # web_view coincide con el área visible de la página.
-            sx = 0
-            sy = 0
-            vw = 0
-            vh = 0
-            try:
-                vw = int(self.view.web_view.width())
-            except (TypeError, ValueError):
-                vw = 0
-            try:
-                vh = int(self.view.web_view.height())
-            except (TypeError, ValueError):
-                vh = 0
-            if isinstance(saved_scroll, dict):
-                sx = max(0, int(saved_scroll.get('x', 0) or 0))
-                sy = max(0, int(saved_scroll.get('y', 0) or 0))
-            crop = (sx, sy, vw, vh) if (vw > 0 and vh > 0) else None
-
-            def do_grab_and_finish():
-                try:
-                    full_pixmap = self.view.web_view.grab()
-                except Exception as exc:
-                    print("[FittsWebUsuario] Error en grab() de captura:", exc)
-                    fitts_toast.mostrar_toast(
-                        self.view,
-                        "AVISO TÉCNICO: FALLÓ LA CAPTURA DE PANTALLA; SE CONTINÚA SIN IMAGEN",
-                        exito=False)
-                    full_pixmap = None
-
-                # NO se redimensiona ni re-posiciona nada: la página queda
-                # exactamente como estaba, sin parpadeos ni saltos.
-
+            def _cerrar(pm):
                 try:
                     self._finalizar_tarea_con_captura(
-                        tarea, duracion_ms, hit, full_pixmap, tray, clics, heatmap_data, crop)
+                        tarea, duracion_ms, hit, pm, tray, clics, heatmap_data)
                 except Exception as exc:
                     print("[FittsWebUsuario] Error en _finalizar_tarea_con_captura:", exc)
                     fitts_toast.mostrar_toast(
@@ -718,11 +719,144 @@ class FittsWebUsuarioViewModel(QObject):
                         f"ERROR TÉCNICO AL CERRAR LA TAREA: {exc}",
                         exito=False)
 
-            do_grab_and_finish()
+            if heatmap_data and doc_w > 0 and doc_h > 0:
+                # Imagen de página COMPLETA en vista oculta, alineada 1:1 con
+                # el canvas del heatmap (mismas coordenadas de documento).
+                self._capturar_pagina_completa(
+                    tarea.get("url", ""), doc_w, doc_h, _cerrar)
+            else:
+                # Respaldo: captura del viewport visible SIN tocar la página.
+                try:
+                    _cerrar(self._grabar_vista_visible())
+                except Exception as exc:
+                    print("[FittsWebUsuario] Error en captura de respaldo:", exc)
+                    _cerrar(None)
 
         self.view.web_view.page().runJavaScript(js_prepare, on_prepared)
 
+    def _grabar_vista_visible(self):
+        try:
+            pm = self.view.web_view.grab()
+        except Exception as exc:
+            print("[FittsWebUsuario] Error en grab() de captura de respaldo:", exc)
+            fitts_toast.mostrar_toast(
+                self.view,
+                "AVISO TÉCNICO: FALLÓ LA CAPTURA DE PANTALLA; SE CONTINÚA SIN IMAGEN",
+                exito=False)
+            return None
+        if pm is not None and not pm.isNull():
+            return pm
+        return None
+
+    def _capturar_pagina_completa(self, url, doc_w, doc_h, on_listo):
+        """Captura la web COMPLETA (docW x docH) en una vista de navegador
+        EFÍMERA y fuera de pantalla, con el MISMO perfil que la vista visible
+        (cookies/sesión compartidas). La vista visible del usuario queda
+        intacta: no se redimensiona, no se re-posiciona, no parpadea.
+        Al terminar invoca on_listo(QPixmap) con la imagen, o on_listo(None)
+        si algo falló (el flujo avanza con captura incompleta/respaldo)."""
+        if not url or not on_listo:
+            on_listo(None)
+            return
+        try:
+            doc_w = max(1, int(doc_w))
+            doc_h = max(1, int(doc_h))
+        except (TypeError, ValueError):
+            on_listo(None)
+            return
+
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QApplication
+        from PyQt6.QtWebEngineWidgets import QWebEngineView
+        from PyQt6.QtWebEngineCore import QWebEnginePage
+
+        estado = {"hecho": False}
+        timer_to = None
+
+        def _finalizar(pm):
+            if estado["hecho"]:
+                return
+            estado["hecho"] = True
+            if timer_to is not None:
+                try:
+                    timer_to.stop()
+                except Exception:
+                    pass
+            on_listo(pm)
+
+        try:
+            snap = QWebEngineView()
+        except Exception as ex:
+            print("[FittsWebUsuario] No se pudo crear la vista de captura de página completa:", ex)
+            on_listo(None)
+            return
+
+        snap.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        try:
+            perfil = self.view.web_view.page().profile()
+            snap.setPage(QWebEnginePage(perfil, snap))
+            snap.page().setZoomFactor(self.view.web_view.page().zoomFactor())
+        except Exception as ex:
+            print("[FittsWebUsuario] Error preparando vista de captura:", ex)
+            snap.deleteLater()
+            on_listo(None)
+            return
+        snap.move(-30000, -30000)
+        snap.setFixedSize(doc_w, doc_h)
+        snap.show()
+
+        def _hacer_grab():
+            pm = None
+            try:
+                pm = snap.grab()
+            except Exception as ex:
+                print("[FittsWebUsuario] Error grab moderno en vista oculta:", ex)
+                pm = None
+            if pm is None or pm.isNull():
+                print("[FittsWebUsuario] Vista oculta de captura dio imagen vacía; respaldo = viewport visible")
+                pm = self._grabar_vista_visible()
+            try:
+                snap.deleteLater()
+            except Exception:
+                pass
+            _finalizar(pm)
+
+        def _on_cargada(ok):
+            if estado["hecho"]:
+                return
+            if not ok:
+                print("[FittsWebUsuario] La recarga de página completa en vista oculta falló; respaldo = viewport visible")
+                _finalizar(self._grabar_vista_visible())
+                return
+            # Mismo aspecto que la vista visible (adblock activo) y scroll al
+            # inicio del documento para alinearse con el canvas del heatmap.
+            try:
+                snap.page().runJavaScript(JS_ADBLOCK)
+            except Exception as ex:
+                print("[FittsWebUsuario] Error inyectando adblock en vista oculta:", ex)
+            try:
+                snap.page().runJavaScript("window.scrollTo(0, 0);")
+            except Exception:
+                pass
+            try:
+                QTimer.singleShot(300, _hacer_grab)
+            except Exception:
+                QTimer.singleShot(80, _hacer_grab)
+
+        snap.loadFinished.connect(_on_cargada)
+        snap.load(QUrl(url))
+
+        timer_to = QTimer(snap)
+        timer_to.setSingleShot(True)
+        timer_to.setInterval(12000)
+        timer_to.timeout.connect(lambda: _finalizar(self._grabar_vista_visible()))
+        timer_to.start()
+
     def _finalizar_tarea_con_captura(self, tarea, duracion_ms, hit, full_pixmap, tray, clics, heatmap_data=None, crop=None):
+        # Fin de la medición: se libera el bloqueo estricto para poder navegar
+        # a la siguiente tarea o volver al inicio.
+        self._set_modo_medicion(False)
+
         mt_teorico = float(tarea.get("mt_teorico", 0.0))
         delta = duracion_ms - mt_teorico
 
@@ -907,6 +1041,7 @@ class FittsWebUsuarioViewModel(QObject):
 
     def _finalizar_sesion(self):
         self._cerrar_dialogo_espera()
+        self._set_modo_medicion(False)
         self._espera_supervision_activa = False
         self._detener_manual = False
         self._timer_heartbeat.stop()
@@ -1165,6 +1300,7 @@ class FittsWebUsuarioViewModel(QObject):
             elementos.append(PageBreak())
 
             # Mapas de calor
+            _tmp_pdf_slices = []
             for idx, r in enumerate(self.resultados):
                 hm = r.get("heatmap")
                 if hm and os.path.exists(hm):
@@ -1183,29 +1319,60 @@ class FittsWebUsuarioViewModel(QObject):
                     elementos.append(Paragraph(stats, ParagraphStyle('Stats', parent=estilos['Normal'], fontSize=10, textColor=rl_colors.HexColor("#4B5563"), spaceAfter=8)))
 
                     img_width = 6.5 * inch
+                    import os as _os
+                    import math as _math
+                    import tempfile as _tempfile
                     from PIL import Image as PILImage
-                    pil_img = PILImage.open(hm)
-                    iw, ih = pil_img.size
-                    pil_img.close()
-                    aspect = ih / max(1, iw)
-                    img_height = img_width * aspect
-                    if img_height > 6.5 * inch:
-                        img_height = 6.5 * inch
-                        img_width = img_height / aspect
+                    try:
+                        with PILImage.open(hm) as _pil_img:
+                            iw, ih = _pil_img.size
+                        aspect = ih / max(1, iw)
+                        img_height = img_width * aspect
+                        max_parte = 6.9 * inch  # alto visual máximo por página
 
-                    img_table = Table([[RLImage(hm, width=img_width, height=img_height)]], colWidths=[img_width+4])
-                    img_table.setStyle(TableStyle([
-                        ('BOX', (0,0), (-1,-1), 1, rl_colors.HexColor("#cbd5e1")),
-                        ('ALIGN', (0,0), (-1,-1), 'CENTER'),
-                        ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
-                        ('BOTTOMPADDING', (0,0), (-1,-1), 2),
-                        ('TOPPADDING', (0,0), (-1,-1), 2),
-                        ('LEFTPADDING', (0,0), (-1,-1), 2),
-                        ('RIGHTPADDING', (0,0), (-1,-1), 2),
-                    ]))
-                    
-                    elementos.append(img_table)
-                    elementos.append(Spacer(1, 15))
+                        def _tabla_imagen(ruta_img, ancho, alto):
+                            tabla = Table([[RLImage(ruta_img, width=ancho, height=alto)]],
+                                          colWidths=[ancho + 4])
+                            tabla.setStyle(TableStyle([
+                                ('BOX', (0,0), (-1,-1), 1, rl_colors.HexColor("#cbd5e1")),
+                                ('ALIGN', (0,0), (-1,-1), 'CENTER'),
+                                ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+                                ('BOTTOMPADDING', (0,0), (-1,-1), 2),
+                                ('TOPPADDING', (0,0), (-1,-1), 2),
+                                ('LEFTPADDING', (0,0), (-1,-1), 2),
+                                ('RIGHTPADDING', (0,0), (-1,-1), 2),
+                            ]))
+                            return tabla
+
+                        if img_height > max_parte:
+                            # Web completa: se muestra a ancho fijo y se reparte
+                            # de forma CONTIGUA en tantas páginas como requiera,
+                            # como si fuese la captura de un scroll. Así se ve
+                            # el 100% de la página y el heatmap de recorrido.
+                            # OJO: ReportLab lee los PNG de forma DIFERIDA (en
+                            # doc.build) -> los temporales NO se borran aquí,
+                            # solo se acumulan para limpiar después de build().
+                            n = max(1, int(_math.ceil(img_height / max_parte)))
+                            parte_px = max(1, int(_math.ceil(ih / n)))
+                            with PILImage.open(hm) as _pil_img:
+                                for k in range(n):
+                                    top = k * parte_px
+                                    bottom = min(ih, top + parte_px)
+                                    _crop = _pil_img.crop((0, top, iw, bottom)).copy()
+                                    _fd, _tmp = _tempfile.mkstemp(suffix='.png', prefix='heatmap_pdf_')
+                                    _os.close(_fd)
+                                    _crop.save(_tmp, "PNG")
+                                    _tmp_pdf_slices.append(_tmp)
+                                    _h_in = img_width * ((bottom - top) / max(1, iw))
+                                    if k > 0:
+                                        elementos.append(PageBreak())
+                                    elementos.append(_tabla_imagen(_tmp, img_width, _h_in))
+                        else:
+                            elementos.append(_tabla_imagen(hm, img_width, max(img_height, 0.5 * inch)))
+
+                        elementos.append(Spacer(1, 15))
+                    finally:
+                        pass
 
             def add_page_number(canvas_obj, doc):
                 canvas_obj.saveState()
@@ -1224,6 +1391,13 @@ class FittsWebUsuarioViewModel(QObject):
                 leftMargin=0.8 * inch, rightMargin=0.8 * inch
             )
             doc.build(elementos, onFirstPage=add_page_number, onLaterPages=add_page_number)
+
+            for _s in _tmp_pdf_slices:
+                try:
+                    if _os.path.exists(_s):
+                        _os.remove(_s)
+                except Exception:
+                    pass
 
             fitts_toast.mostrar_toast(parent_dlg, f"PDF GENERADO:\n{os.path.basename(ruta)}")
             if sys.platform == "win32":

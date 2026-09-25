@@ -613,9 +613,13 @@ JS_USUARIO_RUNNER = r"""
         }, true);
         document.addEventListener('click', function(e) {
             if (!window.__fittsScrollLocked) return;
-            var a = e.target && typeof e.target.closest === 'function' ?
-                e.target.closest('a[href^="#"]') : null;
-            if (a) {
+            // Durante el countdown NADA debe navegar: ni enlaces ni submits.
+            var t = e.target;
+            var a = (t && typeof t.closest === 'function') ?
+                t.closest('a[href], area[href]') : null;
+            var btn = (t && typeof t.closest === 'function') ?
+                t.closest('input[type=submit], input[type=image], button[type=submit], form button') : null;
+            if (a || btn) {
                 if (e.cancelable) e.preventDefault();
                 e.stopImmediatePropagation();
                 e.stopPropagation();
