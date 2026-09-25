@@ -16,7 +16,7 @@ except ImportError:
 from model.fitts_model import (
     dist, w_menor, calc_ID, calc_MT, validar_tarea, FittsModel
 )
-from model.fitts_web_scripts import JS_TESTER_INSPECTOR, JS_USUARIO_RUNNER, QWEBCHANNEL_JS
+from model.fitts_web_scripts import JS_TESTER_INSPECTOR, JS_USUARIO_RUNNER, QWEBCHANNEL_JS, JS_ADBLOCK
 
 
 class TestFittsWeb(unittest.TestCase):
@@ -77,6 +77,20 @@ class TestFittsWeb(unittest.TestCase):
         self.assertIn("data-fitts-target", JS_USUARIO_RUNNER)
         self.assertIn("QWebChannel", QWEBCHANNEL_JS)
 
+    def test_js_adblock_oculta_anuncios_y_protege_objetivo(self):
+        """Verifica que el bloqueador oculta ads/popups/cookies, vigila cambios
+        tardíos (MutationObserver) y JAMÁS oculta el elemento marcado como
+        objetivo [data-fitts-target]."""
+        self.assertIn("fittsHideAds", JS_ADBLOCK)
+        self.assertIn("MutationObserver", JS_ADBLOCK)
+        self.assertIn("data-fitts-hidden-ad", JS_ADBLOCK)
+        self.assertIn("display: revert !important", JS_ADBLOCK)
+        self.assertIn("cookieconsent", JS_ADBLOCK)
+        self.assertIn("taboola", JS_ADBLOCK)
+        self.assertIn("doubleclick", JS_ADBLOCK)
+        # Guard anti re-ejecución presente
+        self.assertIn("window.__fittsAdBlockInit", JS_ADBLOCK)
+
     def test_fitts_start_task_soporta_clics_iniciales(self):
         """Verifica que window.fittsStartTask acepte initialClicks para acumular clics al repetir."""
         self.assertIn("window.fittsStartTask = function(initialClicks)", JS_USUARIO_RUNNER)
@@ -103,6 +117,21 @@ class TestFittsWeb(unittest.TestCase):
         self.assertEqual(dlg.accion, "repetir")
         dlg._on_continuar()
         self.assertEqual(dlg.accion, "continuar")
+        self.assertFalse(dlg.detenido_por_usuario)
+
+        dlg_det = DialogoAvisoTesterObjetivo(
+            parent=None,
+            tarea={"nombre": "Clic en Comprar"},
+            num_tarea=1,
+            total_tareas=3,
+            mt_real=5000.0,
+            mt_teorico=400.0,
+            delta=4600.0,
+            clics=0,
+            detenido_por_usuario=True,
+        )
+        self.assertTrue(dlg_det.detenido_por_usuario)
+        dlg_det.done(0)  # cerrar sin colgar
 
     def test_acumulacion_clics_en_vm(self):
         """Verifica que el ViewModel de usuario web acumule clics en fallos y repeticiones."""
@@ -267,6 +296,36 @@ class TestFittsWeb(unittest.TestCase):
         finally:
             fitts_db.conectar = orig_conectar
 
+    def test_eliminar_conjunto_borra_pruebas_cascada(self):
+        """Eliminar un conjunto debe borrar también las pruebas (resultados y
+        sesiones en vivo) realizadas a partir de ese conjunto."""
+        from unittest.mock import MagicMock
+        from bson import ObjectId
+        import db.fitts_db as fitts_db_mod
+        from db import fitts_db
+
+        mock_db = MagicMock()
+        mock_db.conjuntos_prueba = MagicMock()
+        mock_db.resultados = MagicMock()
+        mock_db.sesiones_en_vivo = MagicMock()
+
+        orig_conectar = fitts_db_mod.conectar
+        fitts_db_mod.conectar = lambda: mock_db
+        try:
+            fitts_db.eliminar_conjunto("65f000000000000000000abc")
+
+            mock_db.conjuntos_prueba.delete_one.assert_called_once_with(
+                {"_id": ObjectId("65f000000000000000000abc")})
+
+            for col in (mock_db.resultados, mock_db.sesiones_en_vivo):
+                col.delete_many.assert_called_once()
+                args, _ = col.delete_many.call_args
+                self.assertIn("$or", args[0])
+                self.assertEqual(args[0]["$or"][0]["conjunto_id"], "65f000000000000000000abc")
+                self.assertEqual(args[0]["$or"][1]["conjunto_id"], ObjectId("65f000000000000000000abc"))
+        finally:
+            fitts_db_mod.conectar = orig_conectar
+
     def test_usuario_vm_consume_comando_continuar_y_repetir(self):
         """Verifica que el ViewModel del usuario avance o repita la tarea según la orden del tester."""
         from unittest.mock import MagicMock, patch
@@ -417,6 +476,113 @@ class TestFittsWeb(unittest.TestCase):
             self.assertIsNotNone(vm._dialogo_espera)
             mock_dlg.return_value.show.assert_called_once()
             self.assertTrue(vm._timer_poll_comando.isActive())
+
+            # La captura NUNCA debe redimensionar ni re-posicionar la página
+            mock_view.web_view.setFixedSize.assert_not_called()
+            mock_view.web_view.resize.assert_not_called()
+            mock_view.web_view.grab.assert_called()
+
+        vm._timer_poll_comando.stop()
+
+    def test_detener_prueba_flujo_idem_objetivo_supervisado(self):
+        """'Detener prueba' replica el flujo de un clic en el objetivo: congela
+        la tarea, muestra la validación al instante, notifica al tester
+        (marcando detenido_por_usuario) y deja el resultado pendiente."""
+        from unittest.mock import MagicMock, patch
+        from PyQt6.QtCore import QObject
+        from PyQt6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+
+        from viewmodel.fitts_web_usuario_vm import FittsWebUsuarioViewModel
+
+        mock_view = MagicMock()
+        dummy_page = QObject()
+        dummy_page.setWebChannel = MagicMock()
+        dummy_page.runJavaScript = MagicMock()
+        mock_view.web_view.page.return_value = dummy_page
+        mock_view.web_view.url.return_value.toString.return_value = "about:blank"
+
+        vm = FittsWebUsuarioViewModel(mock_view)
+        vm.tareas = [
+            {"nombre": "Tarea 1", "url": "https://test.com", "mt_teorico": 500},
+            {"nombre": "Tarea 2", "url": "https://test.com/2", "mt_teorico": 600},
+        ]
+        vm.idx_actual = 0
+        vm.sesion_en_vivo_id = "sid-321"
+        vm._tarea_activa = True
+        vm._clics_tarea_actual = 0
+
+        def _captura_directa(tarea, duracion_ms, hit):
+            vm._finalizar_tarea_con_captura(tarea, duracion_ms, hit, None, [], 0, None)
+
+        with patch("view.fitts_toast.mostrar_toast"), \
+             patch("db.fitts_db.notificar_objetivo_en_vivo", return_value=True) as mock_notif, \
+             patch("db.fitts_db.consultar_estado_sesion_en_vivo",
+                   return_value={"id": "sid-321", "supervisada_por": True}), \
+             patch("view.fitts_web_usuario_view.DialogoEsperaValidacionTester") as mock_dlg, \
+             patch.object(vm, "_iniciar_captura_completa", side_effect=_captura_directa):
+
+            vm._on_usuario_detiene()
+
+            # Igual que un clic en el objetivo: diálogo inmediato + poll activo
+            self.assertIsNotNone(vm._dialogo_espera)
+            mock_dlg.return_value.show.assert_called_once()
+            self.assertTrue(vm._timer_poll_comando.isActive())
+
+            # Notifica al tester con la marca de detención manual y hit=False
+            mock_notif.assert_called_once()
+            evento = mock_notif.call_args[0][1]
+            self.assertTrue(evento["detenido_por_usuario"])
+
+            # Resultado pendiente SIN registro automático (lo aprueba el tester)
+            self.assertIsNotNone(vm._resultado_pendiente)
+            self.assertEqual(vm.idx_actual, 0)
+
+        vm._timer_poll_comando.stop()
+
+    def test_detener_prueba_sin_supervisor_avanza_solo(self):
+        """Sin tester supervisando, 'Detener prueba' muestra el error y avanza
+        a la siguiente tarea (no bloquea al usuario que nunca atinó)."""
+        from unittest.mock import MagicMock, patch
+        from PyQt6.QtCore import QObject
+        from PyQt6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+
+        from viewmodel.fitts_web_usuario_vm import FittsWebUsuarioViewModel
+
+        mock_view = MagicMock()
+        dummy_page = QObject()
+        dummy_page.setWebChannel = MagicMock()
+        dummy_page.runJavaScript = MagicMock()
+        mock_view.web_view.page.return_value = dummy_page
+        mock_view.web_view.url.return_value.toString.return_value = "about:blank"
+
+        vm = FittsWebUsuarioViewModel(mock_view)
+        vm.tareas = [
+            {"nombre": "Tarea 1", "url": "https://test.com", "mt_teorico": 500},
+            {"nombre": "Tarea 2", "url": "https://test.com/2", "mt_teorico": 600},
+        ]
+        vm.idx_actual = 0
+        vm.sesion_en_vivo_id = "sid-322"
+        vm._tarea_activa = True
+        vm._clics_tarea_actual = 0
+
+        def _captura_directa(tarea, duracion_ms, hit):
+            vm._finalizar_tarea_con_captura(tarea, duracion_ms, hit, None, [], 0, None)
+
+        with patch("view.fitts_toast.mostrar_toast") as mock_toast, \
+             patch("db.fitts_db.consultar_estado_sesion_en_vivo",
+                   return_value={"id": "sid-322", "supervisada_por": False}), \
+             patch("db.fitts_db.notificar_objetivo_en_vivo") as mock_notif, \
+             patch.object(vm, "_iniciar_captura_completa", side_effect=_captura_directa):
+
+            vm._on_usuario_detiene()
+
+            # Sin tester: NO notifica ni espera; el resultado se registra y avanza
+            mock_notif.assert_not_called()
+            self.assertEqual(vm.idx_actual, 1)
+            self.assertEqual(len(vm.resultados), 1)
+            self.assertTrue(vm.resultados[0]["timeout"])
 
         vm._timer_poll_comando.stop()
 

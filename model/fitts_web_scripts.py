@@ -858,3 +858,121 @@ window.fittsGenerateHeatmapper = function() {
 };
 """
 
+
+JS_ADBLOCK = r"""
+(function() {
+    if (window.__fittsAdBlockInit) return;
+    window.__fittsAdBlockInit = true;
+
+    // Reglas CSS declarativas (progressive enhancement). Aunque el CSP de un
+    // sitio bloquee este <style>, el ocultado inline por JS de fittsHideAds
+    // funciona igual (es inmune al CSP).
+    // OJO: NO se usan selectores de clase genéricos (*[class*="overlay"],
+    // "modal", "popup", "cookie"...): son demasiado amplios y pueden ocultar
+    // el objetivo real (botones dentro de diálogos/popups legítimos de la
+    // página). Solo los patrones inequívocamente publicitarios van en CSS; el
+    // resto lo decide fittsHideAds con protección de objetivo y ancestros.
+    var styleId = 'fitts-adblock-css';
+    var css = [
+        // Anuncios / sponsored (patrones inequívocos)
+        '*[class*="advert"]',
+        '*[class*="ad-slot"]',
+        '*[class*="ad-sense"]',
+        '*[class*="adsbygoogle"]',
+        '*[class*="google-ad"]',
+        '*[id*="google-ads"]',
+        '*[class*="doubleclick"]',
+        '*[id*="div-gpt-ad"]',
+        '*[class*="ad-container"]',
+        '*[class*="ad-banner"]',
+        '*[class*="banner-ad"]',
+        '*[class*="taboola"]',
+        '*[id*="taboola"]',
+        '*[class*="outbrain"]',
+        '*[id*="outbrain"]',
+        '.advertisement',
+        '.adsContainer',
+        '.ad-unit',
+        // El objetivo marcado por el tester SIEMPRE se conserva visible
+        '[data-fitts-target] { display: revert !important; }'
+    ].join(',') + '{ display: none !important; }';
+
+    var existing = document.getElementById(styleId);
+    if (!existing) {
+        var st = document.createElement('style');
+        st.id = styleId;
+        st.type = 'text/css';
+        st.textContent = css;
+        (document.head || document.documentElement).appendChild(st);
+    }
+
+    var AD_DOMAIN_RE = /(doubleclick\.net|googleadservices\.com|googlesyndication\.com|amazon-adsystem\.com|taboola\.com|outbrain\.com|criteo\.com|adnxs\.com|casalemedia\.com|rubiconproject\.com|adcolony\.com|unity3d\.com|adroll\.com|liadm\.com|moatads\.com|adservice\.google\.com|googletagservices\.com|bidswitch\.net|openx\.net|smartadserver\.com)/i;
+
+    function esAd(o) {
+        if (!o) return false;
+        var tag = (o.tagName || '').toLowerCase();
+        if (tag === 'iframe' || tag === 'frame' || tag === 'object' || tag === 'embed') {
+            var src = (o.getAttribute && (o.getAttribute('src') || '')) || (o.src || '') || '';
+            var name = (o.getAttribute && o.getAttribute('name')) || '';
+            if (AD_DOMAIN_RE.test(src + ' ' + name)) return true;
+        }
+        var cls = (o.getAttribute && o.getAttribute('class')) || '';
+        var id = (o.getAttribute && o.getAttribute('id')) || '';
+        var data = (o.getAttribute && o.getAttribute('data-google-query-id')) || '';
+        return /(^|[\s_-])(ad|ads|advert|ad-slot|google-ad|sponsored|banner-ad|adsbygoogle)([\s_-]|$)/i.test(cls + ' ' + id) || !!data;
+    }
+
+    function ocultar(el) {
+        el.setAttribute('data-fitts-hidden-ad', 'true');
+        el.style.setProperty('display', 'none', 'important');
+    }
+
+    window.fittsHideAds = function() {
+        // Objetivo protegido: no ocultarlo ni a él ni a sus ancestros
+        var target = document.querySelector('[data-fitts-target]');
+
+        var all = document.querySelectorAll(
+            '[class*="advert"],[class*="ad-slot"],[class*="adsbygoogle"],' +
+            '[class*="google-ad"],[class*="sponsored"],[class*="banner-ad"],' +
+            '[class*="taboola"],[id*="taboola"],[class*="outbrain"],[id*="outbrain"],' +
+            '[class*="popup"],[id*="popup"],[class*="modal"],[class*="lightbox"],' +
+            '[class*="overlay"],[id*="overlay"],[class*="interstitial"],' +
+            '[class*="cookie"],[id*="cookie"],[class*="consent"],[class*="gdpr"],' +
+            '[class*="cc-banner"],[class*="cookieconsent"],.advertisement,.adsContainer,.ad-unit'
+        );
+        for (var i = 0; i < all.length; i++) {
+            var el = all[i];
+            if (el.getAttribute && el.getAttribute('data-fitts-hidden-ad')) continue;
+            // Proteger el objetivo Y TODOS SUS ANCESTROS: un overlay/banner no
+            // puede esconderse si el objetivo vive dentro de él.
+            if (target && (el === target || target.contains(el) || el.contains(target))) continue;
+            ocultar(el);
+        }
+
+        var frames = document.querySelectorAll('iframe, frame, object, embed');
+        for (var j = 0; j < frames.length; j++) {
+            var f = frames[j];
+            if (f.getAttribute && f.getAttribute('data-fitts-hidden-ad')) continue;
+            if (target && (f === target || target.contains(f) || f.contains(target))) continue;
+            if (esAd(f)) ocultar(f);
+        }
+    };
+
+    // Atrapar anuncios que llegan después de cargar (SPA, lazyload, rotación)
+    var timer = null;
+    var obs = new MutationObserver(function() {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(function() {
+            timer = null;
+            window.fittsHideAds();
+        }, 120);
+    });
+    try {
+        obs.observe(document.documentElement || document,
+                    { childList: true, subtree: true });
+    } catch (e) {}
+
+    window.fittsHideAds();
+})();
+"""
+

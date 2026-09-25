@@ -16,12 +16,16 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QPixmap
 
 
-def componer_heatmap_png(pixmap_base: QPixmap, heatmap_data_url: str) -> str:
+def componer_heatmap_png(pixmap_base: QPixmap, heatmap_data_url: str, crop: tuple | None = None) -> str:
     """
     Compone el PNG del mapa de calor (dataURL generado en JS, estilo
     dcmox/heatmapper) sobre la captura de la página y guarda el resultado.
-    El heatmap viene a tamaño de página completa; se escala al tamaño de la
-    captura si difieren. Devuelve la ruta del PNG temporal, o None si falla.
+    El heatmap viene a tamaño de página completa en CSS px (coordenadas de
+    documento) y la captura es SOLO el viewport visible (sin redimensionar la
+    página). Si `crop` es (sx, sy, sw, sh) — la región visible del documento
+    en CSS px — se recorta el heatmap a esa zona antes de componer, de modo
+    que el solapamiento térmico coincide con lo que ve la cámara. Devuelve la
+    ruta del PNG temporal, o None si falla.
     """
     if not heatmap_data_url or not isinstance(heatmap_data_url, str):
         return None
@@ -32,12 +36,20 @@ def componer_heatmap_png(pixmap_base: QPixmap, heatmap_data_url: str) -> str:
 
     try:
         import base64
+        from PyQt6.QtCore import QRect
         from PyQt6.QtGui import QPixmap, QPainter
 
         datos = base64.b64decode(heatmap_data_url.split(',', 1)[1])
         hm = QPixmap()
         if not hm.loadFromData(datos, "PNG") or hm.isNull():
             return None
+
+        if crop and len(crop) == 4:
+            sx, sy = max(0, int(crop[0])), max(0, int(crop[1]))
+            sw, sh = max(1, int(crop[2])), max(1, int(crop[3]))
+            hm = hm.copy(QRect(sx, sy, sw, sh))
+            if hm.isNull():
+                return None
 
         w, h = pixmap_base.width(), pixmap_base.height()
         hm_escalado = hm.scaled(

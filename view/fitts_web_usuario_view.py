@@ -24,7 +24,7 @@ from view.fitts_icono import icono_fitts, icono_volver, icono_avanzar
 from config.theme import (
     C, ESTILO_APP, PRIMARIO, PRIMARIO_HOVER, FONDO, CARD, BORDE,
     BORDE_FUERTE, TEXTO, TEXTO_SEC, TEXTO_TER, EXITO, ERROR, ADVERTENCIA,
-    qss_btn_primario, qss_btn_secundario, qss_titulo, qss_subtitulo, FUENTE
+    qss_btn_primario, qss_btn_secundario, qss_btn_peligro, qss_titulo, qss_subtitulo, FUENTE
 )
 
 
@@ -71,6 +71,7 @@ class FittsWebUsuarioView(QWidget):
     """
     solicitar_recargar_pagina = pyqtSignal()
     solicitar_iniciar_tarea = pyqtSignal()
+    solicitar_detener_prueba = pyqtSignal()
     solicitar_repetir_tarea = pyqtSignal()
     solicitar_finalizar_sesion = pyqtSignal()
     solicitar_volver = pyqtSignal()
@@ -167,6 +168,17 @@ class FittsWebUsuarioView(QWidget):
         self.btn_iniciar.clicked.connect(self.solicitar_iniciar_tarea.emit)
         lay.addWidget(self.btn_iniciar)
 
+        # Botón Detener prueba: el usuario nunca alcanzó el objetivo y decide
+        # forzar el cierre de la tarea (igual que si hubiera hecho clic en él).
+        self.btn_detener = QPushButton(" Detener prueba")
+        self.btn_detener.setIcon(qta.icon("fa5s.stop", color="#FFFFFF"))
+        self.btn_detener.setIconSize(QSize(14, 14))
+        self.btn_detener.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_detener.setStyleSheet(qss_btn_peligro())
+        self.btn_detener.setEnabled(False)
+        self.btn_detener.clicked.connect(self.solicitar_detener_prueba.emit)
+        lay.addWidget(self.btn_detener)
+
         self.btn_repetir = QPushButton(" Repetir")
         self.btn_repetir.setIcon(qta.icon("fa5s.redo", color=TEXTO))
         self.btn_repetir.setIconSize(QSize(14, 14))
@@ -198,6 +210,7 @@ class FittsWebUsuarioView(QWidget):
         """)
         self.btn_iniciar.setEnabled(False)
         self.btn_recargar.setEnabled(False)
+        self.btn_detener.setEnabled(False)
 
     def set_estado_activo(self):
         self.badge_estado.setText("EN CURSO...")
@@ -213,11 +226,13 @@ class FittsWebUsuarioView(QWidget):
         """)
         self.btn_iniciar.setEnabled(False)
         self.btn_recargar.setEnabled(True)
+        self.btn_detener.setEnabled(True)
         self.btn_repetir.setEnabled(True)
 
     def reset_botones_nueva_tarea(self):
         self.btn_iniciar.setEnabled(True)
         self.btn_recargar.setEnabled(True)
+        self.btn_detener.setEnabled(False)
         self.btn_repetir.setEnabled(False)
         self.badge_estado.setText("ESPERANDO INICIO")
         self.badge_estado.setStyleSheet(f"""
@@ -235,6 +250,7 @@ class FittsWebUsuarioView(QWidget):
         """Deshabilita controles y actualiza el badge mientras el tester remoto valida la tarea."""
         self.btn_iniciar.setEnabled(False)
         self.btn_recargar.setEnabled(False)
+        self.btn_detener.setEnabled(False)
         self.btn_repetir.setEnabled(False)
         self.badge_estado.setText("ESPERANDO AL EVALUADOR")
         self.badge_estado.setStyleSheet(f"""
@@ -267,7 +283,8 @@ class DialogoAvisoTesterObjetivo(QDialog):
     o repetir la tarea actual conservando los clics acumulados.
     """
     def __init__(self, *args, parent=None, tarea=None, num_tarea=1, total_tareas=1,
-                 mt_real=0.0, mt_teorico=0.0, delta=0.0, clics=1, **kwargs):
+                 mt_real=0.0, mt_teorico=0.0, delta=0.0, clics=1,
+                 detenido_por_usuario=False, **kwargs):
         # Soporte para paso de diccionario de evento como argumento
         if args and isinstance(args[0], dict):
             ev = dict(args[0])
@@ -278,6 +295,7 @@ class DialogoAvisoTesterObjetivo(QDialog):
             mt_teorico = ev.get("mt_teorico", mt_teorico)
             delta = ev.get("delta", delta)
             clics = ev.get("clics", clics)
+            detenido_por_usuario = ev.get("detenido_por_usuario", detenido_por_usuario)
         elif args:
             parent = args[0]
             if len(args) > 1: tarea = args[1]
@@ -296,6 +314,10 @@ class DialogoAvisoTesterObjetivo(QDialog):
         if "mt_teorico" in kwargs: mt_teorico = kwargs["mt_teorico"]
         if "delta" in kwargs: delta = kwargs["delta"]
         if "clics" in kwargs: clics = kwargs["clics"]
+        if "detenido_por_usuario" in kwargs:
+            detenido_por_usuario = bool(kwargs["detenido_por_usuario"])
+
+        self.detenido_por_usuario = bool(detenido_por_usuario)
 
         super().__init__(parent)
         self.setWindowTitle("Fitts Lab — Aviso para el Tester")
@@ -331,7 +353,8 @@ class DialogoAvisoTesterObjetivo(QDialog):
         """)
         lay_header.addWidget(lbl_badge)
 
-        lbl_tit = QLabel("¡Objetivo Completado!")
+        lbl_tit = QLabel("¡Objetivo Completado!" if not self.detenido_por_usuario
+                     else "¡Prueba Detenida por el Usuario!")
         lbl_tit.setStyleSheet(f"""
             QLabel {{
                 font-size: 20px;
@@ -341,7 +364,10 @@ class DialogoAvisoTesterObjetivo(QDialog):
         """)
         lay_header.addWidget(lbl_tit)
 
-        lbl_sub = QLabel("El usuario ha alcanzado el objetivo de la tarea. La medición de tiempo se detuvo automáticamente.")
+        if self.detenido_por_usuario:
+            lbl_sub = QLabel("El usuario no alcanzó el objetivo y pulsó «Detener prueba». Decide si apruebas la tarea o la repite.")
+        else:
+            lbl_sub = QLabel("El usuario ha alcanzado el objetivo de la tarea. La medición de tiempo se detuvo automáticamente.")
         lbl_sub.setWordWrap(True)
         lbl_sub.setStyleSheet(f"""
             QLabel {{

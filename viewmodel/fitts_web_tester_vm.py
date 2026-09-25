@@ -21,7 +21,7 @@ import qtawesome as qta
 from config.theme import TEXTO
 from model.fitts_model import dist, w_menor, calc_ID, calc_MT, FittsModel
 from model.fitts_validadores import primer_termino, validar_url, mensaje_error_url, quitar_barra_final
-from model.fitts_web_scripts import QWEBCHANNEL_JS, JS_TESTER_INSPECTOR
+from model.fitts_web_scripts import QWEBCHANNEL_JS, JS_TESTER_INSPECTOR, JS_ADBLOCK
 import view.fitts_toast as fitts_toast
 
 try:
@@ -268,6 +268,10 @@ class FittsWebTesterViewModel(QObject):
 
         # 2. Inyectar inspector de Tester
         self.view.web_view.page().runJavaScript(JS_TESTER_INSPECTOR)
+
+        # 3. Ocultar anuncios, popups y avisos de cookies para que no estorben
+        #    al marcar objetivo/inicio ni alteren el layout de la medición.
+        self.view.web_view.page().runJavaScript(JS_ADBLOCK)
 
     def _activar_marcar_objetivo(self):
         # Asegurar inyección del script en la página actual activa

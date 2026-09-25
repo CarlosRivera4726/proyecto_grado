@@ -543,6 +543,18 @@ def qss_btn_activo(activo: bool) -> str:
     return qss_btn_primario() if activo else qss_btn_secundario()
 
 
+def qss_btn_peligro() -> str:
+    """Botón destructivo sólido rojo (inline), para cierres forzados."""
+    return (
+        f"QPushButton{{background:{ERROR};color:#FFFFFF;"
+        f"border:3px solid {ERROR};border-radius:8px;"
+        f"padding:10px 20px;font-size:13px;font-weight:700;font-family:{FUENTE};}}"
+        f"QPushButton:hover{{background:{OBJETIVO};border-color:{OBJETIVO};}}"
+        f"QPushButton:disabled{{background:{INPUT_DESHAB_BG};color:{TEXTO_DESHAB};"
+        f"border-color:{BORDE};}}"
+    )
+
+
 def qss_btn_mini(color_bg: str, color_hover: str) -> str:
     """Botón pequeño de tarjeta (editar/eliminar tarea)."""
     return (

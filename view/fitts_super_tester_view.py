@@ -42,7 +42,7 @@ class DialogoConfirmarEliminarConjunto(QDialog):
     def __init__(self, nombre_conjunto: str, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Eliminar conjunto")
-        self.setFixedSize(460, 230)
+        self.setFixedSize(460, 250)
         self.setStyleSheet(ESTILO_DIALOGO)
         self.setWindowFlags(
             Qt.WindowType.Dialog | Qt.WindowType.MSWindowsFixedSizeDialogHint
@@ -68,7 +68,8 @@ class DialogoConfirmarEliminarConjunto(QDialog):
         fila_top.addStretch()
         lay.addLayout(fila_top)
 
-        lbl = QLabel(f"¿Estás seguro de eliminar el conjunto «{nombre_conjunto}»?")
+        lbl = QLabel(f"¿Estás seguro de eliminar el conjunto «{nombre_conjunto}»?\n\n"
+                     f"También se eliminarán las pruebas realizadas con este conjunto y no se podrán recuperar.")
         lbl.setStyleSheet(qss_titulo())
         lbl.setWordWrap(True)
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -708,7 +709,7 @@ class DialogoPanelSuperTester(QDialog):
 
         try:
             fitts_db.eliminar_conjunto(str(conjunto.get("_id")))
-            fitts_toast.mostrar_toast(self, f"CONJUNTO '{nombre}' ELIMINADO CON ÉXITO")
+            fitts_toast.mostrar_toast(self, f"CONJUNTO '{nombre}' Y SUS PRUEBAS ELIMINADOS CON ÉXITO")
             self._recargar_todo()
         except Exception as exc:
             fitts_toast.mostrar_toast(self, f"ERROR AL ELIMINAR CONJUNTO:\n{exc}", exito=False)

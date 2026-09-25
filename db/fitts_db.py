@@ -300,7 +300,21 @@ def obtener_conjunto(conjunto_id: str) -> dict:
 
 
 def eliminar_conjunto(conjunto_id: str):
+    """Elimina un conjunto de pruebas y TODAS las pruebas (sesiones de
+    resultados y sesiones en vivo) realizadas a partir de ese conjunto."""
     db = conectar()
+    try:
+        oid = ObjectId(conjunto_id)
+    except Exception:
+        oid = None
+    filtro = {"conjunto_id": conjunto_id}
+    if oid is not None:
+        filtro = {"$or": [
+            {"conjunto_id": conjunto_id},
+            {"conjunto_id": oid},
+        ]}
+    db.resultados.delete_many(filtro)
+    db.sesiones_en_vivo.delete_many(filtro)
     db.conjuntos_prueba.delete_one({"_id": ObjectId(conjunto_id)})
 
 
