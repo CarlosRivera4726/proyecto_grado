@@ -1,3 +1,6 @@
+import os
+import io
+import base64
 import hashlib
 import secrets
 from pymongo import MongoClient, DESCENDING, IndexModel, ASCENDING
@@ -387,6 +390,40 @@ def guardar_sesion_usuario(datos_usuario: dict, conjunto_id: str,
         }
         if "exito" in r:
             item["exito"] = bool(r["exito"])
+        if "url" in r:
+            item["url"] = r.get("url", "")
+        if "selector_css" in r:
+            item["selector_css"] = r.get("selector_css", "")
+        if "heatmap" in r:
+            item["heatmap"] = r.get("heatmap", "")
+        if r.get("heatmap") and os.path.exists(str(r.get("heatmap"))):
+            import base64, io
+            from PIL import Image
+            try:
+                ruta_img = str(r.get("heatmap"))
+                if os.path.getsize(ruta_img) > 1.5 * 1024 * 1024:
+                    with Image.open(ruta_img) as _im:
+                        if _im.mode in ("RGBA", "P"):
+                            bg = Image.new("RGB", _im.size, (255, 255, 255))
+                            if _im.mode == "RGBA":
+                                bg.paste(_im, mask=_im.split()[3])
+                            else:
+                                bg.paste(_im)
+                            _im = bg
+                        buf = io.BytesIO()
+                        _im.save(buf, format="JPEG", quality=85, optimize=True)
+                        item["heatmap_b64"] = base64.b64encode(buf.getvalue()).decode("ascii")
+                else:
+                    with open(ruta_img, "rb") as f_hm:
+                        item["heatmap_b64"] = base64.b64encode(f_hm.read()).decode("ascii")
+            except Exception:
+                try:
+                    with open(str(r.get("heatmap")), "rb") as f_hm:
+                        item["heatmap_b64"] = base64.b64encode(f_hm.read()).decode("ascii")
+                except Exception:
+                    pass
+        elif r.get("heatmap_b64"):
+            item["heatmap_b64"] = r.get("heatmap_b64")
         resultados_limpios.append(item)
 
     nombre = datos_usuario.get("nombre", datos_usuario.get("nombres", ""))

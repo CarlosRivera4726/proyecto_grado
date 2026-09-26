@@ -1954,52 +1954,305 @@ class DialogoHistorialPruebasTester(QDialog):
         if not self.sesion_seleccionada:
             return
         sesion = self.sesion_seleccionada
-        usuario = str(sesion.get("usuario", "usuario")).replace(" ", "_")
-        nombre = f"Reporte_Fitts_{usuario}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
-        ruta, _ = QFileDialog.getSaveFileName(self, "Guardar reporte PDF", nombre, "PDF (*.pdf)")
+
+        nombre_usr = str(sesion.get("nombre_pila") or sesion.get("usuario", "usuario")).replace(" ", "_")
+        fecha_str = datetime.now().strftime("%Y%m%d_%H%M%S")
+        sug_nom = f"Reporte_Web_Fitts_{nombre_usr}_{fecha_str}.pdf"
+        ruta, _ = QFileDialog.getSaveFileName(self, "Guardar Reporte PDF", sug_nom, "PDF (*.pdf)")
         if not ruta:
             return
+
         try:
+            import os
+            import sys
+            import tempfile
             from reportlab.lib import colors as rl_colors
             from reportlab.lib.pagesizes import LETTER
-            from reportlab.lib.styles import getSampleStyleSheet
+            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
             from reportlab.lib.units import inch
-            from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+            from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle, Image as RLImage, PageBreak
 
             estilos = getSampleStyleSheet()
-            elementos = [
-                Paragraph("Fitts Lab — Reporte de evaluación de usuario", estilos["Title"]),
-                Paragraph(
-                    f"Usuario: <b>{sesion.get('usuario', '')}</b> | "
-                    f"Conjunto: <b>{sesion.get('conjunto_nombre', '')}</b>",
-                    estilos["Normal"],
-                ),
-                Spacer(1, 14),
+
+            title_style = ParagraphStyle(
+                'CustomTitle', parent=estilos['Title'],
+                fontSize=22, textColor=rl_colors.HexColor("#111827"),
+                spaceAfter=5, fontName="Helvetica-Bold"
+            )
+            subtitle_style = ParagraphStyle(
+                'SubTitle', parent=estilos['Title'], 
+                fontSize=14, textColor=rl_colors.HexColor("#4B5563"), 
+                spaceAfter=25, fontName="Helvetica"
+            )
+            h2_style = ParagraphStyle(
+                'CustomH2', parent=estilos['Heading2'],
+                fontSize=14, textColor=rl_colors.HexColor("#111827"),
+                spaceAfter=12, spaceBefore=20, fontName="Helvetica-Bold",
+                borderPadding=6, backColor=rl_colors.HexColor("#F7F7F8")
+            )
+
+            elementos = []
+
+            # Encabezado
+            elementos.append(Paragraph("<b>Reporte de Evaluación - Ley de Fitts</b>", title_style))
+            elementos.append(Paragraph("Módulo de Evaluación Web", subtitle_style))
+
+            # Información General (en una tabla)
+            nombre_pila = sesion.get("nombre_pila") or ""
+            apellido = sesion.get("apellido") or ""
+            if nombre_pila or apellido:
+                nom_completo = f"{nombre_pila} {apellido}".strip()
+            else:
+                nom_completo = str(sesion.get("usuario", "") or "Anónimo")
+
+            edad = sesion.get("edad", "N/A")
+            escolaridad = sesion.get("escolaridad", "N/A")
+            edad_esc = f"{edad} años / {escolaridad}" if str(edad) != "N/A" else f"{escolaridad}"
+
+            fecha_eval = sesion.get("fecha_evaluacion")
+            if not fecha_eval:
+                fecha_obj = sesion.get("fecha")
+                if isinstance(fecha_obj, datetime):
+                    fecha_eval = fecha_obj.strftime("%Y-%m-%d")
+                else:
+                    fecha_eval = str(fecha_obj or "")[:10] or datetime.now().strftime("%Y-%m-%d")
+
+            info_data = [
+                ["Información del Participante", ""],
+                ["Nombre Completo:", nom_completo],
+                ["Edad / Escolaridad:", edad_esc],
+                ["Correo Electrónico:", f"{sesion.get('correo', 'N/A')}"],
+                ["Información de la Prueba", ""],
+                ["Conjunto de Tareas:", f"{sesion.get('conjunto_nombre', 'N/A')}"],
+                ["Navegador Utilizado:", f"{sesion.get('navegador', 'N/A')}"],
+                ["Fecha de Evaluación:", f"{fecha_eval}"],
             ]
-            datos = [[
-                "Tarea", "Resultado", "A", "W", "ID", "MT teórico", "MT real", "Δ", "Clics",
-            ]]
-            for tarea in sesion.get("resultados", []):
-                datos.append([
-                    tarea.get("nombre", ""), self._estado_tarea(tarea),
-                    tarea.get("A", ""), tarea.get("W", ""), tarea.get("ID", ""),
-                    tarea.get("mt_teorico", ""), tarea.get("mt_real", ""),
-                    tarea.get("delta", ""), tarea.get("clics", 1),
-                ])
-            tabla = Table(datos, repeatRows=1)
-            tabla.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), rl_colors.HexColor(PRIMARIO)),
-                ("TEXTCOLOR", (0, 0), (-1, 0), rl_colors.white),
-                ("GRID", (0, 0), (-1, -1), 0.5, rl_colors.HexColor(BORDE)),
-                ("FONTSIZE", (0, 0), (-1, -1), 8),
-                ("ALIGN", (1, 0), (-1, -1), "CENTER"),
+
+            info_table = Table(info_data, colWidths=[2.5*inch, 4.4*inch])
+            info_table.setStyle(TableStyle([
+                # Secciones headers
+                ('SPAN', (0, 0), (1, 0)),
+                ('SPAN', (0, 4), (1, 4)),
+                ('BACKGROUND', (0, 0), (1, 0), rl_colors.HexColor("#E5E7EB")),
+                ('BACKGROUND', (0, 4), (1, 4), rl_colors.HexColor("#E5E7EB")),
+                ('TEXTCOLOR', (0, 0), (1, 0), rl_colors.HexColor("#111827")),
+                ('TEXTCOLOR', (0, 4), (1, 4), rl_colors.HexColor("#111827")),
+                ('FONTNAME', (0, 0), (1, 0), 'Helvetica-Bold'),
+                ('FONTNAME', (0, 4), (1, 4), 'Helvetica-Bold'),
+                ('ALIGN', (0, 0), (1, 0), 'CENTER'),
+                ('ALIGN', (0, 4), (1, 4), 'CENTER'),
+                ('BOTTOMPADDING', (0, 0), (1, 0), 6),
+                ('BOTTOMPADDING', (0, 4), (1, 4), 6),
+                # Datos
+                ('FONTNAME', (0, 1), (0, 3), 'Helvetica-Bold'),
+                ('FONTNAME', (0, 5), (0, 7), 'Helvetica-Bold'),
+                ('TEXTCOLOR', (0, 1), (1, -1), rl_colors.HexColor("#4B5563")),
+                ('ALIGN', (0, 1), (0, -1), 'RIGHT'),
+                ('ALIGN', (1, 1), (1, -1), 'LEFT'),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('LINEBELOW', (0, 1), (1, 3), 0.5, rl_colors.HexColor("#F7F7F8")),
+                ('LINEBELOW', (0, 5), (1, 7), 0.5, rl_colors.HexColor("#F7F7F8")),
+                ('BOTTOMPADDING', (0, 1), (-1, -1), 5),
+                ('TOPPADDING', (0, 1), (-1, -1), 5),
             ]))
-            elementos.append(tabla)
-            SimpleDocTemplate(
-                ruta, pagesize=LETTER, topMargin=0.6 * inch, bottomMargin=0.6 * inch,
-                leftMargin=0.6 * inch, rightMargin=0.6 * inch,
-            ).build(elementos)
-            fitts_toast.mostrar_toast(self, f"REPORTE PDF GENERADO EXITOSAMENTE:\n{os.path.basename(ruta)}")
+            elementos.append(info_table)
+            elementos.append(Spacer(1, 20))
+
+            # Resumen de Resultados
+            elementos.append(Paragraph("Resultados por Tarea", h2_style))
+
+            datos = [["Tarea", "A (px)", "W (px)", "ID (bits)", "MT Teo.", "MT Real", "Clics"]]
+            for r in sesion.get("resultados", []):
+                try:
+                    a_val = f"{float(r.get('A', 0) or 0):.1f}"
+                except Exception:
+                    a_val = str(r.get('A', 0))
+                try:
+                    w_val = f"{float(r.get('W', 0) or 0):.1f}"
+                except Exception:
+                    w_val = str(r.get('W', 0))
+                try:
+                    id_val = f"{float(r.get('ID', 0) or 0):.2f}"
+                except Exception:
+                    id_val = str(r.get('ID', 0))
+                try:
+                    mt_teo = f"{float(r.get('mt_teorico', 0) or 0):.0f}ms"
+                except Exception:
+                    mt_teo = f"{r.get('mt_teorico', 0)}ms"
+                try:
+                    mt_real = f"{float(r.get('mt_real', 0) or 0):.0f}ms"
+                except Exception:
+                    mt_real = f"{r.get('mt_real', 0)}ms"
+
+                nom_t = str(r.get("nombre", ""))
+                datos.append([
+                    nom_t[:15] + ("..." if len(nom_t) > 15 else ""),
+                    a_val,
+                    w_val,
+                    id_val,
+                    mt_teo,
+                    mt_real,
+                    str(r.get("clics", 0))
+                ])
+
+            tabla_res = Table(datos, repeatRows=1, colWidths=[1.8*inch, 0.7*inch, 0.7*inch, 0.7*inch, 0.8*inch, 0.8*inch, 0.8*inch])
+            tabla_res.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), rl_colors.HexColor("#0A66C2")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), rl_colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ("ALIGN", (0, 0), (-1, 0), 'CENTER'),
+                ("BOTTOMPADDING", (0, 0), (-1, 0), 8),
+                ("TOPPADDING", (0, 0), (-1, 0), 8),
+
+                ("GRID", (0, 0), (-1, -1), 0.5, rl_colors.HexColor("#E5E7EB")),
+                ("FONTSIZE", (0, 0), (-1, -1), 9),
+                ("ALIGN", (1, 0), (-1, -1), "CENTER"),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [rl_colors.HexColor("#F7F7F8"), rl_colors.white])
+            ]))
+
+            elementos.append(tabla_res)
+            elementos.append(PageBreak())
+
+            # Mapas de calor
+            _tmp_pdf_slices = []
+            conjunto_id = sesion.get("conjunto_id")
+            tareas_conjunto = []
+            if conjunto_id:
+                try:
+                    from db import fitts_db
+                    conj_doc = fitts_db.obtener_conjunto(str(conjunto_id))
+                    if conj_doc and "tareas" in conj_doc:
+                        tareas_conjunto = conj_doc["tareas"]
+                except Exception:
+                    pass
+
+            for idx, r in enumerate(sesion.get("resultados", [])):
+                hm = r.get("heatmap")
+                b64 = r.get("heatmap_b64") or r.get("imagen_b64") or r.get("captura_b64")
+                if (not hm or not os.path.exists(str(hm))) and b64:
+                    import base64
+                    try:
+                        raw = base64.b64decode(str(b64).split(",")[-1])
+                        fd, tmp_b64_path = tempfile.mkstemp(suffix='.png', prefix='heatmap_b64_')
+                        os.close(fd)
+                        with open(tmp_b64_path, 'wb') as f_out:
+                            f_out.write(raw)
+                        hm = tmp_b64_path
+                        _tmp_pdf_slices.append(tmp_b64_path)
+                    except Exception:
+                        hm = None
+
+                if hm and os.path.exists(str(hm)):
+                    if idx > 0:
+                        elementos.append(PageBreak())
+
+                    elementos.append(Paragraph("Mapa de Calor y Análisis Visual", h2_style))
+
+                    task_title = ParagraphStyle('TaskTitle', parent=estilos['Heading3'], textColor=rl_colors.HexColor("#111827"), spaceBefore=10, spaceAfter=4)
+                    elementos.append(Paragraph(f"<b>Tarea {idx+1}:</b> {r.get('nombre', '')}", task_title))
+
+                    t_url = r.get("url")
+                    t_sel = r.get("selector_css")
+                    if (not t_url or not t_sel) and idx < len(tareas_conjunto):
+                        t_ref = tareas_conjunto[idx]
+                        if not t_url:
+                            t_url = t_ref.get("url")
+                        if not t_sel:
+                            t_sel = t_ref.get("selector_css")
+                    url_display = t_url or "N/A"
+                    sel_display = t_sel or "N/A"
+
+                    meta_style = ParagraphStyle('Meta', parent=estilos['Normal'], fontSize=9, textColor=rl_colors.HexColor("#6B7280"), spaceAfter=6)
+                    elementos.append(Paragraph(f"<b>URL:</b> {url_display} &nbsp;&nbsp;|&nbsp;&nbsp; <b>Selector:</b> {sel_display}", meta_style))
+
+                    try:
+                        mt_r_val = f"{float(r.get('mt_real', 0) or 0):.0f}"
+                    except Exception:
+                        mt_r_val = str(r.get('mt_real', 0))
+                    try:
+                        mt_t_val = f"{float(r.get('mt_teorico', 0) or 0):.0f}"
+                    except Exception:
+                        mt_t_val = str(r.get('mt_teorico', 0))
+
+                    stats = f"<b>MT Real:</b> {mt_r_val} ms &nbsp;&nbsp;|&nbsp;&nbsp; <b>MT Teórico:</b> {mt_t_val} ms &nbsp;&nbsp;|&nbsp;&nbsp; <b>Clics:</b> {r.get('clics', 0)}"
+                    elementos.append(Paragraph(stats, ParagraphStyle('Stats', parent=estilos['Normal'], fontSize=10, textColor=rl_colors.HexColor("#4B5563"), spaceAfter=8)))
+
+                    img_width = 6.5 * inch
+                    import os as _os
+                    import math as _math
+                    import tempfile as _tempfile
+                    from PIL import Image as PILImage
+                    try:
+                        with PILImage.open(hm) as _pil_img:
+                            iw, ih = _pil_img.size
+                        aspect = ih / max(1, iw)
+                        img_height = img_width * aspect
+                        max_parte = 6.9 * inch  # alto visual máximo por página
+
+                        def _tabla_imagen(ruta_img, ancho, alto):
+                            tabla = Table([[RLImage(ruta_img, width=ancho, height=alto)]],
+                                          colWidths=[ancho + 4])
+                            tabla.setStyle(TableStyle([
+                                ('BOX', (0,0), (-1,-1), 1, rl_colors.HexColor("#cbd5e1")),
+                                ('ALIGN', (0,0), (-1,-1), 'CENTER'),
+                                ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+                                ('BOTTOMPADDING', (0,0), (-1,-1), 2),
+                                ('TOPPADDING', (0,0), (-1,-1), 2),
+                                ('LEFTPADDING', (0,0), (-1,-1), 2),
+                                ('RIGHTPADDING', (0,0), (-1,-1), 2),
+                            ]))
+                            return tabla
+
+                        if img_height > max_parte:
+                            n = max(1, int(_math.ceil(img_height / max_parte)))
+                            parte_px = max(1, int(_math.ceil(ih / n)))
+                            with PILImage.open(hm) as _pil_img:
+                                for k in range(n):
+                                    top = k * parte_px
+                                    bottom = min(ih, top + parte_px)
+                                    _crop = _pil_img.crop((0, top, iw, bottom)).copy()
+                                    _fd, _tmp = _tempfile.mkstemp(suffix='.png', prefix='heatmap_pdf_')
+                                    _os.close(_fd)
+                                    _crop.save(_tmp, "PNG")
+                                    _tmp_pdf_slices.append(_tmp)
+                                    _h_in = img_width * ((bottom - top) / max(1, iw))
+                                    if k > 0:
+                                        elementos.append(PageBreak())
+                                    elementos.append(_tabla_imagen(_tmp, img_width, _h_in))
+                        else:
+                            elementos.append(_tabla_imagen(hm, img_width, max(img_height, 0.5 * inch)))
+
+                        elementos.append(Spacer(1, 15))
+                    finally:
+                        pass
+
+            def add_page_number(canvas_obj, doc):
+                canvas_obj.saveState()
+                canvas_obj.setFont('Helvetica', 9)
+                canvas_obj.setFillColor(rl_colors.HexColor("#94a3b8"))
+                page_num = f"Página {doc.page}"
+                canvas_obj.drawRightString(7.7*inch, 0.4*inch, page_num)
+                canvas_obj.drawString(0.8*inch, 0.4*inch, "Generado por Fitts Web Evaluator")
+                canvas_obj.setStrokeColor(rl_colors.HexColor("#e2e8f0"))
+                canvas_obj.line(0.8*inch, 0.6*inch, 7.7*inch, 0.6*inch)
+                canvas_obj.restoreState()
+
+            doc = SimpleDocTemplate(
+                ruta, pagesize=LETTER,
+                topMargin=0.8 * inch, bottomMargin=0.9 * inch,
+                leftMargin=0.8 * inch, rightMargin=0.8 * inch
+            )
+            doc.build(elementos, onFirstPage=add_page_number, onLaterPages=add_page_number)
+
+            for _s in _tmp_pdf_slices:
+                try:
+                    if os.path.exists(_s):
+                        os.remove(_s)
+                except Exception:
+                    pass
+
+            fitts_toast.mostrar_toast(self, f"PDF GENERADO:\n{os.path.basename(ruta)}")
             if sys.platform == "win32":
                 os.startfile(ruta)
             elif sys.platform == "darwin":
@@ -2011,4 +2264,6 @@ class DialogoHistorialPruebasTester(QDialog):
                 self, "SE REQUIERE LA LIBRERÍA 'REPORTLAB' PARA GENERAR PDF", exito=False
             )
         except Exception as exc:
-            fitts_toast.mostrar_toast(self, f"NO SE PUDO GENERAR EL PDF:\n{exc}", exito=False)
+            fitts_toast.mostrar_toast(self, f"ERROR GENERANDO PDF: {exc}", exito=False)
+
+

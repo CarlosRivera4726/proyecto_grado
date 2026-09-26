@@ -5,10 +5,20 @@
 __pycache__/
 *.pyc
 *.pyo
+.venv/
+env/
+venv/
 
-# Imágenes temporales generadas por la app
+# PyInstaller / Empaquetado
+build/
+dist/
+*.spec.bak
+
+# Imágenes y archivos temporales generados por la app / pruebas
 captura_*.png
 heatmap_*.png
+scratch/
+scratch_*.png
 
 # PDFs generados
 *.pdf
@@ -25,5 +35,5 @@ heatmap_*.png
 # opencode (config local de la herramienta)
 .opencode/
 
-#json files
+# json files
 *.json

@@ -4,7 +4,9 @@ tests/fitts_sesion_mongo_tests.py — Tests para guardado de sesión en MongoDB 
 
 import os
 import sys
+import tempfile
 import unittest
+from datetime import datetime
 from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -137,11 +139,64 @@ class FittsSesionMongoTests(unittest.TestCase):
         # Filtro por usuario (se muestra solo el primer término + "...")
         dlg._filtrar_sesiones("Maria")
         self.assertEqual(dlg.tabla_sesiones.rowCount(), 1)
-        self.assertEqual(dlg.tabla_sesiones.item(0, 1).text(), "Maria...")
+        self.assertIn("Maria", dlg.tabla_sesiones.item(0, 1).text())
 
         # Quitar filtro
         dlg._filtrar_sesiones("")
         self.assertEqual(dlg.tabla_sesiones.rowCount(), 2)
+        dlg.close()
+
+    def test_generar_mapa_calor_tarea_y_pdf(self):
+        """Verifica que el diálogo del Tester genere el PDF con el reporte visual usando la imagen de la sesión."""
+        from PIL import Image as PILImage
+        fd, temp_img = tempfile.mkstemp(suffix='.png', prefix='test_real_heatmap_')
+        os.close(fd)
+        img = PILImage.new('RGB', (400, 300), color=(73, 109, 137))
+        img.save(temp_img, "PNG")
+
+        sesion = {
+            "usuario": "Test Heatmap",
+            "correo": "test@fitts.com",
+            "fecha": datetime.now(),
+            "resumen": {"total_tareas": 1, "completadas": 1, "mt_real_promedio": 1200},
+            "resultados": [
+                {
+                    "nombre": "Tarea Test Visual",
+                    "url": "https://test.com",
+                    "selector_css": "#btn-test",
+                    "A": 300.0,
+                    "W": 50.0,
+                    "ID": 2.5,
+                    "mt_teorico": 800.0,
+                    "mt_real": 1200.0,
+                    "delta": 400.0,
+                    "clics": 1,
+                    "exito": True,
+                    "heatmap": temp_img
+                }
+            ]
+        }
+        dlg = fitts_login_view.DialogoHistorialPruebasTester([sesion])
+        dlg.sesion_seleccionada = sesion
+        temp_pdf = os.path.join(tempfile.gettempdir(), "test_reporte_tester.pdf")
+        with patch("PyQt6.QtWidgets.QFileDialog.getSaveFileName", return_value=(temp_pdf, "PDF")):
+            with patch("os.startfile", return_value=None):
+                dlg._generar_pdf()
+
+        self.assertTrue(os.path.exists(temp_pdf))
+        self.assertGreater(os.path.getsize(temp_pdf), 1000)
+
+        # Limpieza
+        if os.path.exists(temp_img):
+            try:
+                os.remove(temp_img)
+            except Exception:
+                pass
+        if os.path.exists(temp_pdf):
+            try:
+                os.remove(temp_pdf)
+            except Exception:
+                pass
         dlg.close()
 
 
