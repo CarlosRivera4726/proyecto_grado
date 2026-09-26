@@ -7,13 +7,16 @@ Gestiona la resolución del logo de la aplicación con:
 3. Actualización suave del widget QLabel al recibir datos de MongoDB.
 """
 
+import sys
 from pathlib import Path
 from PyQt6.QtCore import QThread, pyqtSignal, Qt
 from PyQt6.QtGui import QPixmap, QIcon
 
 # Directorio base del proyecto y carpeta del logo local
-_ROOT_DIR = Path(__file__).resolve().parent.parent
+_ROOT_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
 _LOGO_DIR = _ROOT_DIR / "assets" / "logo"
+if not _LOGO_DIR.exists():
+    _LOGO_DIR = Path(__file__).resolve().parent.parent / "assets" / "logo"
 
 
 def obtener_ruta_logo_local() -> Path | None:

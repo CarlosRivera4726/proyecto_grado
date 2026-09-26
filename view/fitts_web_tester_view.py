@@ -22,7 +22,7 @@ from view.fitts_icono import icono_fitts
 from model.fitts_validadores import primer_termino
 from config.theme import (
     C, ESTILO_APP, PRIMARIO, PRIMARIO_HOVER, FONDO, CARD, BORDE,
-    BORDE_FUERTE, BORDE_BOTON, TEXTO, TEXTO_SEC, TEXTO_TER, EXITO, ERROR, ADVERTENCIA,
+    BORDE_FUERTE, BORDE_BOTON, TEXTO, TEXTO_SEC, TEXTO_TER, EXITO, ERROR, ADVERTENCIA, FUENTE,
     qss_card, qss_btn_primario, qss_btn_secundario, qss_btn_activo, qss_titulo, qss_subtitulo
 )
 
@@ -467,11 +467,29 @@ class FittsWebTesterView(QWidget):
         self.btn_exportar.clicked.connect(self.solicitar_exportar_y_guardar.emit)
         zona_lay.addWidget(self.btn_exportar)
 
-        self.btn_volver = QPushButton(" Volver al inicio")
-        self.btn_volver.setIcon(qta.icon("fa5s.arrow-left", color=TEXTO))
-        self.btn_volver.setIconSize(QSize(16, 16))
+        self.btn_volver = QPushButton()
         self.btn_volver.setStyleSheet(qss_btn_secundario())
         self.btn_volver.clicked.connect(self.solicitar_volver.emit)
+
+        lay_volver = QHBoxLayout(self.btn_volver)
+        lay_volver.setContentsMargins(0, 0, 0, 0)
+        lay_volver.setSpacing(8)
+        lay_volver.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        ico_volver = QLabel()
+        ico_volver.setPixmap(qta.icon("fa5s.arrow-left", color=TEXTO).pixmap(16, 16))
+        ico_volver.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        ico_volver.setStyleSheet("background: transparent; border: none;")
+
+        lbl_volver = QLabel("Volver al inicio")
+        lbl_volver.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        lbl_volver.setStyleSheet(
+            f"background: transparent; border: none; color: {TEXTO}; "
+            f"font-size: 13px; font-weight: 700; font-family: {FUENTE};"
+        )
+
+        lay_volver.addWidget(ico_volver)
+        lay_volver.addWidget(lbl_volver)
         zona_lay.addWidget(self.btn_volver)
 
         lay.addWidget(zona_fija)

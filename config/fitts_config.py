@@ -3,17 +3,24 @@ Configuración de conexión — lee credenciales desde .env en la raíz del proy
 Sin dependencias externas: parser manual del archivo .env.
 """
 import os
+import sys
 from pathlib import Path
 
-# .env está en la raíz del proyecto (un nivel arriba de config/)
-_env_path = Path(__file__).parent.parent / ".env"
-if _env_path.exists():
-    for _line in _env_path.read_text(encoding="utf-8").splitlines():
-        _line = _line.strip()
-        if not _line or _line.startswith("#") or "=" not in _line:
-            continue
-        _k, _v = _line.split("=", 1)
-        os.environ.setdefault(_k.strip(), _v.strip())
+# .env se busca junto al ejecutable, en _MEIPASS o en la raíz del proyecto
+_rutas_env = [
+    Path(sys.executable).parent / ".env",
+    Path(getattr(sys, "_MEIPASS", "")) / ".env",
+    Path(__file__).parent.parent / ".env"
+]
+for _p in _rutas_env:
+    if _p.exists() and _p.is_file():
+        for _line in _p.read_text(encoding="utf-8").splitlines():
+            _line = _line.strip()
+            if not _line or _line.startswith("#") or "=" not in _line:
+                continue
+            _k, _v = _line.split("=", 1)
+            os.environ.setdefault(_k.strip(), _v.strip())
+        break
 
 def _unquote(s: str) -> str:
     s = s.strip()

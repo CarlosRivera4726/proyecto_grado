@@ -9,15 +9,16 @@ import sys
 
 # Si se ejecuta como script principal con un Python distinto al del .venv del proyecto, delegar al .venv
 if __name__ == "__main__":
-    posibles_venvs = [
-        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".venv", "Scripts", "python.exe")),
-        os.path.abspath(os.path.join(os.path.dirname(__file__), ".venv", "Scripts", "python.exe"))
-    ]
-    for venv_py in posibles_venvs:
-        if os.path.exists(venv_py) and sys.executable.lower() != venv_py.lower():
-            import subprocess
-            res = subprocess.run([venv_py, os.path.abspath(__file__)] + sys.argv[1:])
-            sys.exit(res.returncode)
+    if not getattr(sys, "frozen", False):
+        posibles_venvs = [
+            os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".venv", "Scripts", "python.exe")),
+            os.path.abspath(os.path.join(os.path.dirname(__file__), ".venv", "Scripts", "python.exe"))
+        ]
+        for venv_py in posibles_venvs:
+            if os.path.exists(venv_py) and sys.executable.lower() != venv_py.lower():
+                import subprocess
+                res = subprocess.run([venv_py, os.path.abspath(__file__)] + sys.argv[1:])
+                sys.exit(res.returncode)
 
 
 try:
@@ -37,7 +38,10 @@ from viewmodel.fitts_navigation import FittsNavigationController
 def _registrar_fuentes():
     """Registra la familia Inter (empaquetada en assets/fonts) para que QSS
     y QFont la resuelvan siempre, sin depender del sistema operativo."""
-    dir_fuentes = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "fonts")
+    base_dir = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    dir_fuentes = os.path.join(base_dir, "assets", "fonts")
+    if not os.path.isdir(dir_fuentes):
+        dir_fuentes = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "fonts")
     if not os.path.isdir(dir_fuentes):
         return
     for nombre in os.listdir(dir_fuentes):
