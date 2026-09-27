@@ -108,6 +108,8 @@ class BotonVolver(QPushButton):
         self.setToolTip("Volver")
         self.setFixedSize(40, 40)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.setAutoDefault(False)
+        self.setDefault(False)
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self._ico = qta.icon("fa5s.arrow-left", color=TEXTO)
         self._ico_h = qta.icon("fa5s.arrow-left", color=PRIMARIO)
@@ -1672,11 +1674,21 @@ class DialogoRegistroUsuario(QDialog):
 
         fila = QHBoxLayout()
         fila.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        btn = QPushButton("Registrar usuario")
-        btn.setFixedWidth(200)
-        btn.clicked.connect(self._abrir_formulario)
-        fila.addWidget(btn)
+        self.btn_registrar = QPushButton("Registrar usuario")
+        self.btn_registrar.setFixedWidth(200)
+        self.btn_registrar.setDefault(True)
+        self.btn_registrar.setAutoDefault(True)
+        self.btn_registrar.clicked.connect(self._abrir_formulario)
+        fila.addWidget(self.btn_registrar)
         lay.addLayout(fila)
+        self.btn_registrar.setFocus()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self._abrir_formulario()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def _abrir_formulario(self):
         # pasar la ventana del módulo como padre del formulario para que los toast aparezcan ahí

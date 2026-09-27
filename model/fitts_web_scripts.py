@@ -447,17 +447,103 @@ JS_TESTER_INSPECTOR = r"""
         window.__fittsMode = 'none';
     };
 
+    // Función auxiliar para resolver el elemento objetivo en base a todos los atributos guardados
+    function findFittsTarget(taskInfo, targetId) {
+        if (!taskInfo) return null;
+        var org = pageOrigin();
+
+        var selector = taskInfo.selector_css || taskInfo.selector || '';
+        var elemInfo = taskInfo.elemento_info || {};
+        var expectedTag = (elemInfo.tag || taskInfo.tag || '').toUpperCase();
+        var expectedId = (elemInfo.id || taskInfo.id || '').trim();
+        var expectedText = (elemInfo.text || taskInfo.text || '').trim();
+        var targetPageX = taskInfo.obj_page_x !== undefined ? taskInfo.obj_page_x : (taskInfo.page_x !== undefined ? taskInfo.page_x : taskInfo.obj_x);
+        var targetPageY = taskInfo.obj_page_y !== undefined ? taskInfo.obj_page_y : (taskInfo.page_y !== undefined ? taskInfo.page_y : taskInfo.obj_y);
+        var targetW = taskInfo.obj_w || taskInfo.width || 10;
+        var targetH = taskInfo.obj_h || taskInfo.height || 10;
+        var target_id = targetId || taskInfo.target_id || '';
+
+        var targetEl = null;
+
+        // 1. Intentar selector CSS exacto
+        if (selector) {
+            try {
+                targetEl = document.querySelector(selector);
+                if (targetEl && (!targetEl.id || !targetEl.id.startsWith('__fitts_'))) return targetEl;
+            } catch (e) {}
+        }
+
+        // 2. Intentar por ID
+        if (expectedId) {
+            try {
+                targetEl = document.getElementById(expectedId) || document.querySelector('#' + CSS.escape(expectedId));
+                if (targetEl && (!targetEl.id || !targetEl.id.startsWith('__fitts_'))) return targetEl;
+            } catch (e) {}
+        }
+
+        // 3. Intentar por atributo data-fitts-target
+        if (target_id) {
+            try {
+                targetEl = document.querySelector('[data-fitts-target="' + target_id + '"]');
+                if (targetEl) return targetEl;
+            } catch (e) {}
+        }
+
+        // 4. Intentar por Coordenadas en la Página (elementFromPoint)
+        if (targetPageX !== undefined && targetPageY !== undefined) {
+            try {
+                var cx = targetPageX + (targetW / 2) - org.x;
+                var cy = targetPageY + (targetH / 2) - org.y;
+                if (cx >= 0 && cy >= 0 && cx <= window.innerWidth && cy <= window.innerHeight) {
+                    var elPoint = document.elementFromPoint(cx, cy);
+                    if (elPoint && (!elPoint.id || !elPoint.id.startsWith('__fitts_'))) {
+                        if (expectedTag) {
+                            var matchTag = elPoint.closest(expectedTag.toLowerCase());
+                            if (matchTag) return matchTag;
+                        }
+                        return elPoint;
+                    }
+                }
+            } catch (e) {}
+        }
+
+        // 5. Intentar por Etiqueta (Tag) + Texto exacto y proximidad estricta
+        if (expectedTag && expectedText && expectedText.length >= 2) {
+            try {
+                var tagToSearch = expectedTag.toLowerCase();
+                var candidates = document.querySelectorAll(tagToSearch);
+                var normExpectedText = expectedText.toLowerCase();
+
+                for (var i = 0; i < candidates.length; i++) {
+                    var cand = candidates[i];
+                    if (cand.id && cand.id.startsWith('__fitts_')) continue;
+                    var candText = (cand.innerText || cand.textContent || '').trim().toLowerCase();
+
+                    if (candText === normExpectedText || candText.includes(normExpectedText) || normExpectedText.includes(candText)) {
+                        if (targetPageX !== undefined && targetPageY !== undefined) {
+                            var rect = cand.getBoundingClientRect();
+                            var candPgX = rect.left + org.x;
+                            var candPgY = rect.top + org.y;
+                            var d = Math.hypot(candPgX - targetPageX, candPgY - targetPageY);
+                            if (d < 150) {
+                                return cand;
+                            }
+                        } else {
+                            return cand;
+                        }
+                    }
+                }
+            } catch (e) {}
+        }
+
+        return null;
+    }
+
     window.fittsLoadTaskForEdit = function(taskJson) {
         try {
             var task = typeof taskJson === 'string' ? JSON.parse(taskJson) : taskJson;
             var org = pageOrigin();
-            var targetEl = null;
-
-            if (task.selector_css) {
-                try {
-                    targetEl = document.querySelector(task.selector_css);
-                } catch (e) {}
-            }
+            var targetEl = findFittsTarget(task, 'true');
 
             var targetX = (task.obj_page_x !== undefined) ? task.obj_page_x : task.obj_x;
             var targetY = (task.obj_page_y !== undefined) ? task.obj_page_y : task.obj_y;
@@ -516,6 +602,7 @@ JS_USUARIO_RUNNER = r"""
         window.__fittsUserActive = false;
         window.__fittsTargetSelector = '';
         window.__fittsTargetId = '';
+        window.__fittsTargetData = null;
         window.__fittsCurrentTarget = null;
         window.__fittsStartTime = 0;
         window.__lastUserClick = null;
@@ -524,32 +611,153 @@ JS_USUARIO_RUNNER = r"""
         window.__fittsRunnerInit = true;
     }
 
-    window.fittsArmTask = function(selector, targetId) {
-        window.__fittsTargetSelector = selector;
-        window.__fittsTargetId = targetId || 'tarea_fitts';
+    function pageOrigin() {
+        return {
+            x: window.scrollX || window.pageXOffset || 0,
+            y: window.scrollY || window.pageYOffset || 0
+        };
+    }
+
+    // Función de localización estricta del objetivo específico guardado
+    function findUserTarget(taskInfo, targetId) {
+        if (!taskInfo) return null;
+        var org = pageOrigin();
+
+        var selector = taskInfo.selector_css || taskInfo.selector || '';
+        var elemInfo = taskInfo.elemento_info || {};
+        var expectedTag = (elemInfo.tag || taskInfo.tag || '').toUpperCase();
+        var expectedId = (elemInfo.id || taskInfo.id || '').trim();
+        var expectedText = (elemInfo.text || taskInfo.text || '').trim();
+        var targetPageX = taskInfo.obj_page_x !== undefined ? taskInfo.obj_page_x : (taskInfo.page_x !== undefined ? taskInfo.page_x : taskInfo.obj_x);
+        var targetPageY = taskInfo.obj_page_y !== undefined ? taskInfo.obj_page_y : (taskInfo.page_y !== undefined ? taskInfo.page_y : taskInfo.obj_y);
+        var targetW = taskInfo.obj_w || taskInfo.width || 10;
+        var targetH = taskInfo.obj_h || taskInfo.height || 10;
+        var target_id = targetId || taskInfo.target_id || '';
+
+        var targetEl = null;
+
+        // 1. Selector CSS exacto guardado
+        if (selector) {
+            try {
+                targetEl = document.querySelector(selector);
+                if (targetEl && (!targetEl.id || !targetEl.id.startsWith('__fitts_'))) return targetEl;
+            } catch (e) {}
+        }
+
+        // 2. ID exacto guardado
+        if (expectedId) {
+            try {
+                targetEl = document.getElementById(expectedId) || document.querySelector('#' + CSS.escape(expectedId));
+                if (targetEl && (!targetEl.id || !targetEl.id.startsWith('__fitts_'))) return targetEl;
+            } catch (e) {}
+        }
+
+        // 3. Atributo data-fitts-target si ya fue marcado previamente
+        if (target_id) {
+            try {
+                targetEl = document.querySelector('[data-fitts-target="' + target_id + '"]');
+                if (targetEl) return targetEl;
+            } catch (e) {}
+        }
+
+        // 4. Elemento ubicado exactamente en las coordenadas de página guardadas (elementFromPoint)
+        if (targetPageX !== undefined && targetPageY !== undefined) {
+            try {
+                var cx = targetPageX + (targetW / 2) - org.x;
+                var cy = targetPageY + (targetH / 2) - org.y;
+                if (cx >= 0 && cy >= 0 && cx <= window.innerWidth && cy <= window.innerHeight) {
+                    var elPoint = document.elementFromPoint(cx, cy);
+                    if (elPoint && (!elPoint.id || !elPoint.id.startsWith('__fitts_'))) {
+                        if (expectedTag) {
+                            var matchTag = elPoint.closest(expectedTag.toLowerCase());
+                            if (matchTag) return matchTag;
+                        }
+                        return elPoint;
+                    }
+                }
+            } catch (e) {}
+        }
+
+        // 5. Búsqueda por Etiqueta + Texto exacto Y proximidad estricta a las coordenadas guardadas
+        if (expectedTag && expectedText && expectedText.length >= 2) {
+            try {
+                var tagToSearch = expectedTag.toLowerCase();
+                var candidates = document.querySelectorAll(tagToSearch);
+                var normExpectedText = expectedText.toLowerCase();
+
+                for (var i = 0; i < candidates.length; i++) {
+                    var cand = candidates[i];
+                    if (cand.id && cand.id.startsWith('__fitts_')) continue;
+                    var candText = (cand.innerText || cand.textContent || '').trim().toLowerCase();
+
+                    if (candText === normExpectedText || candText.includes(normExpectedText) || normExpectedText.includes(candText)) {
+                        if (targetPageX !== undefined && targetPageY !== undefined) {
+                            var rect = cand.getBoundingClientRect();
+                            var candPgX = rect.left + org.x;
+                            var candPgY = rect.top + org.y;
+                            var d = Math.hypot(candPgX - targetPageX, candPgY - targetPageY);
+                            if (d < 150) {
+                                return cand;
+                            }
+                        } else {
+                            return cand;
+                        }
+                    }
+                }
+            } catch (e) {}
+        }
+
+        return null;
+    }
+
+    window.fittsArmTask = function(taskOrSelector, targetId) {
+        var info = {};
+        if (typeof taskOrSelector === 'string') {
+            info = { selector: taskOrSelector, selector_css: taskOrSelector };
+        } else if (typeof taskOrSelector === 'object' && taskOrSelector !== null) {
+            info = taskOrSelector;
+        }
+
+        var effectiveTargetId = targetId || info.target_id || 'tarea_fitts';
+        info.target_id = effectiveTargetId;
+        window.__fittsTargetId = effectiveTargetId;
+        window.__fittsTargetSelector = info.selector_css || info.selector || '';
+        window.__fittsTargetData = info;
         window.__fittsCurrentTarget = null;
         window.__lastUserClick = null;
 
-        try {
-            var el = document.querySelector(selector);
-            if (el) {
-                el.setAttribute('data-fitts-target', window.__fittsTargetId);
-                window.__fittsCurrentTarget = el;
-                var rect = el.getBoundingClientRect();
-                return {
-                    found: true,
-                    x: Math.round(rect.left),
-                    y: Math.round(rect.top),
-                    width: Math.round(rect.width),
-                    height: Math.round(rect.height)
-                };
-            }
-        } catch (e) {}
+        var el = findUserTarget(info, effectiveTargetId);
+        if (el) {
+            el.setAttribute('data-fitts-target', effectiveTargetId);
+            window.__fittsCurrentTarget = el;
+            var rect = el.getBoundingClientRect();
+            return {
+                found: true,
+                x: Math.round(rect.left),
+                y: Math.round(rect.top),
+                width: Math.round(rect.width),
+                height: Math.round(rect.height)
+            };
+        }
         return { found: false };
+    };
+
+    window.__fittsCountdownActive = false;
+    window.__fittsTargetScrollX = 0;
+    window.__fittsTargetScrollY = 0;
+
+    window.fittsSetCountdownMode = function(active, sx, sy) {
+        window.__fittsCountdownActive = !!active;
+        if (active) {
+            window.__fittsTargetScrollX = (typeof sx === 'number') ? sx : (window.scrollX || window.pageXOffset || 0);
+            window.__fittsTargetScrollY = (typeof sy === 'number') ? sy : (window.scrollY || window.pageYOffset || 0);
+            window.scrollTo(window.__fittsTargetScrollX, window.__fittsTargetScrollY);
+        }
     };
 
     window.fittsStartTask = function(initialClicks) {
         window.__fittsUserActive = true;
+        window.__fittsCountdownActive = false;
         window.__fittsStartTime = performance.now();
         window.__lastUserClick = null;
         window.__fittsTrajectory = [];
@@ -558,42 +766,19 @@ JS_USUARIO_RUNNER = r"""
 
     window.fittsStopTask = function() {
         window.__fittsUserActive = false;
+        window.__fittsCountdownActive = false;
     };
 
     window.fittsLockScroll = function(lock) {
-        window.__fittsScrollLocked = !!lock;
-        var de = document.documentElement;
-        var body = document.body || de;
-        if (lock) {
-            if (de) de.setAttribute('data-fitts-overflow-before', de.style.overflow || '');
-            if (body) body.setAttribute('data-fitts-overflow-before', body.style.overflow || '');
-            if (de) { de.style.overflow = 'hidden'; de.style.touchAction = 'none'; }
-            if (body) { body.style.overflow = 'hidden'; body.style.touchAction = 'none'; }
-        } else {
-            var prevDe = de ? (de.getAttribute('data-fitts-overflow-before') || '') : '';
-            var prevBody = body ? (body.getAttribute('data-fitts-overflow-before') || '') : '';
-            if (de) {
-                de.style.overflow = prevDe;
-                de.style.touchAction = '';
-                de.removeAttribute('data-fitts-overflow-before');
-            }
-            if (body) {
-                body.style.overflow = prevBody;
-                body.style.touchAction = '';
-                body.removeAttribute('data-fitts-overflow-before');
-            }
-        }
-        return window.__fittsScrollLocked;
+        window.fittsSetCountdownMode(lock);
+        return false;
     };
 
     if (!window.__fittsScrollBlockAttached) {
         window.__fittsScrollBlockAttached = true;
-        // Mientras __fittsScrollLocked es true (durante el countdown previo a
-        // la medición) se impide CUALQUIER scroll del usuario: rueda, touch,
-        // teclado y anclas #. El scroll restaurado por script sigue funcionando
-        // (overflow:hidden no bloquea window.scrollTo).
+        // Durante el countdown de 5s se mantiene fijo el scroll fijado por el tester
         function guardScroll(e) {
-            if (!window.__fittsScrollLocked) return;
+            if (!window.__fittsCountdownActive) return;
             if (e.cancelable) e.preventDefault();
             e.stopImmediatePropagation();
             e.stopPropagation();
@@ -601,25 +786,16 @@ JS_USUARIO_RUNNER = r"""
         ['wheel', 'mousewheel', 'touchmove', 'gesturestart'].forEach(function(t) {
             window.addEventListener(t, guardScroll, { passive: false, capture: true });
         });
+        window.addEventListener('scroll', function(e) {
+            if (window.__fittsCountdownActive) {
+                window.scrollTo(window.__fittsTargetScrollX, window.__fittsTargetScrollY);
+            }
+        }, { passive: true, capture: true });
         window.addEventListener('keydown', function(e) {
-            if (!window.__fittsScrollLocked) return;
+            if (!window.__fittsCountdownActive) return;
             var k = e.key;
             if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-                 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar', 'Enter'].indexOf(k) !== -1) {
-                if (e.cancelable) e.preventDefault();
-                e.stopImmediatePropagation();
-                e.stopPropagation();
-            }
-        }, true);
-        document.addEventListener('click', function(e) {
-            if (!window.__fittsScrollLocked) return;
-            // Durante el countdown NADA debe navegar: ni enlaces ni submits.
-            var t = e.target;
-            var a = (t && typeof t.closest === 'function') ?
-                t.closest('a[href], area[href]') : null;
-            var btn = (t && typeof t.closest === 'function') ?
-                t.closest('input[type=submit], input[type=image], button[type=submit], form button') : null;
-            if (a || btn) {
+                 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar'].indexOf(k) !== -1) {
                 if (e.cancelable) e.preventDefault();
                 e.stopImmediatePropagation();
                 e.stopPropagation();
@@ -627,31 +803,19 @@ JS_USUARIO_RUNNER = r"""
         }, true);
     }
 
-    function eatUserEvent(e) {
-        if (window.__fittsUserActive) {
-            e.preventDefault();
-            if (e.type === 'pointerdown' || e.type === 'mousedown') {
-                // mousedown/pointerdown: solo preventDefault. NO detener la
-                // propagación ni el focus, o el botón objetivo nunca ve el
-                // press real y el clic no se registra.
-                return;
-            }
-            e.stopImmediatePropagation();
-            e.stopPropagation();
-        }
-    }
     if (!window.__fittsUserBlockersAttached) {
         window.__fittsUserBlockersAttached = true;
-        // Nivel window + fase de captura: se ejecuta antes que cualquier
-        // listener de la página y matiza la navegación/activación real.
-        ['mousedown', 'mouseup', 'pointerdown', 'pointerup',
-         'dblclick', 'auxclick', 'submit', 'contextmenu'].forEach(function(tipo) {
-            window.addEventListener(tipo, eatUserEvent, true);
-        });
-        // Bloquear activación por teclado (Enter/Espacio sobre enlaces/botones)
-        window.addEventListener('keydown', function(e) {
-            if (window.__fittsUserActive && (e.key === 'Enter' || e.key === ' ')) {
-                eatUserEvent(e);
+        // Prevenir envío accidental de formularios y menús contextuales durante la prueba
+        window.addEventListener('submit', function(e) {
+            if (window.__fittsUserActive || window.__fittsCountdownActive) {
+                if (e.cancelable) e.preventDefault();
+                e.stopImmediatePropagation();
+                e.stopPropagation();
+            }
+        }, true);
+        window.addEventListener('contextmenu', function(e) {
+            if (window.__fittsUserActive || window.__fittsCountdownActive) {
+                if (e.cancelable) e.preventDefault();
             }
         }, true);
     }
@@ -696,31 +860,63 @@ JS_USUARIO_RUNNER = r"""
             var duration = now - window.__fittsStartTime;
             var clickedEl = e.target;
             var targetEl = window.__fittsCurrentTarget;
+            var targetInfo = window.__fittsTargetData || {};
 
             // Re-resolver el objetivo: si el DOM cambió (o el nodo se reemplazó)
             // durante la tarea, __fittsCurrentTarget puede apuntar a un elemento
-            // desmontado. Re-consultar el selector y/o el id evita falsos MISS.
+            // desmontado. Re-consultar con findUserTarget evita falsos MISS.
             if (!targetEl || !targetEl.isConnected) {
-                try {
-                    targetEl = document.querySelector(window.__fittsTargetSelector);
-                    if (targetEl) window.__fittsCurrentTarget = targetEl;
-                } catch (e) {}
+                targetEl = findUserTarget(targetInfo, window.__fittsTargetId);
+                if (targetEl) window.__fittsCurrentTarget = targetEl;
             }
             if (targetEl && (!targetEl.isConnected || targetEl.getAttribute('data-fitts-target') !== window.__fittsTargetId)) {
                 try {
-                    targetEl = document.querySelector('[' + window.__fittsTargetId + ']');
-                    if (targetEl) window.__fittsCurrentTarget = targetEl;
+                    var marked = document.querySelector('[data-fitts-target="' + window.__fittsTargetId + '"]');
+                    if (marked) {
+                        targetEl = marked;
+                        window.__fittsCurrentTarget = marked;
+                    }
                 } catch (e) {}
             }
 
             var hit = false;
+
+            // 1. El clic fue directamente sobre el elemento objetivo guardado o dentro de él
             if (targetEl) {
-                if (clickedEl === targetEl || targetEl.contains(clickedEl)) {
+                if (clickedEl === targetEl || targetEl.contains(clickedEl) || (clickedEl && typeof clickedEl.contains === 'function' && clickedEl.contains(targetEl))) {
                     hit = true;
                 } else {
                     var rect = targetEl.getBoundingClientRect();
-                    if (e.clientX >= rect.left && e.clientX <= rect.right &&
-                        e.clientY >= rect.top && e.clientY <= rect.bottom) {
+                    var pad = 3;
+                    if (e.clientX >= rect.left - pad && e.clientX <= rect.right + pad &&
+                        e.clientY >= rect.top - pad && e.clientY <= rect.bottom + pad) {
+                        hit = true;
+                    }
+                }
+            }
+
+            // 2. El elemento clickeado está marcado con el data-fitts-target de la tarea actual
+            if (!hit && clickedEl && typeof clickedEl.closest === 'function') {
+                var markedEl = clickedEl.closest('[data-fitts-target="' + window.__fittsTargetId + '"]');
+                if (markedEl) {
+                    hit = true;
+                    targetEl = markedEl;
+                }
+            }
+
+            // 3. El clic ocurrió dentro del área geométrica guardada del objetivo en la página
+            if (!hit && targetInfo) {
+                var targetPageX = targetInfo.obj_page_x !== undefined ? targetInfo.obj_page_x : (targetInfo.page_x !== undefined ? targetInfo.page_x : targetInfo.obj_x);
+                var targetPageY = targetInfo.obj_page_y !== undefined ? targetInfo.obj_page_y : (targetInfo.page_y !== undefined ? targetInfo.page_y : targetInfo.obj_y);
+                var targetW = targetInfo.obj_w || targetInfo.width;
+                var targetH = targetInfo.obj_h || targetInfo.height;
+
+                if (targetPageX !== undefined && targetPageY !== undefined && targetW && targetH) {
+                    var clkPageX = e.pageX !== undefined ? e.pageX : (e.clientX + (window.scrollX || 0));
+                    var clkPageY = e.pageY !== undefined ? e.pageY : (e.clientY + (window.scrollY || 0));
+                    var tol = 4;
+                    if (clkPageX >= (targetPageX - tol) && clkPageX <= (targetPageX + targetW + tol) &&
+                        clkPageY >= (targetPageY - tol) && clkPageY <= (targetPageY + targetH + tol)) {
                         hit = true;
                     }
                 }

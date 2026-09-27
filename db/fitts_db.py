@@ -754,10 +754,22 @@ def finalizar_sesion_en_vivo(sesion_id: str) -> bool:
 
 def listar_sesiones_en_vivo_activas() -> list:
     """Devuelve las sesiones realmente en vivo para supervisión del tester.
-    Excluye completadas y zombies (sin latido en los últimos 60 s)."""
+    Excluye completadas y zombies (sin latido en los últimos 15 s).
+    Limpia automáticamente en la BD las sesiones zombies."""
     try:
         db = conectar()
-        umbral = datetime.now(timezone.utc) - timedelta(seconds=60)
+        ahora = datetime.now(timezone.utc)
+        umbral = ahora - timedelta(seconds=15)
+
+        # Marcar automáticamente como completadas las sesiones inactivas / zombies
+        db.sesiones_en_vivo.update_many(
+            {
+                "estado": {"$ne": "completada"},
+                "actualizado_en": {"$lt": umbral},
+            },
+            {"$set": {"estado": "completada"}}
+        )
+
         cursor = db.sesiones_en_vivo.find(
             {
                 "estado": {"$ne": "completada"},

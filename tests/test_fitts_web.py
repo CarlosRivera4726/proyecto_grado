@@ -96,6 +96,41 @@ class TestFittsWeb(unittest.TestCase):
         self.assertIn("window.fittsStartTask = function(initialClicks)", JS_USUARIO_RUNNER)
         self.assertIn("typeof initialClicks === 'number'", JS_USUARIO_RUNNER)
 
+    def test_tarea_web_objetivos_texto_y_etiquetas_html(self):
+        """Verifica que el modelo y los scripts soporten objetivos de tipo texto
+        (P, SPAN, H1..H6, DIV) y no solo enlaces/botones, evaluando tags y texto."""
+        for tag_nombre in ["P", "SPAN", "H1", "H2", "DIV", "LABEL"]:
+            tarea_texto = {
+                "tipo": "web",
+                "url": "https://ejemplo.edu.co",
+                "selector_css": f"{tag_nombre.lower()}.destacado",
+                "elemento_info": {
+                    "tag": tag_nombre,
+                    "id": f"id-{tag_nombre.lower()}",
+                    "text": "Texto explicativo del objetivo"
+                },
+                "obj_x": 300,
+                "obj_y": 250,
+                "obj_w": 180,
+                "obj_h": 30,
+                "ini_x": 100,
+                "ini_y": 500,
+                "A": 320.0,
+                "W": 30.0,
+                "ID": 3.54,
+                "mt_teorico": 800.0,
+                "nombre": f"Clic en {tag_nombre} de texto",
+                "descripcion": f"Haz clic en el texto {tag_nombre}"
+            }
+            faltantes = validar_tarea(tarea_texto)
+            self.assertEqual(faltantes, [], f"La tarea con tag {tag_nombre} debe ser válida")
+
+        # Comprobar que JS_USUARIO_RUNNER y JS_TESTER_INSPECTOR incluyen resolución por etiqueta y texto
+        self.assertIn("findUserTarget", JS_USUARIO_RUNNER)
+        self.assertIn("expectedTag", JS_USUARIO_RUNNER)
+        self.assertIn("expectedText", JS_USUARIO_RUNNER)
+        self.assertIn("findFittsTarget", JS_TESTER_INSPECTOR)
+
     def test_navegacion_bloqueada_en_modo_medicion(self):
         """EN MEDICIÓN el usuario jamás sale de la web de la tarea: se bloquea
         cualquier URL distinta (enlaces, redirecciones, formularios) y se

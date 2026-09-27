@@ -96,11 +96,10 @@ class FittsWebUsuarioViewModel(QObject):
         self._timer_poll_comando.setInterval(350)
         self._timer_poll_comando.timeout.connect(self._verificar_comando_tester)
 
-        # Latido de sesión en vivo: mantiene actualizado_en fresco para que el
-        # tester NO auto-detenga la supervisión mientras el usuario completa una
-        # tarea (la lectura + cuenta regresiva + movimiento superan a menudo 60 s).
+        # Latido de sesión en vivo: mantiene actualizado_en fresco cada 3s para que
+        # la sesión esté activa en tiempo real y expire a los pocos segundos si se cierra.
         self._timer_heartbeat = QTimer(self)
-        self._timer_heartbeat.setInterval(10000)
+        self._timer_heartbeat.setInterval(3000)
         self._timer_heartbeat.timeout.connect(self._enviar_heartbeat)
 
         # Configuración del canal WebEngine
@@ -157,6 +156,21 @@ class FittsWebUsuarioViewModel(QObject):
         if w and h:
             self.view.web_view.setFixedSize(w, h)
 
+    def _pre_cargar_url_conjunto(self):
+        """Precarga la URL de la primera tarea en el navegador en segundo plano
+        apenas se selecciona el conjunto (JSON o MongoDB), de modo que mientras el
+        usuario completa el registro, todos los recursos de la web ya se rendericen."""
+        if not self.tareas:
+            return
+        self._aplicar_resolucion_tester()
+        primera = self.tareas[0]
+        url_t = primera.get("url", "")
+        if url_t:
+            url_norm = self._url_efectiva(url_t)
+            self._establecer_url_permitida(url_norm)
+            self._set_permitir_redirects(True)
+            self.view.web_view.setUrl(QUrl(url_norm))
+
     def _cargar_json(self):
         ruta, _ = QFileDialog.getOpenFileName(
             self.view, "Cargar Conjunto de Tareas Web desde JSON", "", "JSON (*.json)"
@@ -173,6 +187,7 @@ class FittsWebUsuarioViewModel(QObject):
             self.tareas = tareas
             self.conjunto_id = None
             self.conjunto_nombre = doc.get("nombre", os.path.splitext(os.path.basename(ruta))[0])
+            self._pre_cargar_url_conjunto()
             return True
         except Exception as exc:
             fitts_toast.mostrar_toast(self.view, f"ERROR AL CARGAR JSON: {exc}", exito=False)
@@ -209,6 +224,7 @@ class FittsWebUsuarioViewModel(QObject):
             self.tareas = tareas
             self.conjunto_id = sel_id
             self.conjunto_nombre = conjunto.get("nombre", "Conjunto MongoDB")
+            self._pre_cargar_url_conjunto()
             return True
         except Exception as ex:
             fitts_toast.mostrar_toast(self.view, f"ERROR AL OBTENER CONJUNTO:\n{ex}", exito=False)
@@ -350,7 +366,7 @@ class FittsWebUsuarioViewModel(QObject):
 
         # Si ya estamos en la URL deseada, simplemente armar el marcador invisible
         url_actual = self.view.web_view.url().toString()
-        if url_actual == url:
+        if url_actual == url or quitar_barra_final(url_actual) == quitar_barra_final(url):
             self._armar_marcador_invisible()
         else:
             self.view.web_view.setUrl(QUrl(url))
@@ -429,23 +445,41 @@ class FittsWebUsuarioViewModel(QObject):
             return
 
         tarea = self.tareas[self.idx_actual]
-        selector = tarea.get("selector_css", "").replace('"', r'\"')
         target_id = f"tarea_{self.idx_actual + 1}"
+
+        task_data = {
+            "selector": tarea.get("selector_css", ""),
+            "selector_css": tarea.get("selector_css", ""),
+            "target_id": target_id,
+            "tag": tarea.get("elemento_info", {}).get("tag", ""),
+            "id": tarea.get("elemento_info", {}).get("id", ""),
+            "classes": tarea.get("elemento_info", {}).get("classes", ""),
+            "text": tarea.get("elemento_info", {}).get("text", ""),
+            "elemento_info": tarea.get("elemento_info", {}),
+            "obj_x": tarea.get("obj_x", 0),
+            "obj_y": tarea.get("obj_y", 0),
+            "obj_w": tarea.get("obj_w", 1),
+            "obj_h": tarea.get("obj_h", 1),
+            "obj_page_x": tarea.get("obj_page_x", tarea.get("obj_x", 0)),
+            "obj_page_y": tarea.get("obj_page_y", tarea.get("obj_y", 0)),
+            "page_x": tarea.get("obj_page_x", tarea.get("obj_x", 0)),
+            "page_y": tarea.get("obj_page_y", tarea.get("obj_y", 0)),
+            "width": tarea.get("obj_w", 1),
+            "height": tarea.get("obj_h", 1),
+        }
+        task_json = json.dumps(task_data)
 
         # Este llamado inserta el marcador en el elemento SIN NINGÚN EFECTO VISUAL
         js_arm = f"""
         if (window.fittsArmTask) {{
-            window.fittsArmTask("{selector}", "{target_id}");
+            window.fittsArmTask({task_json}, "{target_id}");
         }}
         """
         self.view.web_view.page().runJavaScript(js_arm)
 
     def _bloquear_scroll(self, bloquear: bool):
-        """Bloquea/desbloquea el scroll del usuario durante el countdown previo
-        a la medición. La restauración por script (window.scrollTo) NO se ve
-        afectada: el bloqueo usa overflow:hidden + evitadores de eventos."""
         self.view.web_view.page().runJavaScript(
-            f"if (window.fittsLockScroll) window.fittsLockScroll({str(bloquear).lower()});")
+            f"if (window.fittsSetCountdownMode) window.fittsSetCountdownMode({str(bloquear).lower()});")
 
     def _rearmar_y_reactivar_medicion(self):
         """Re-etiqueta el marcador invisible del objetivo y desbloquea scroll.
@@ -470,22 +504,21 @@ class FittsWebUsuarioViewModel(QObject):
         self._conteo_segundos = 5
         # Reproducir la posición guardada por el tester: mismo scroll y mismo
         # punto de inicio en pantalla, tal como se dejó al guardar la tarea.
-        # El scroll se re-afirma en un tick posterior al bloqueo (overflow:hidden
-        # no detiene window.scrollTo pero sí puede desplazarlo en algunas
-        # páginas) y el puntero se coloca justo después, ANTES de que termine
-        # el countdown y comience la medición.
         if self.tareas and self.idx_actual < len(self.tareas):
             tarea = self.tareas[self.idx_actual]
             self._restaurar_posicion_tarea(tarea)
+            sx = int(tarea.get("scroll_x") or 0)
+            sy = int(tarea.get("scroll_y") or 0)
             ini_x = tarea.get("ini_x", 100)
             ini_y = tarea.get("ini_y", 100)
+            self.view.web_view.page().runJavaScript(
+                f"if (window.fittsSetCountdownMode) window.fittsSetCountdownMode(true, {sx}, {sy});")
             QTimer.singleShot(
                 80,
                 lambda: (self._restaurar_posicion_tarea(tarea),
                          self._posicionar_cursor_inicio(ini_x, ini_y)))
         # Los clics acumulados se conservan si la tarea viene de repetición
         self.view.set_estado_conteo(self._conteo_segundos)
-        self._bloquear_scroll(True)
         self._timer_conteo.start()
 
     def _tick_conteo(self):
@@ -505,7 +538,8 @@ class FittsWebUsuarioViewModel(QObject):
         ini_y = tarea.get("ini_y", 100)
 
         # 0. El countdown terminó: liberar scroll y re-afirmar el objetivo
-        self._bloquear_scroll(False)
+        self.view.web_view.page().runJavaScript(
+            "if (window.fittsSetCountdownMode) window.fittsSetCountdownMode(false);")
         self._armar_marcador_invisible()
 
         # 0b. Re-afirmar la posición guardada por el tester: asegura que el
@@ -975,6 +1009,11 @@ class FittsWebUsuarioViewModel(QObject):
                 self.idx_actual += 1
                 if self.idx_actual < len(self.tareas):
                     self._cargar_tarea_actual()
+                    fitts_toast.mostrar_toast(
+                        self.view,
+                        "TAREA APROBADA: SE HA CARGADO LA SIGUIENTE TAREA. PRESIONA 'INICIAR TAREA' PARA COMENZAR",
+                        exito=True
+                    )
                 else:
                     self._finalizar_sesion()
             else:
@@ -1033,6 +1072,11 @@ class FittsWebUsuarioViewModel(QObject):
             self.idx_actual += 1
             if self.idx_actual < len(self.tareas):
                 self._cargar_tarea_actual()
+                fitts_toast.mostrar_toast(
+                    self.view,
+                    "TAREA APROBADA: SE HA CARGADO LA SIGUIENTE TAREA. PRESIONA 'INICIAR TAREA' PARA COMENZAR",
+                    exito=True
+                )
             else:
                 self._finalizar_sesion()
         elif comando == "repetir":

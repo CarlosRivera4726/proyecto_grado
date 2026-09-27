@@ -127,26 +127,38 @@ class FittsWebUsuarioView(QWidget):
         root_lay.setContentsMargins(0, 0, 0, 0)
         root_lay.setSpacing(0)
 
-        # 1. Navegador Web (arriba; centrado en su celda si tiene tamaño fijo)
+        # Contenedor central que empaqueta el navegador y la barra de opciones
+        self.contenedor_central = QWidget()
+        self.contenedor_central.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.contenedor_central.setStyleSheet("background: transparent;")
+
+        lay_central = QVBoxLayout(self.contenedor_central)
+        lay_central.setContentsMargins(0, 0, 0, 0)
+        lay_central.setSpacing(12)
+
+        # 1. Navegador Web
         self.web_view = QWebEngineView()
         self.pagina_bloqueada = PaginaWebBloqueada(self.web_view)
         self.web_view.setPage(self.pagina_bloqueada)
         self.web_view.setUrl(QUrl("about:blank"))
-        root_lay.addWidget(self.web_view, 0, 0)
-        root_lay.setRowStretch(0, 1)
+        lay_central.addWidget(self.web_view, alignment=Qt.AlignmentFlag.AlignCenter)
 
-        # 2. Barra de opciones DEBAJO del navegador (separada, sin rozar)
+        # 2. Barra de opciones DEBAJO del navegador (justo debajito, con espaciado limpio)
         self.barra_control = self._crear_barra_control()
-        root_lay.addWidget(self.barra_control, 1, 0)
+        lay_central.addWidget(self.barra_control, alignment=Qt.AlignmentFlag.AlignCenter)
+
+        # Empaquetar todo el contenedor centrado vertical y horizontalmente en la pantalla
+        root_lay.addWidget(self.contenedor_central, 0, 0, alignment=Qt.AlignmentFlag.AlignCenter)
 
     def _crear_barra_control(self) -> QWidget:
-        """Barra de opciones: va como fila propia debajo del navegador."""
+        """Barra de opciones: se ubica directamente debajo del navegador."""
         container = QWidget()
         container.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         container.setStyleSheet("background: transparent;")
 
         lay_container = QVBoxLayout(container)
-        lay_container.setContentsMargins(0, 12, 0, 24)
+        lay_container.setContentsMargins(0, 0, 0, 0)
+        lay_container.setSpacing(0)
 
         panel = QFrame()
         panel.setFixedHeight(64)
