@@ -340,9 +340,16 @@ class FittsWebTesterViewModel(QObject):
         # 2. Inyectar inspector de Tester
         self.view.web_view.page().runJavaScript(JS_TESTER_INSPECTOR)
 
-        # 3. Ocultar anuncios, popups y avisos de cookies para que no estorben
-        #    al marcar objetivo/inicio ni alteren el layout de la medición.
-        self.view.web_view.page().runJavaScript(JS_ADBLOCK)
+        # 3. Ocultar anuncios, popups y avisos de cookies (desactivado por solicitud)
+        # self.view.web_view.page().runJavaScript(JS_ADBLOCK)
+
+        # 4. Si había una tarea pendiente de edición tras navegar a una nueva página:
+        if getattr(self, "_tarea_pendiente_edicion", None):
+            t_edit = self._tarea_pendiente_edicion
+            self._tarea_pendiente_edicion = None
+            task_json = json.dumps(t_edit)
+            js_call = f"if (window.fittsLoadTaskForEdit) {{ window.fittsLoadTaskForEdit({task_json}); }}"
+            self.view.web_view.page().runJavaScript(js_call, self._on_task_loaded_for_edit)
 
     def _activar_marcar_objetivo(self):
         # Asegurar inyección del script en la página actual activa
@@ -621,17 +628,39 @@ class FittsWebTesterViewModel(QObject):
                 "height": t.get("obj_h", 1)
             }
 
-            # Navegar a la URL de la tarea si es diferente
+            # Navegar a la URL de la tarea solo si es genuinamente diferente
             tarea_url = t.get("url")
             url_actual = self.view.web_view.url().toString()
-            if tarea_url and tarea_url != url_actual and tarea_url != "about:blank":
-                self._navegar_a_url(tarea_url)
+            
+            def _urls_equivalentes(u1: str, u2: str) -> bool:
+                if not u1 or not u2:
+                    return False
+                s1 = str(u1).strip().lower()
+                s2 = str(u2).strip().lower()
+                if s1 == s2:
+                    return True
+                def limpiar(s):
+                    if s.startswith("https://"):
+                        s = s[8:]
+                    elif s.startswith("http://"):
+                        s = s[7:]
+                    if s.startswith("www."):
+                        s = s[4:]
+                    return s.rstrip("/")
+                return limpiar(s1) == limpiar(s2)
 
-            # Inyectar inspector y cargar tarea en la página
-            self.view.web_view.page().runJavaScript(JS_TESTER_INSPECTOR)
-            task_json = json.dumps(t)
-            js_call = f"if (window.fittsLoadTaskForEdit) {{ window.fittsLoadTaskForEdit({task_json}); }}"
-            self.view.web_view.page().runJavaScript(js_call, self._on_task_loaded_for_edit)
+            cambia_url = bool(tarea_url and tarea_url != "about:blank" and not _urls_equivalentes(tarea_url, url_actual))
+
+            if cambia_url:
+                self._tarea_pendiente_edicion = t
+                self._navegar_a_url(tarea_url)
+            else:
+                self._tarea_pendiente_edicion = None
+                # Inyectar inspector y cargar tarea en la página actual sin recargar
+                self.view.web_view.page().runJavaScript(JS_TESTER_INSPECTOR)
+                task_json = json.dumps(t)
+                js_call = f"if (window.fittsLoadTaskForEdit) {{ window.fittsLoadTaskForEdit({task_json}); }}"
+                self.view.web_view.page().runJavaScript(js_call, self._on_task_loaded_for_edit)
             
             fitts_toast.mostrar_toast(self.view, f"EDITANDO TAREA '{t.get('nombre')}'")
 

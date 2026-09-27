@@ -407,9 +407,8 @@ class FittsWebUsuarioViewModel(QObject):
         # 2. Inyectar script de ejecución invisible
         self.view.web_view.page().runJavaScript(JS_USUARIO_RUNNER)
 
-        # 2b. Ocultar anuncios, popups y avisos de cookies: la medición queda
-        #     limpia y estable (sin banners fixed que intercepten clics).
-        self.view.web_view.page().runJavaScript(JS_ADBLOCK)
+        # 2b. Ocultar anuncios, popups y avisos de cookies (desactivado por solicitud)
+        # self.view.web_view.page().runJavaScript(JS_ADBLOCK)
 
         # 3. Re-etiquetar el marcador invisible y desbloquear scroll. Si una
         #    navegación extra (redirect, consent) disparó loadFinished a mitad
@@ -801,8 +800,10 @@ class FittsWebUsuarioViewModel(QObject):
             on_listo(None)
             return
         try:
-            doc_w = max(1, int(doc_w))
-            doc_h = max(1, int(doc_h))
+            # Clamping a límites seguros para evitar que páginas con scroll infinito
+            # excedan el límite de textura de Chromium (16384px) y provoquen un crash FATAL.
+            doc_w = max(1, min(8192, int(doc_w)))
+            doc_h = max(1, min(12000, int(doc_h)))
         except (TypeError, ValueError):
             on_listo(None)
             return
@@ -870,12 +871,12 @@ class FittsWebUsuarioViewModel(QObject):
                 print("[FittsWebUsuario] La recarga de página completa en vista oculta falló; respaldo = viewport visible")
                 _finalizar(self._grabar_vista_visible())
                 return
-            # Mismo aspecto que la vista visible (adblock activo) y scroll al
+            # Mismo aspecto que la vista visible y scroll al
             # inicio del documento para alinearse con el canvas del heatmap.
-            try:
-                snap.page().runJavaScript(JS_ADBLOCK)
-            except Exception as ex:
-                print("[FittsWebUsuario] Error inyectando adblock en vista oculta:", ex)
+            # try:
+            #     snap.page().runJavaScript(JS_ADBLOCK)
+            # except Exception as ex:
+            #     print("[FittsWebUsuario] Error inyectando adblock en vista oculta:", ex)
             try:
                 snap.page().runJavaScript("window.scrollTo(0, 0);")
             except Exception:
