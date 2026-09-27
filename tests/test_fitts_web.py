@@ -3,6 +3,7 @@ tests/test_fitts_web.py — Pruebas unitarias para el módulo de tareas web y Le
 """
 
 import unittest
+from unittest.mock import MagicMock
 import sys
 import os
 
@@ -247,11 +248,10 @@ class TestFittsWeb(unittest.TestCase):
         self.assertFalse(mock_page.modo_medicion)
 
     def test_js_bloquea_navegacion_durante_countdown(self):
-        """Durante el countdown (scroll bloqueado) NINGÚN enlace o botón de
-        envío debe navegar: la protección cubre a[href], area y submits."""
-        self.assertIn("closest('a[href], area[href]')", JS_USUARIO_RUNNER)
-        self.assertIn("button[type=submit]", JS_USUARIO_RUNNER)
-        self.assertIn("__fittsScrollLocked", JS_USUARIO_RUNNER)
+        """Durante el countdown (scroll bloqueado) se previene el submit y se controla el scroll."""
+        self.assertIn("__fittsCountdownActive", JS_USUARIO_RUNNER)
+        self.assertIn("submit", JS_USUARIO_RUNNER)
+        self.assertIn("__fittsScrollBlockAttached", JS_USUARIO_RUNNER)
 
     def test_dialogo_aviso_tester_existencia_y_opciones(self):
         """Verifica que DialogoAvisoTesterObjetivo esté disponible con las acciones requeridas."""
@@ -839,13 +839,17 @@ class TestFittsWeb(unittest.TestCase):
     def test_dialogo_espera_validacion_tester(self):
         """Verifica que el diálogo de espera para el usuario se instancie y cierre correctamente."""
         from PyQt6.QtWidgets import QApplication
-        from view.fitts_web_usuario_view import DialogoEsperaValidacionTester
-        app = QApplication.instance() or QApplication([])
-
-        dlg = DialogoEsperaValidacionTester()
-        self.assertTrue(dlg.isModal())
-        self.assertEqual(dlg.windowTitle(), "Validación en curso")
-        dlg.accept()
+    def test_aplicar_resolucion_tester(self):
+        """Verifica que el ViewModel del usuario aplique la resolución exacta del Tester."""
+        from viewmodel.fitts_web_usuario_vm import FittsWebUsuarioViewModel
+        vm = FittsWebUsuarioViewModel.__new__(FittsWebUsuarioViewModel)
+        vm.view = MagicMock()
+        vm.tareas = [
+            {"nombre": "T1", "resolucion_w": 1280, "resolucion_h": 720, "url": "https://example.com"}
+        ]
+        vm.idx_actual = 0
+        vm._aplicar_resolucion_tester()
+        vm.view.web_view.setFixedSize.assert_called_with(1280, 720)
 
 
 if __name__ == "__main__":

@@ -150,11 +150,14 @@ class FittsWebUsuarioViewModel(QObject):
     def _aplicar_resolucion_tester(self):
         if not self.tareas:
             return
-        primera = self.tareas[0]
-        w = primera.get("resolucion_w")
-        h = primera.get("resolucion_h")
+        tarea = self.tareas[self.idx_actual] if (0 <= self.idx_actual < len(self.tareas)) else self.tareas[0]
+        w = tarea.get("resolucion_w") or getattr(self, "resolucion_w", None)
+        h = tarea.get("resolucion_h") or getattr(self, "resolucion_h", None)
         if w and h:
-            self.view.web_view.setFixedSize(w, h)
+            try:
+                self.view.web_view.setFixedSize(int(w), int(h))
+            except Exception as e:
+                print(f"[FittsWebUsuario] Error ajustando resolución: {e}")
 
     def _pre_cargar_url_conjunto(self):
         """Precarga la URL de la primera tarea en el navegador en segundo plano
@@ -187,6 +190,8 @@ class FittsWebUsuarioViewModel(QObject):
             self.tareas = tareas
             self.conjunto_id = None
             self.conjunto_nombre = doc.get("nombre", os.path.splitext(os.path.basename(ruta))[0])
+            self.resolucion_w = doc.get("resolucion_w")
+            self.resolucion_h = doc.get("resolucion_h")
             self._pre_cargar_url_conjunto()
             return True
         except Exception as exc:
@@ -224,6 +229,8 @@ class FittsWebUsuarioViewModel(QObject):
             self.tareas = tareas
             self.conjunto_id = sel_id
             self.conjunto_nombre = conjunto.get("nombre", "Conjunto MongoDB")
+            self.resolucion_w = conjunto.get("resolucion_w")
+            self.resolucion_h = conjunto.get("resolucion_h")
             self._pre_cargar_url_conjunto()
             return True
         except Exception as ex:
@@ -347,6 +354,7 @@ class FittsWebUsuarioViewModel(QObject):
             self._finalizar_sesion()
             return
             
+        self._aplicar_resolucion_tester()
         self._clics_tarea_actual = 0
         tarea = self.tareas[self.idx_actual]
         url = self._url_efectiva(tarea.get("url", "about:blank"))

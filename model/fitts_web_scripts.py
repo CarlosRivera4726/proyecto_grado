@@ -951,10 +951,6 @@ JS_USUARIO_RUNNER = r"""
             e.stopImmediatePropagation();
             e.stopPropagation();
         }, true);
-
-        // Segunda capa defensiva: si la página tenía su propio listener de 'click'
-        // en window (registrado antes de nuestra inyección), insistir en anular.
-        window.addEventListener('click', eatUserEvent, true);
     }
 })();
 """

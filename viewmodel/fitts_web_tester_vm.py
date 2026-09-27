@@ -656,6 +656,10 @@ class FittsWebTesterViewModel(QObject):
             fitts_toast.mostrar_toast(self.view, "EL CONJUNTO NO TIENE TAREAS PARA GUARDAR", exito=False)
             return
 
+        view_size = self.view.web_view.size()
+        resolucion_w = view_size.width()
+        resolucion_h = view_size.height()
+
         # 1. Exportar JSON
         sug_nom = (self.nombre_conjunto or "conjunto_fitts_web").lower().replace(" ", "_") + ".json"
         ruta, _ = QFileDialog.getSaveFileName(self.view, "Exportar Conjunto a JSON", sug_nom, "JSON (*.json)")
@@ -667,6 +671,8 @@ class FittsWebTesterViewModel(QObject):
                 "tipo": "conjunto_web_fitts",
                 "nombre": self.nombre_conjunto or "Conjunto Web",
                 "creado_por": self.usuario_actual,
+                "resolucion_w": resolucion_w,
+                "resolucion_h": resolucion_h,
                 "tareas": self.tareas
             }
             with open(ruta, "w", encoding="utf-8") as f:
@@ -683,7 +689,13 @@ class FittsWebTesterViewModel(QObject):
 
         nombre_bd = self.nombre_conjunto or "Conjunto Web Fitts"
         try:
-            cid = fitts_db.guardar_conjunto(nombre_bd.strip(), self.tareas, self.usuario_actual)
+            cid = fitts_db.guardar_conjunto(
+                nombre_bd.strip(),
+                self.tareas,
+                self.usuario_actual,
+                resolucion_w=resolucion_w,
+                resolucion_h=resolucion_h
+            )
             self.nombre_conjunto = nombre_bd.strip()
             fitts_toast.mostrar_toast(self.view, f"CONJUNTO '{nombre_bd.strip()}' GUARDADO EN MONGODB (ID: {cid[:8]}...)")
         except Exception as exc:

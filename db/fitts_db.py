@@ -251,7 +251,9 @@ def login_usuario(datos: dict) -> dict:
 
 
 def guardar_conjunto(nombre: str, tareas: list, usuario: str,
-                     conjunto_id: str = None) -> str:
+                     conjunto_id: str = None,
+                     resolucion_w: int = None,
+                     resolucion_h: int = None) -> str:
     for i, t in enumerate(tareas):
         faltantes = validar_tarea(t)
         if faltantes:
@@ -265,22 +267,36 @@ def guardar_conjunto(nombre: str, tareas: list, usuario: str,
     entrada = {"usuario": usuario, "fecha": ahora,
                "accion": "modificado" if conjunto_id else "creado"}
 
+    # Derivar resolucion_w y resolucion_h de las tareas si no se pasaron explícitamente
+    if resolucion_w is None and tareas:
+        resolucion_w = tareas[0].get("resolucion_w")
+    if resolucion_h is None and tareas:
+        resolucion_h = tareas[0].get("resolucion_h")
+
     if conjunto_id:
+        update_set = {"nombre": nombre, "tareas": tareas}
+        if resolucion_w is not None:
+            update_set["resolucion_w"] = resolucion_w
+        if resolucion_h is not None:
+            update_set["resolucion_h"] = resolucion_h
+
         db.conjuntos_prueba.update_one(
             {"_id": ObjectId(conjunto_id)},
             {
-                "$set":  {"nombre": nombre, "tareas": tareas},
+                "$set":  update_set,
                 "$push": {"historial": entrada},
             },
         )
         return conjunto_id
 
     doc = {
-        "nombre":     nombre,
-        "creado_por": usuario,
-        "creado_en":  ahora,
-        "tareas":     tareas,
-        "historial":  [entrada],
+        "nombre":       nombre,
+        "creado_por":   usuario,
+        "creado_en":    ahora,
+        "resolucion_w": resolucion_w,
+        "resolucion_h": resolucion_h,
+        "tareas":       tareas,
+        "historial":    [entrada],
     }
     return str(db.conjuntos_prueba.insert_one(doc).inserted_id)
 
