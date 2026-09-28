@@ -725,7 +725,11 @@ class FittsWebUsuarioViewModel(QObject):
             return {
                 trajectory: window.__fittsTrajectory || [],
                 click_count: window.__fittsTotalClicks || 0,
-                heatmap_res: res
+                heatmap_res: res,
+                scroll_x: window.scrollX || window.pageXOffset || 0,
+                scroll_y: window.scrollY || window.pageYOffset || 0,
+                view_w: window.innerWidth || 0,
+                view_h: window.innerHeight || 0
             };
         })();
         """
@@ -759,10 +763,17 @@ class FittsWebUsuarioViewModel(QObject):
             elif isinstance(hm_res, str):
                 heatmap_data = hm_res
 
-            def _cerrar(pm):
+            crop_viewport = (
+                int(res.get('scroll_x', 0) or 0),
+                int(res.get('scroll_y', 0) or 0),
+                int(res.get('view_w', getattr(self.view.web_view, 'width', lambda: 1280)()) or 1280),
+                int(res.get('view_h', getattr(self.view.web_view, 'height', lambda: 720)()) or 720)
+            )
+
+            def _cerrar(pm, crop_reg=None):
                 try:
                     self._finalizar_tarea_con_captura(
-                        tarea, duracion_ms, hit, pm, tray, clics, heatmap_data)
+                        tarea, duracion_ms, hit, pm, tray, clics, heatmap_data, crop=crop_reg)
                 except Exception as exc:
                     print("[FittsWebUsuario] Error en _finalizar_tarea_con_captura:", exc)
                     fitts_toast.mostrar_toast(
@@ -774,11 +785,12 @@ class FittsWebUsuarioViewModel(QObject):
                 # Imagen de página COMPLETA en vista oculta, alineada 1:1 con
                 # el canvas del heatmap (mismas coordenadas de documento).
                 self._capturar_pagina_completa(
-                    tarea.get("url", ""), doc_w, doc_h, _cerrar)
+                    tarea.get("url", ""), doc_w, doc_h, _cerrar, crop_fallback=crop_viewport)
             else:
-                # Respaldo: captura del viewport visible SIN tocar la página.
+                # Respaldo: captura del viewport visible SIN tocar la página,
+                # recortando el heatmap a la región visible para que no se apachurre.
                 try:
-                    _cerrar(self._grabar_vista_visible())
+                    _cerrar(self._grabar_vista_visible(), crop_reg=crop_viewport)
                 except Exception as exc:
                     print("[FittsWebUsuario] Error en captura de respaldo:", exc)
                     _cerrar(None)
@@ -799,7 +811,7 @@ class FittsWebUsuarioViewModel(QObject):
             return pm
         return None
 
-    def _capturar_pagina_completa(self, url, doc_w, doc_h, on_listo):
+    def _capturar_pagina_completa(self, url, doc_w, doc_h, on_listo, crop_fallback=None):
         """Captura la web COMPLETA (docW x docH) en una vista de navegador
         EFÍMERA y fuera de pantalla, con el MISMO perfil que la vista visible
         (cookies/sesión compartidas). La vista visible del usuario queda
@@ -826,7 +838,7 @@ class FittsWebUsuarioViewModel(QObject):
         estado = {"hecho": False}
         timer_to = None
 
-        def _finalizar(pm):
+        def _finalizar(pm, is_fallback=False):
             if estado["hecho"]:
                 return
             estado["hecho"] = True
@@ -835,13 +847,17 @@ class FittsWebUsuarioViewModel(QObject):
                     timer_to.stop()
                 except Exception:
                     pass
-            on_listo(pm)
+            crop_to_pass = crop_fallback if is_fallback else None
+            try:
+                on_listo(pm, crop_reg=crop_to_pass)
+            except TypeError:
+                on_listo(pm)
 
         try:
             snap = QWebEngineView()
         except Exception as ex:
             print("[FittsWebUsuario] No se pudo crear la vista de captura de página completa:", ex)
-            on_listo(None)
+            _finalizar(self._grabar_vista_visible(), is_fallback=True)
             return
 
         snap.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
@@ -852,7 +868,7 @@ class FittsWebUsuarioViewModel(QObject):
         except Exception as ex:
             print("[FittsWebUsuario] Error preparando vista de captura:", ex)
             snap.deleteLater()
-            on_listo(None)
+            _finalizar(self._grabar_vista_visible(), is_fallback=True)
             return
         snap.move(-30000, -30000)
         snap.setFixedSize(doc_w, doc_h)
@@ -865,36 +881,30 @@ class FittsWebUsuarioViewModel(QObject):
             except Exception as ex:
                 print("[FittsWebUsuario] Error grab moderno en vista oculta:", ex)
                 pm = None
-            if pm is None or pm.isNull():
+            if pm is None or pm.isNull() or pm.height() < 50:
                 print("[FittsWebUsuario] Vista oculta de captura dio imagen vacía; respaldo = viewport visible")
                 pm = self._grabar_vista_visible()
+                _finalizar(pm, is_fallback=True)
+            else:
+                _finalizar(pm, is_fallback=False)
             try:
                 snap.deleteLater()
             except Exception:
                 pass
-            _finalizar(pm)
 
         def _on_cargada(ok):
             if estado["hecho"]:
                 return
-            if not ok:
-                print("[FittsWebUsuario] La recarga de página completa en vista oculta falló; respaldo = viewport visible")
-                _finalizar(self._grabar_vista_visible())
-                return
-            # Mismo aspecto que la vista visible y scroll al
-            # inicio del documento para alinearse con el canvas del heatmap.
-            # try:
-            #     snap.page().runJavaScript(JS_ADBLOCK)
-            # except Exception as ex:
-            #     print("[FittsWebUsuario] Error inyectando adblock en vista oculta:", ex)
+            # Aunque ok sea False por algún tracker bloqueado en Semana,
+            # el contenido visual principal suele estar listo:
             try:
                 snap.page().runJavaScript("window.scrollTo(0, 0);")
             except Exception:
                 pass
             try:
-                QTimer.singleShot(300, _hacer_grab)
+                QTimer.singleShot(400, _hacer_grab)
             except Exception:
-                QTimer.singleShot(80, _hacer_grab)
+                _hacer_grab()
 
         snap.loadFinished.connect(_on_cargada)
         snap.load(QUrl(url))
@@ -902,7 +912,7 @@ class FittsWebUsuarioViewModel(QObject):
         timer_to = QTimer(snap)
         timer_to.setSingleShot(True)
         timer_to.setInterval(12000)
-        timer_to.timeout.connect(lambda: _finalizar(self._grabar_vista_visible()))
+        timer_to.timeout.connect(lambda: _finalizar(self._grabar_vista_visible(), is_fallback=True))
         timer_to.start()
 
     def _finalizar_tarea_con_captura(self, tarea, duracion_ms, hit, full_pixmap, tray, clics, heatmap_data=None, crop=None):

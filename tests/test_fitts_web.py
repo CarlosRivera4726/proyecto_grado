@@ -678,7 +678,7 @@ class TestFittsWeb(unittest.TestCase):
             vm._comenzar_validacion_hit()
             with patch.object(
                     vm, "_capturar_pagina_completa",
-                    side_effect=lambda url, w, h, cb: cb(vm.view.web_view.grab())) as mock_snap:
+                    side_effect=lambda url, w, h, cb, **kw: cb(vm.view.web_view.grab())) as mock_snap:
                 vm._iniciar_captura_completa(vm.tareas[0], 450.0, True)
                 args, _ = dummy_page.runJavaScript.call_args
                 on_prepared = args[1]
