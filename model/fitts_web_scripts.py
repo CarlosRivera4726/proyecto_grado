@@ -966,13 +966,9 @@ window.fittsGenerateHeatmapper = function() {
     var rawTrajectory = window.__fittsTrajectory || [];
     if (rawTrajectory.length < 2) return null;
 
-    var docW = Math.max(
-        document.documentElement.scrollWidth,
-        document.body ? document.body.scrollWidth : 0,
-        window.innerWidth
-    );
+    var docW = window.innerWidth || (document.documentElement ? document.documentElement.clientWidth : 0) || 1280;
     var docH = Math.max(
-        document.documentElement.scrollHeight,
+        document.documentElement ? document.documentElement.scrollHeight : 0,
         document.body ? document.body.scrollHeight : 0,
         window.innerHeight
     );

@@ -744,7 +744,17 @@ class FittsWebUsuarioViewModel(QObject):
             hm_res = res.get('heatmap_res')
             if isinstance(hm_res, dict):
                 heatmap_data = hm_res.get('heatmap_data')
-                doc_w = int(hm_res.get('docW', 0) or 0)
+                ancho_visor = 0
+                if hasattr(self.view, "web_view") and hasattr(self.view.web_view, "width"):
+                    try:
+                        w_val = self.view.web_view.width()
+                        if isinstance(w_val, (int, float)) and int(w_val) > 0:
+                            ancho_visor = int(w_val)
+                    except Exception:
+                        pass
+                if not ancho_visor:
+                    ancho_visor = int(tarea.get("resolucion_w", 0) or 0)
+                doc_w = ancho_visor if ancho_visor > 0 else int(hm_res.get('docW', 0) or 0)
                 doc_h = int(hm_res.get('docH', 0) or 0)
             elif isinstance(hm_res, str):
                 heatmap_data = hm_res
