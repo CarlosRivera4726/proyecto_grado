@@ -11,6 +11,7 @@ Este directorio contiene la documentación técnica y funcional detallada del de
 | **Sprint 1** | Autenticación, Capturas, Fórmulas de Fitts y Conjuntos JSON | SB01 a SB09 | [SPRINT_1_DOCUMENTACION.md](file:///c:/Users/Carlos/Documents/GitHub/proyecto_grado/sprints/SPRINT_1_DOCUMENTACION.md) | Completado |
 | **Sprint 2** | Persistencia, Conexión a Base de Datos y Medición de Tiempos/Trayectorias | SB10 a SB15 | [SPRINT_2_DOCUMENTACION.md](file:///c:/Users/Carlos/Documents/GitHub/proyecto_grado/sprints/SPRINT_2_DOCUMENTACION.md) | Completado |
 | **Sprint 3** | Clics en Pantalla, Persistencia de Sesión Completa, Reportes (PDF/CSV) y Visualización de Métricas | SB16 a SB20 | [SPRINT_3_DOCUMENTACION.md](file:///c:/Users/Carlos/Documents/GitHub/proyecto_grado/sprints/SPRINT_3_DOCUMENTACION.md) | Completado |
+| **Sprint 4** | Acceso, pruebas web, historial, supervisión, administración y experiencia del usuario | S4-01 a S4-06 (documentales) | [SPRINT_4_DOCUMENTACION.md](SPRINT_4_DOCUMENTACION.md) | Completado |
 
 ---
 
@@ -41,3 +42,13 @@ Este directorio contiene la documentación técnica y funcional detallada del de
 * **SB18:** Configurar el guardado y generación de un documento PDF con todos los resultados previamente guardados de la prueba realizada *(8h - Carlos Rivera)*
 * **SB19:** Configurar el guardado y generación de un archivo CSV con todos los resultados previamente guardados de la prueba realizada *(5h - Juan Oviedo)*
 * **SB20:** Implementación de visualización de las métricas calculadas para cada una de las tareas *(5h - Juan Oviedo)*
+
+### [Sprint 4 — Acceso, pruebas web y supervisión](SPRINT_4_DOCUMENTACION.md)
+* **S4-01:** Acceso, identidad visual y roles Tester/Super Tester
+* **S4-02:** Diseño de pruebas web e importación desde JSON o MongoDB
+* **S4-03:** Historial, búsqueda y reportes PDF/CSV desde Tester
+* **S4-04:** Supervisión en vivo y validación para continuar o repetir
+* **S4-05:** Panel Super Tester, indicadores y administración de cuentas
+* **S4-06:** Ejecución web y retroalimentación del usuario
+
+Los códigos S4-01 a S4-06 organizan esta documentación; la monografía no agrega códigos SB después de SB20.
