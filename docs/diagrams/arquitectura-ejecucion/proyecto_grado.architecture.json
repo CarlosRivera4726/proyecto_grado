@@ -1,0 +1,424 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Fitts Lab — Arquitectura y acciones actuales",
+    "locale": "es",
+    "output": "proyecto_grado.architecture.html",
+    "quality_profile": "showcase",
+    "views": [
+      {
+        "id": "acceso",
+        "label": "Acceso y roles",
+        "focus": [
+          "entry_point",
+          "navigation",
+          "login_view",
+          "tester_ui",
+          "usuario_ui",
+          "admin_ui"
+        ],
+        "note": "PyQt6 organiza inicio, diseño y ejecución; el rol super_tester habilita la administración dentro del módulo Tester."
+      },
+      {
+        "id": "diseno",
+        "label": "Diseño de tareas web",
+        "focus": [
+          "tester_ui",
+          "tester_web",
+          "fitts_model",
+          "data_access",
+          "mongo_atlas"
+        ],
+        "note": "El tester marca objetivo e inicio en el DOM, calcula A/W, ID y MT, y publica conjuntos JSON en MongoDB."
+      },
+      {
+        "id": "ejecucion",
+        "label": "Ejecución y resultados",
+        "focus": [
+          "usuario_ui",
+          "usuario_web",
+          "heatmap",
+          "data_access",
+          "mongo_atlas"
+        ],
+        "note": "El usuario reproduce resolución y scroll, mide clics y trayectoria, y guarda capturas, mapa de calor y resultados."
+      },
+      {
+        "id": "supervision",
+        "label": "Supervisión y administración",
+        "focus": [
+          "tester_ui",
+          "usuario_ui",
+          "admin_ui",
+          "data_access",
+          "mongo_atlas"
+        ],
+        "note": "Las sesiones en vivo, los latidos y las órdenes continuar/repetir circulan por MongoDB; Super Tester gestiona roles y conjuntos."
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "entry_point",
+      "type": "backend",
+      "label": "Arranque PyQt6",
+      "sublabel": "main.py",
+      "tag": "QApplication · precarga DB",
+      "pos": [
+        600,
+        35
+      ],
+      "size": [
+        200,
+        72
+      ]
+    },
+    {
+      "id": "navigation",
+      "type": "backend",
+      "label": "Navegación MVVM",
+      "sublabel": "fitts_navigation.py",
+      "tag": "QStackedWidget",
+      "pos": [
+        600,
+        165
+      ],
+      "size": [
+        200,
+        72
+      ]
+    },
+    {
+      "id": "login_view",
+      "type": "security",
+      "label": "Inicio y autenticación",
+      "sublabel": "fitts_login_view.py",
+      "tag": "tester · super_tester",
+      "pos": [
+        100,
+        315
+      ],
+      "size": [
+        210,
+        75
+      ]
+    },
+    {
+      "id": "tester_ui",
+      "type": "frontend",
+      "label": "Diseño de pruebas",
+      "sublabel": "fitts_web_tester_*",
+      "tag": "tareas · supervisión",
+      "pos": [
+        590,
+        315
+      ],
+      "size": [
+        220,
+        75
+      ]
+    },
+    {
+      "id": "usuario_ui",
+      "type": "frontend",
+      "label": "Evaluación de usuario",
+      "sublabel": "fitts_web_usuario_*",
+      "tag": "ejecución · revisión",
+      "pos": [
+        1090,
+        315
+      ],
+      "size": [
+        230,
+        75
+      ]
+    },
+    {
+      "id": "admin_ui",
+      "type": "frontend",
+      "label": "Panel Super Tester",
+      "sublabel": "fitts_super_tester_view.py",
+      "tag": "KPIs · roles · conjuntos",
+      "pos": [
+        100,
+        495
+      ],
+      "size": [
+        220,
+        75
+      ]
+    },
+    {
+      "id": "tester_web",
+      "type": "frontend",
+      "label": "Inspector web embebido",
+      "sublabel": "QWebEngineView + QWebChannel",
+      "tag": "DOM · selector CSS · inicio",
+      "pos": [
+        590,
+        495
+      ],
+      "size": [
+        230,
+        75
+      ]
+    },
+    {
+      "id": "usuario_web",
+      "type": "frontend",
+      "label": "Runner web embebido",
+      "sublabel": "QWebEngineView + QWebChannel",
+      "tag": "clics · trayectoria · tiempo",
+      "pos": [
+        1090,
+        495
+      ],
+      "size": [
+        230,
+        75
+      ]
+    },
+    {
+      "id": "config",
+      "type": "security",
+      "label": "Configuración local",
+      "sublabel": "fitts_config.py · theme.py",
+      "tag": "entorno · estilos",
+      "pos": [
+        100,
+        680
+      ],
+      "size": [
+        220,
+        75
+      ]
+    },
+    {
+      "id": "fitts_model",
+      "type": "backend",
+      "label": "Modelo de Fitts",
+      "sublabel": "fitts_model.py · validadores.py",
+      "tag": "A/W · ID · MT · entradas",
+      "pos": [
+        590,
+        680
+      ],
+      "size": [
+        230,
+        75
+      ]
+    },
+    {
+      "id": "heatmap",
+      "type": "backend",
+      "label": "Captura y resultados",
+      "sublabel": "fitts_web_usuario_vm.py",
+      "tag": "heatmap · PDF · CSV",
+      "pos": [
+        1090,
+        680
+      ],
+      "size": [
+        230,
+        75
+      ]
+    },
+    {
+      "id": "data_access",
+      "type": "backend",
+      "label": "Persistencia y control",
+      "sublabel": "db/fitts_db.py",
+      "tag": "CRUD · sesiones en vivo",
+      "pos": [
+        590,
+        870
+      ],
+      "size": [
+        230,
+        75
+      ]
+    },
+    {
+      "id": "mongo_atlas",
+      "type": "database",
+      "label": "MongoDB Atlas",
+      "sublabel": "cluster remoto",
+      "tag": "6 colecciones funcionales",
+      "pos": [
+        590,
+        1040
+      ],
+      "size": [
+        230,
+        75
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Aplicación de escritorio PyQt6",
+      "wraps": [
+        "entry_point",
+        "navigation",
+        "login_view",
+        "tester_ui",
+        "usuario_ui",
+        "admin_ui",
+        "tester_web",
+        "usuario_web",
+        "config",
+        "fitts_model",
+        "heatmap",
+        "data_access"
+      ],
+      "pad": 22
+    }
+  ],
+  "connections": [
+    {
+      "id": "arranca",
+      "from": "entry_point",
+      "to": "navigation",
+      "label": "construye vistas",
+      "variant": "emphasis",
+      "labelDy": 24
+    },
+    {
+      "id": "inicio",
+      "from": "navigation",
+      "to": "login_view",
+      "label": "inicio de sesión"
+    },
+    {
+      "id": "disenador",
+      "from": "navigation",
+      "to": "tester_ui",
+      "label": "módulo Tester",
+      "variant": "emphasis",
+      "labelDy": 24
+    },
+    {
+      "id": "participante",
+      "from": "navigation",
+      "to": "usuario_ui",
+      "label": "módulo Usuario",
+      "variant": "emphasis"
+    },
+    {
+      "id": "administra",
+      "from": "tester_ui",
+      "to": "admin_ui",
+      "label": "rol super_tester",
+      "variant": "security"
+    },
+    {
+      "id": "inspecciona",
+      "from": "tester_ui",
+      "to": "tester_web",
+      "label": "inyecta inspector",
+      "variant": "emphasis",
+      "labelDy": 24,
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "mide",
+      "from": "usuario_ui",
+      "to": "usuario_web",
+      "label": "inyecta runner",
+      "variant": "emphasis",
+      "labelDy": 24
+    },
+    {
+      "id": "calcula",
+      "from": "tester_web",
+      "to": "fitts_model",
+      "label": "objetivo e inicio",
+      "variant": "emphasis",
+      "labelDy": 24
+    },
+    {
+      "id": "captura",
+      "from": "usuario_web",
+      "to": "heatmap",
+      "label": "clics y trayectoria",
+      "variant": "emphasis",
+      "labelDy": 24
+    },
+    {
+      "id": "valida_tarea",
+      "from": "data_access",
+      "to": "fitts_model",
+      "label": "valida_tarea()"
+    },
+    {
+      "id": "guarda_resultados",
+      "from": "heatmap",
+      "to": "data_access",
+      "label": "resultados y sesiones"
+    },
+    {
+      "id": "gestiona",
+      "from": "admin_ui",
+      "to": "data_access",
+      "label": "roles y conjuntos",
+      "labelDy": -24
+    },
+    {
+      "id": "configura",
+      "from": "config",
+      "to": "data_access",
+      "label": "configuración de DB",
+      "variant": "security",
+      "labelDx": -90
+    },
+    {
+      "id": "persiste",
+      "from": "data_access",
+      "to": "mongo_atlas",
+      "label": "PyMongo",
+      "variant": "emphasis",
+      "labelDy": 24
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Diseño web · viewmodel/fitts_web_tester_vm.py",
+      "items": [
+        "Navega a la URL, inspecciona el DOM y marca el objetivo y el punto de partida.",
+        "Calcula A/W, ID y MT; conserva selector CSS, scroll y resolución por tarea.",
+        "Añade, edita y quita tareas; el ViewModel exporta JSON y llama directamente a db.fitts_db.guardar_conjunto."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Ejecución · viewmodel/fitts_web_usuario_vm.py",
+      "items": [
+        "Carga conjuntos desde JSON o MongoDB y registra datos de la persona evaluada.",
+        "Reproduce resolución y scroll, limita navegación y activa una cuenta regresiva de cinco segundos.",
+        "El script JS mide clics, trayectoria y tiempo; se puede enviar una tarea a revisión."
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Resultados y supervisión",
+      "items": [
+        "Captura página completa o viewport, compone un mapa de calor y calcula MT real menos MT teórico.",
+        "Guarda la sesión consolidada y ofrece PDF y CSV.",
+        "El usuario emite latidos; el tester supervisa sesiones y ordena continuar o repetir mediante sesiones_en_vivo."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Administración y datos",
+      "items": [
+        "Super Tester consulta KPIs y gestiona testers, roles, conjuntos y sesiones con restricciones sobre el último administrador.",
+        "db/fitts_db.py valida cada tarea con model.validar_tarea y gestiona testers, usuarios, conjuntos_prueba, resultados, sesiones_en_vivo y configuracion.",
+        "Las relaciones se infieren del código local; no se verificó la conectividad real con MongoDB Atlas ni se leyeron credenciales."
+      ]
+    }
+  ]
+}

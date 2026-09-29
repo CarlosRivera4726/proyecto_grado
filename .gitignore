@@ -35,5 +35,6 @@ scratch_*.png
 # opencode (config local de la herramienta)
 .opencode/
 
-# json files
+#json files
 *.json
+!docs/diagrams/arquitectura-ejecucion/proyecto_grado.architecture.json
