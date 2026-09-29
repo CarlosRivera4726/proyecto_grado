@@ -20,7 +20,7 @@ import qtawesome as qta
 
 from config.theme import TEXTO
 from model.fitts_model import dist, w_menor, calc_ID, calc_MT, FittsModel
-from model.fitts_validadores import primer_termino, validar_url, mensaje_error_url, quitar_barra_final
+from model.fitts_validadores import primer_termino, validar_url, mensaje_error_url, quitar_barra_final, validar_sin_caracteres_especiales, mensaje_error_caracteres_especiales
 from model.fitts_web_scripts import QWEBCHANNEL_JS, JS_TESTER_INSPECTOR, JS_ADBLOCK
 import view.fitts_toast as fitts_toast
 
@@ -494,6 +494,9 @@ class FittsWebTesterViewModel(QObject):
         nombre_manual = self.view.inp_tarea_nom.text().strip()
         if len(nombre_manual) > 255:
             fitts_toast.mostrar_toast(self.view, "EL NOMBRE DE LA TAREA NO DEBE SUPERAR LOS 255 CARACTERES", exito=False)
+            return
+        if nombre_manual and not validar_sin_caracteres_especiales(nombre_manual, permitir_numeros=True):
+            fitts_toast.mostrar_toast(self.view, mensaje_error_caracteres_especiales("EL NOMBRE DE LA TAREA"), exito=False)
             return
         nombre = nombre_manual or f"Tarea Web {len(self.tareas) + 1}"
 

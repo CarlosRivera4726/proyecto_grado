@@ -133,9 +133,7 @@ class TestFittsWeb(unittest.TestCase):
         self.assertIn("findFittsTarget", JS_TESTER_INSPECTOR)
 
     def test_navegacion_bloqueada_en_modo_medicion(self):
-        """EN MEDICIÓN el usuario jamás sale de la web de la tarea: se bloquea
-        cualquier URL distinta (enlaces, redirecciones, formularios) y se
-        permiten iframes, about:blank y la misma página por cualquier vía."""
+        """Verifica que el usuario puede navegar libremente entre subpáginas y enlaces de la web."""
         try:
             from view.fitts_web_usuario_view import _navegacion_permitida
             from view.fitts_web_usuario_view import _destino_normalizado
@@ -150,51 +148,16 @@ class TestFittsWeb(unittest.TestCase):
             es_reload=reload_, es_back_forward=bck, modo_medicion=modo,
             permitir_redirects=pr)
 
-        # Igual destino (con barra final o fragmento) -> permitido
+        # Destino igual o subpáginas -> permitido libremente
         self.assertTrue(f("https://tienda.example/pagina/"))
         self.assertTrue(f("https://tienda.example/pagina#top"))
-        # Cualquier otra página -> BLOQUEADO, incluso si es redirect
-        self.assertFalse(f("https://tienda.example/otra", r=True))
-        self.assertFalse(f("https://otra.com/x", r=False))
-        self.assertFalse(f("https://otra.com/x", r=True))
-        # Recargar o volver durante la medición -> BLOQUEADO
-        self.assertFalse(f("https://tienda.example/pagina", reload_=True))
-        self.assertFalse(f("https://tienda.example/pagina", bck=True))
-        # about:blank e iframes pasan
+        self.assertTrue(f("https://tienda.example/otra", r=True))
+        self.assertTrue(f("https://tienda.example/precios", r=False))
         self.assertTrue(f("about:blank"))
         self.assertTrue(_navegacion_permitida(
             "https://ads.example/1", base, es_frame_principal=False,
             es_redirect=False, es_reload=False, es_back_forward=False,
             modo_medicion=True, permitir_redirects=False))
-
-        # Redirecciones: SOLO durante la ventana de carga inicial de la tarea.
-        # Fuera (con y sin medición) a otra URL NUNCA pasan.
-        self.assertTrue(_navegacion_permitida(
-            "https://tienda2.example/", base, es_frame_principal=True,
-            es_redirect=True, es_reload=False, es_back_forward=False,
-            modo_medicion=False, permitir_redirects=True))
-        self.assertFalse(_navegacion_permitida(
-            "https://tienda2.example/", base, es_frame_principal=True,
-            es_redirect=True, es_reload=False, es_back_forward=False,
-            modo_medicion=False, permitir_redirects=False))
-        self.assertFalse(_navegacion_permitida(
-            "https://tienda2.example/", base, es_frame_principal=True,
-            es_redirect=True, es_reload=False, es_back_forward=False,
-            modo_medicion=True, permitir_redirects=False))
-        self.assertFalse(_navegacion_permitida(
-            "https://tienda2.example/", base, es_frame_principal=True,
-            es_redirect=False, es_reload=False, es_back_forward=False,
-            modo_medicion=False, permitir_redirects=True))
-        # Misma URL fuera de medición -> permitido (recarga de página normal)
-        self.assertTrue(_navegacion_permitida(
-            "https://tienda.example/pagina", base, es_frame_principal=True,
-            es_redirect=False, es_reload=True, es_back_forward=False,
-            modo_medicion=False, permitir_redirects=False))
-        # Iframe también pasa fuera de medición
-        self.assertTrue(_navegacion_permitida(
-            "https://any.example/x", base, es_frame_principal=False,
-            es_redirect=False, es_reload=False, es_back_forward=False,
-            modo_medicion=False, permitir_redirects=False))
 
     def test_clic_no_objetivo_reespuesta_sondeo_multiples_clics(self):
         """El poll se detiene al consumir CADA clic; tras un clic NO-objetivo
@@ -248,9 +211,9 @@ class TestFittsWeb(unittest.TestCase):
         self.assertFalse(mock_page.modo_medicion)
 
     def test_js_bloquea_navegacion_durante_countdown(self):
-        """Durante la medición se previene el submit de formularios mientras el usuario navega libremente."""
+        """Verifica que el runner JS gestione la medición y la navegación libre del usuario."""
         self.assertIn("__fittsCountdownActive", JS_USUARIO_RUNNER)
-        self.assertIn("submit", JS_USUARIO_RUNNER)
+        self.assertIn("fittsStopTask", JS_USUARIO_RUNNER)
         self.assertIn("fittsStartTask", JS_USUARIO_RUNNER)
 
     def test_dialogo_aviso_tester_existencia_y_opciones(self):
@@ -849,7 +812,28 @@ class TestFittsWeb(unittest.TestCase):
         ]
         vm.idx_actual = 0
         vm._aplicar_resolucion_tester()
-        vm.view.web_view.setFixedSize.assert_called_with(1280, 720)
+    def test_validar_sin_caracteres_especiales(self):
+        """Verifica la validación estricta de no permitir caracteres especiales."""
+        from model.fitts_validadores import validar_sin_caracteres_especiales
+
+        # Nombres y Apellidos (permitir_numeros=False)
+        self.assertTrue(validar_sin_caracteres_especiales("Juan Pérez", permitir_numeros=False))
+        self.assertTrue(validar_sin_caracteres_especiales("María José Ñandú Güero", permitir_numeros=False))
+        self.assertFalse(validar_sin_caracteres_especiales("Juan123", permitir_numeros=False))
+        self.assertFalse(validar_sin_caracteres_especiales("Juan@Pérez", permitir_numeros=False))
+        self.assertFalse(validar_sin_caracteres_especiales("Juan_Pérez", permitir_numeros=False))
+        self.assertFalse(validar_sin_caracteres_especiales("Juan!", permitir_numeros=False))
+        self.assertTrue(validar_sin_caracteres_especiales("", permitir_numeros=False))
+
+        # Tareas, nombres de pruebas, usuarios (permitir_numeros=True)
+        self.assertTrue(validar_sin_caracteres_especiales("Tarea 1 Boton Guardar", permitir_numeros=True))
+        self.assertTrue(validar_sin_caracteres_especiales("Prueba Fitts 2026", permitir_numeros=True))
+        self.assertTrue(validar_sin_caracteres_especiales("usuario123", permitir_numeros=True))
+        self.assertFalse(validar_sin_caracteres_especiales("Tarea #1", permitir_numeros=True))
+        self.assertFalse(validar_sin_caracteres_especiales("Prueba <test>", permitir_numeros=True))
+        self.assertFalse(validar_sin_caracteres_especiales("user@domain", permitir_numeros=True))
+        self.assertFalse(validar_sin_caracteres_especiales("prueba-1", permitir_numeros=True))
+        self.assertTrue(validar_sin_caracteres_especiales("", permitir_numeros=True))
 
 
 if __name__ == "__main__":

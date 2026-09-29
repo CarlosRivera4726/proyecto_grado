@@ -29,8 +29,7 @@ from config.theme import (
 
 
 def _destino_normalizado(url: str) -> str:
-    """URL sin barra final ni fragmento '#' (navegar a un ancla de la misma
-    página no es salir de la web de la tarea)."""
+    """URL sin barra final ni fragmento '#'."""
     s = (url or "").strip().rstrip("/")
     indice_fragmento = s.find("#")
     if indice_fragmento != -1:
@@ -42,64 +41,31 @@ def _navegacion_permitida(destino: str, url_permitida: str,
                           es_frame_principal: bool, es_redirect: bool,
                           es_reload: bool, es_back_forward: bool,
                           modo_medicion: bool, permitir_redirects: bool) -> bool:
-    """Regla única de navegación página bloqueada (testeable sin Qt).
-
-    El usuario JAMÁS sale de la web de la tarea: solo se admite exactamente la
-    misma URL (anclas #, recargas). Las redirecciones de servidor del primer
-    load (http→https, www↔sin-www, login) solo se toleran mientras
-    permitir_redirects=True — ventana transitoria que el VM abre justo antes
-    de setUrl y cierra al completarse la carga. En medición se bloquea además
-    recargar/volver (reiniciarían el JS y perderían clics/trayectoria).
-    Iframes siempre entran (no rompen el layout)."""
-    if not es_frame_principal:
-        return True
-    if not destino or destino == "about:blank":
-        return True
-    mismo_destino = _destino_normalizado(destino) == _destino_normalizado(url_permitida)
-    if mismo_destino:
-        if modo_medicion and (es_reload or es_back_forward):
-            return False
-        return True
-    if permitir_redirects and es_redirect:
-        return True
-    return False
+    """Permite la navegación libre del usuario en la web, subpáginas y enlaces."""
+    return True
 
 
 class PaginaWebBloqueada(QWebEnginePage):
-    """QWebEnginePage que bloquea la navegación libre del Usuario.
-
-    Permite la URL de la tarea activa (y about:blank). Clics en enlaces,
-    redirecciones JS, formularios o window.open hacia otra URL se impiden
-    silenciosamente. Durante la medición (modo_medicion=True) el bloqueo es
-    estricto: ningún cambio de dirección, ni siquiera redirecciones.
-    """
+    """QWebEnginePage que permite al Usuario navegar libremente por la web y sus subpáginas."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        # URL permitida actual (se actualiza con la tarea activa)
         self.url_permitida = ""
-        # True desde el countdown hasta el fin de la tarea: bloqueo estricto
         self.modo_medicion = False
-        # True únicamente mientras se carga una tarea por primera vez:
-        # permite las redirecciones de servidor de ese load y se cierra luego
-        self.permitir_redirects = False
+        self.permitir_redirects = True
 
     def acceptNavigationRequest(self, url, tipo_navegacion, es_frame_principal):
-        _nt = QWebEnginePage.NavigationType
-        _tipo_redirect = getattr(_nt, "NavigationTypeRedirect", getattr(_nt, "Redirect", None))
-        _tipo_reload = getattr(_nt, "NavigationTypeReload", getattr(_nt, "Reload", None))
-        _tipo_back = getattr(_nt, "NavigationTypeBackForward", getattr(_nt, "BackForward", None))
-        es_reload = (_tipo_reload is not None and tipo_navegacion == _tipo_reload)
-        es_back = (_tipo_back is not None and tipo_navegacion == _tipo_back)
         return _navegacion_permitida(
             url.toString(), self.url_permitida,
             es_frame_principal,
-            (_tipo_redirect is not None and tipo_navegacion == _tipo_redirect),
-            es_reload, es_back, self.modo_medicion, self.permitir_redirects)
+            True, es_reload=False, es_back_forward=False,
+            modo_medicion=self.modo_medicion,
+            permitir_redirects=self.permitir_redirects
+        )
 
     def createWindow(self, tipo_ventana):
-        # window.open / target="_blank": no abrir ninguna ventana nueva
-        return None
+        # Enlaces con target="_blank" o window.open se abren en la misma vista
+        return self
 
 
 class FittsWebUsuarioView(QWidget):

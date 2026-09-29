@@ -50,6 +50,32 @@ def validar_correo(texto: str) -> bool:
     return bool(_PATRON_CORREO.match(texto))
 
 
+_PATRON_SIN_CARACTERES_ESPECIALES = re.compile(
+    r"^[A-Za-zÁÉÍÓÚáéíóúÜüÑñ0-9\s]+$"
+)
+
+_PATRON_SOLO_LETRAS = re.compile(
+    r"^[A-Za-zÁÉÍÓÚáéíóúÜüÑñ\s]+$"
+)
+
+
+def validar_sin_caracteres_especiales(texto: str, permitir_numeros: bool = True) -> bool:
+    """True si el texto no contiene caracteres especiales (como !@#$%^&*()_+=[]{}|;:'\",<>/¿?¡~`\\).
+    Permite letras en español (con tildes, diéresis y eñes), espacios y opcionalmente números."""
+    texto = (texto or "").strip()
+    if not texto:
+        return True
+    if permitir_numeros:
+        return bool(_PATRON_SIN_CARACTERES_ESPECIALES.match(texto))
+    return bool(_PATRON_SOLO_LETRAS.match(texto))
+
+
+def mensaje_error_caracteres_especiales(campo: str = "") -> str:
+    if campo:
+        return f"NO SE ACEPTAN CARACTERES ESPECIALES EN EL CAMPO {campo.upper()}"
+    return "NO SE ACEPTAN CARACTERES ESPECIALES"
+
+
 def mensaje_error_url() -> str:
     return _MENSAJE_ERROR_URL
 

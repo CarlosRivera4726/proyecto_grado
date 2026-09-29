@@ -410,11 +410,20 @@ class FittsWebUsuarioViewModel(QObject):
         # 2b. Ocultar anuncios, popups y avisos de cookies (desactivado por solicitud)
         # self.view.web_view.page().runJavaScript(JS_ADBLOCK)
 
-        # 3. Re-etiquetar el marcador invisible y desbloquear scroll. Si una
-        #    navegación extra (redirect, consent) disparó loadFinished a mitad
-        #    de la medición, el runner reinyectado NO debe romper la tarea
-        #    activa: __fittsRunnerInit conserva el estado.
+        # 3. Re-etiquetar el marcador invisible. Si el usuario navegó a otra
+        #    subpágina durante la medición activa, reactivar el runner JS
+        #    conservando el tiempo transcurrido y los clics acumulados.
         self._rearmar_y_reactivar_medicion()
+        if self._tarea_activa:
+            clics_base = getattr(self, '_clics_tarea_actual', 0)
+            elapsed_ms = (time.time() - getattr(self, '_tiempo_inicio_tarea', time.time())) * 1000.0
+            js_resume = f"""
+            if (window.fittsStartTask) {{
+                window.fittsStartTask({clics_base});
+                window.__fittsStartTime = performance.now() - {elapsed_ms};
+            }}
+            """
+            self.view.web_view.page().runJavaScript(js_resume)
 
     def _restaurar_posicion_tarea(self, tarea):
         """Restaura el scroll donde el tester fijó el inicio de la tarea.

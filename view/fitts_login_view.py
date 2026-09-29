@@ -16,7 +16,11 @@ from PyQt6.QtCore import Qt, QTimer, QDate, QSize, pyqtSignal
 from PyQt6.QtGui import QFont, QCursor, QColor
 import qtawesome as qta
 
-from model.fitts_validadores import validar_url, validar_correo, mensaje_error_url, mensaje_error_correo, quitar_barra_final, primer_termino, validar_fecha_registro, mensaje_error_fecha
+from model.fitts_validadores import (
+    validar_url, validar_correo, mensaje_error_url, mensaje_error_correo,
+    quitar_barra_final, primer_termino, validar_fecha_registro, mensaje_error_fecha,
+    validar_sin_caracteres_especiales, mensaje_error_caracteres_especiales
+)
 
 import view.fitts_toast as fitts_toast
 from config.theme import (
@@ -240,6 +244,10 @@ class LoginDialog(QDialog):
                 self.parent() or self, "DEBE INGRESAR EL NOMBRE DEL USUARIO PARA CONTINUAR", exito=False)
             self.inp_nombre.setStyleSheet(self.inp_nombre.styleSheet() + f"border-color:{ERROR};")
             return
+        if not validar_sin_caracteres_especiales(nombre, permitir_numeros=False):
+            fitts_toast.mostrar_toast(
+                self.parent() or self, "NO SE ACEPTAN CARACTERES ESPECIALES EN EL CAMPO NOMBRE", exito=False)
+            return
         if len(nombre) > 255:
             fitts_toast.mostrar_toast(
                 self.parent() or self, "EL NOMBRE DEL USUARIO NO DEBE SUPERAR LOS 255 CARACTERES", exito=False)
@@ -249,6 +257,10 @@ class LoginDialog(QDialog):
         if not apellido:
             fitts_toast.mostrar_toast(
                 self.parent() or self, "DEBE INGRESAR EL APELLIDO DEL USUARIO PARA CONTINUAR", exito=False)
+            return
+        if not validar_sin_caracteres_especiales(apellido, permitir_numeros=False):
+            fitts_toast.mostrar_toast(
+                self.parent() or self, "NO SE ACEPTAN CARACTERES ESPECIALES EN EL CAMPO APELLIDO", exito=False)
             return
 
         correo = self.inp_correo.text().strip()
@@ -543,6 +555,10 @@ class DialogoRegistrarPrueba(QDialog):
         if not nombre:
             fitts_toast.mostrar_toast(
                 self.parent() or self, "DEBE INGRESAR UN NOMBRE PRUEBA PARA PODER CONTINUAR", exito=False)
+            return
+        if not validar_sin_caracteres_especiales(nombre, permitir_numeros=True):
+            fitts_toast.mostrar_toast(
+                self.parent() or self, "NO SE ACEPTAN CARACTERES ESPECIALES EN EL NOMBRE DE LA PRUEBA", exito=False)
             return
         if len(nombre) > 255:
             fitts_toast.mostrar_toast(
@@ -1059,11 +1075,17 @@ class DialogoLoginTester(QDialog):
         if not usuario:
             fitts_toast.mostrar_toast(self, "DEBES INGRESAR UN NOMBRE DE USUARIO", exito=False)
             return
+        if not validar_sin_caracteres_especiales(usuario, permitir_numeros=True):
+            fitts_toast.mostrar_toast(self, "NO SE ACEPTAN CARACTERES ESPECIALES EN EL CAMPO USUARIO", exito=False)
+            return
         if len(usuario) < 3:
             fitts_toast.mostrar_toast(self, "EL USUARIO DEBE TENER AL MENOS 3 CARACTERES", exito=False)
             return
         if not nombre:
             fitts_toast.mostrar_toast(self, "DEBES INGRESAR EL NOMBRE DEL TESTER", exito=False)
+            return
+        if not validar_sin_caracteres_especiales(nombre, permitir_numeros=False):
+            fitts_toast.mostrar_toast(self, "NO SE ACEPTAN CARACTERES ESPECIALES EN EL CAMPO NOMBRE", exito=False)
             return
         if len(nombre) > 255:
             fitts_toast.mostrar_toast(self, "EL NOMBRE NO DEBE SUPERAR LOS 255 CARACTERES", exito=False)
@@ -1620,8 +1642,14 @@ class DialogoFormularioRegistro(QDialog):
         if not self.inp_nombres.text().strip():
             fitts_toast.mostrar_toast(ventana_modulo, "COMPLETA EL CAMPO NOMBRES", exito=False)
             return
+        if not validar_sin_caracteres_especiales(self.inp_nombres.text().strip(), permitir_numeros=False):
+            fitts_toast.mostrar_toast(ventana_modulo, "NO SE ACEPTAN CARACTERES ESPECIALES EN EL CAMPO NOMBRES", exito=False)
+            return
         if not self.inp_apellidos.text().strip():
             fitts_toast.mostrar_toast(ventana_modulo, "COMPLETA EL CAMPO APELLIDOS", exito=False)
+            return
+        if not validar_sin_caracteres_especiales(self.inp_apellidos.text().strip(), permitir_numeros=False):
+            fitts_toast.mostrar_toast(ventana_modulo, "NO SE ACEPTAN CARACTERES ESPECIALES EN EL CAMPO APELLIDOS", exito=False)
             return
 
         self.datos = {

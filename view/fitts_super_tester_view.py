@@ -25,6 +25,7 @@ import view.fitts_toast as fitts_toast
 from view.fitts_icono import icono_fitts
 from model.fitts_validadores import (
     primer_termino, validar_correo, mensaje_error_correo, fecha_local_str,
+    validar_sin_caracteres_especiales,
 )
 from config.theme import (
     C, ESTILO_DIALOGO, PRIMARIO, PRIMARIO_HOVER, FONDO, CARD, BORDE,
@@ -193,6 +194,9 @@ class DialogoCrearTesterModal(QDialog):
         if not nombre:
             fitts_toast.mostrar_toast(self, "DEBES INGRESAR EL NOMBRE DEL TESTER", exito=False)
             return
+        if not validar_sin_caracteres_especiales(nombre, permitir_numeros=False):
+            fitts_toast.mostrar_toast(self, "NO SE ACEPTAN CARACTERES ESPECIALES EN EL NOMBRE", exito=False)
+            return
         if len(nombre) > 255:
             fitts_toast.mostrar_toast(self, "EL NOMBRE NO DEBE SUPERAR LOS 255 CARACTERES", exito=False)
             return
@@ -204,6 +208,9 @@ class DialogoCrearTesterModal(QDialog):
             return
         if not usuario:
             fitts_toast.mostrar_toast(self, "DEBES INGRESAR UN NOMBRE DE USUARIO", exito=False)
+            return
+        if not validar_sin_caracteres_especiales(usuario, permitir_numeros=True):
+            fitts_toast.mostrar_toast(self, "NO SE ACEPTAN CARACTERES ESPECIALES EN EL USUARIO", exito=False)
             return
         if len(usuario) < 3:
             fitts_toast.mostrar_toast(self, "EL USUARIO DEBE TENER AL MENOS 3 CARACTERES", exito=False)

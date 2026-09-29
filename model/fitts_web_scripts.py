@@ -770,14 +770,7 @@ JS_USUARIO_RUNNER = r"""
 
     if (!window.__fittsUserBlockersAttached) {
         window.__fittsUserBlockersAttached = true;
-        // Prevenir envío accidental de formularios y menús contextuales durante la prueba
-        window.addEventListener('submit', function(e) {
-            if (window.__fittsUserActive || window.__fittsCountdownActive) {
-                if (e.cancelable) e.preventDefault();
-                e.stopImmediatePropagation();
-                e.stopPropagation();
-            }
-        }, true);
+        // Permitir envío de formularios y navegación libre
         window.addEventListener('contextmenu', function(e) {
             if (window.__fittsUserActive || window.__fittsCountdownActive) {
                 if (e.cancelable) e.preventDefault();
@@ -815,9 +808,8 @@ JS_USUARIO_RUNNER = r"""
 
     if (!window.__fittsUserClickAttached) {
         window.__fittsUserClickAttached = true;
-        // 'click' va aparte: primero medimos el resultado, luego anulamos el
-        // evento por completo (stopImmediatePropagation bloquea handlers de
-        // la página que intenten navegar o activar el botón/enlace).
+        // 'click': medimos el resultado; si es hit congelamos la tarea y evitamos acción por defecto.
+        // Si no es hit, el usuario puede interactuar y navegar libremente por enlaces/subpáginas.
         window.addEventListener('click', function(e) {
             if (!window.__fittsUserActive) return;
 
@@ -905,16 +897,15 @@ JS_USUARIO_RUNNER = r"""
 
             if (hit) {
                 window.__fittsUserActive = false;
+                // Anular acción del elemento solo si es el objetivo para terminar la medición
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                e.stopPropagation();
             }
 
             if (window.fittsUserBridge && window.fittsUserBridge.onTargetClicked) {
                 try { window.fittsUserBridge.onTargetClicked(JSON.stringify(eventData)); } catch(err) {}
             }
-
-            // Anular por completo la acción del elemento (navegar, abrir, enviar)
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            e.stopPropagation();
         }, true);
     }
 })();
