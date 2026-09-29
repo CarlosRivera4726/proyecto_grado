@@ -4,6 +4,14 @@ import unittest
 from datetime import date, datetime
 from unittest.mock import patch, MagicMock
 
+try:
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
+except ImportError:
+    pass
+from PyQt6.QtWidgets import QApplication
+
+_app = QApplication.instance() or QApplication([])
+
 from model.fitts_validadores import (
     validar_fecha_registro,
     mensaje_error_fecha,

@@ -393,6 +393,14 @@ class FittsWebTesterView(QWidget):
         self.inp_tarea_nom.setPlaceholderText("Ej: Botón Guardar - pantalla principal")
         lay.addWidget(self.inp_tarea_nom)
 
+        lbl_url_obj = QLabel("URL OBJETIVO DE LA TAREA")
+        lbl_url_obj.setStyleSheet(f"font-size:10px;color:{C['texto_sec']};font-family:'Inter';font-weight:700;letter-spacing:0.8px;")
+        lay.addWidget(lbl_url_obj)
+
+        self.inp_tarea_url_obj = QLineEdit()
+        self.inp_tarea_url_obj.setPlaceholderText("Ej: https://ejemplo.com/contacto")
+        lay.addWidget(self.inp_tarea_url_obj)
+
         self.btn_anadir_tarea = QPushButton(" Añadir Tarea al Conjunto")
         self.btn_anadir_tarea.setIcon(qta.icon("fa5s.plus", color=TEXTO))
         self.btn_anadir_tarea.setIconSize(QSize(14, 14))
@@ -508,6 +516,8 @@ class FittsWebTesterView(QWidget):
 
     def limpiar_formulario_tarea(self):
         self.inp_tarea_nom.clear()
+        if hasattr(self, "inp_tarea_url_obj"):
+            self.inp_tarea_url_obj.clear()
         self.m_A.reset()
         self.m_Wmen.reset()
         self.m_ID.reset()
@@ -536,14 +546,28 @@ class FittsWebTesterView(QWidget):
                 f"QFrame#tarjeta_tarea {{ background:{CARD}; border:none; border-radius:6px; }}"
             )
             h = QHBoxLayout(tarj)
-            h.setContentsMargins(10, 4, 4, 4)
+            h.setContentsMargins(10, 6, 6, 6)
             h.setSpacing(6)
+
+            col_info = QVBoxLayout()
+            col_info.setContentsMargins(0, 0, 0, 0)
+            col_info.setSpacing(2)
 
             lbl = QLabel(t.get("nombre", f"Tarea {i+1}"))
             lbl.setStyleSheet(
                 f"color:{C['texto']}; font-size:12px; font-weight:600; font-family:'Inter'; background:transparent; border:none;"
             )
-            h.addWidget(lbl)
+            col_info.addWidget(lbl)
+
+            url_obj = t.get("url_objetivo") or t.get("url", "")
+            if url_obj:
+                lbl_u = QLabel(url_obj)
+                lbl_u.setStyleSheet(
+                    f"color:{C['texto_sec']}; font-size:10px; font-family:'Inter'; background:transparent; border:none;"
+                )
+                col_info.addWidget(lbl_u)
+
+            h.addLayout(col_info)
             h.addStretch()
 
             btn_ed = QPushButton()

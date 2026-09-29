@@ -250,6 +250,7 @@ class FittsWebTesterViewModel(QObject):
         if not self.datos_tester or not self.datos_tester.get("usuario"):
             self.usuario_actual = dlg.nombre
         url = dlg.url.strip() or "https://www.google.com"
+        self.url_principal = url
         # Si la URL confirmada es la que ya está abierta, no se renavega:
         # la página visible no se recarga ni pierde el estado de la prueba.
         if url != self.view.web_view.url().toString().strip():
@@ -428,6 +429,11 @@ class FittsWebTesterViewModel(QObject):
         if not self.view.inp_tarea_nom.text().strip():
             self.view.inp_tarea_nom.setText(nombre_sug)
 
+        if hasattr(self.view, "inp_tarea_url_obj") and not self.view.inp_tarea_url_obj.text().strip():
+            u_act = self._url_actual_registrable() or self.view.web_view.url().toString()
+            if u_act and u_act != "about:blank":
+                self.view.inp_tarea_url_obj.setText(quitar_barra_final(u_act))
+
         self._calcular_metricas()
         fitts_toast.mostrar_toast(self.view, f"ELEMENTO SELECCIONADO: <{datos.get('tag')}>")
 
@@ -497,14 +503,14 @@ class FittsWebTesterViewModel(QObject):
             return
         nombre = nombre_manual or f"Tarea Web {len(self.tareas) + 1}"
 
-        url_actual = ""
-        if hasattr(self.view, "inp_url"):
-            url_actual = self.view.inp_url.text().strip()
-        if not url_actual or url_actual == "about:blank":
-            url_actual = self.view.web_view.url().toString()
-        if url_actual:
-            url_actual = quitar_barra_final(url_actual)
-        if url_actual and url_actual != "about:blank" and not validar_url(url_actual):
+        url_objetivo = ""
+        if hasattr(self.view, "inp_tarea_url_obj"):
+            url_objetivo = self.view.inp_tarea_url_obj.text().strip()
+        if not url_objetivo or url_objetivo == "about:blank":
+            url_objetivo = self._url_actual_registrable() or self.view.web_view.url().toString()
+        if url_objetivo:
+            url_objetivo = quitar_barra_final(url_objetivo)
+        if url_objetivo and url_objetivo != "about:blank" and not validar_url(url_objetivo):
             fitts_toast.mostrar_toast(self.view, mensaje_error_url(), exito=False)
             return
 
@@ -513,10 +519,10 @@ class FittsWebTesterViewModel(QObject):
         self.view.web_view.page().runJavaScript(
             "(function(){ return { x: window.scrollX || window.pageXOffset || 0, "
             "y: window.scrollY || window.pageYOffset || 0 }; })()",
-            lambda res: self._guardar_tarea_con_scroll(nombre, url_actual, res)
+            lambda res: self._guardar_tarea_con_scroll(nombre, url_objetivo, res)
         )
 
-    def _guardar_tarea_con_scroll(self, nombre: str, url_actual: str, scroll):
+    def _guardar_tarea_con_scroll(self, nombre: str, url_objetivo: str, scroll):
         try:
             if isinstance(scroll, dict):
                 scroll_x = int(scroll.get("x", 0) or 0)
@@ -534,9 +540,13 @@ class FittsWebTesterViewModel(QObject):
         elem_px = self.elemento_activo.get("page_x", self.elemento_activo.get("x", 0))
         elem_py = self.elemento_activo.get("page_y", self.elemento_activo.get("y", 0))
 
+        url_princ = getattr(self, "url_principal", "") or url_objetivo
+
         tarea = {
             "tipo": "web",
-            "url": url_actual,
+            "url": url_objetivo,
+            "url_objetivo": url_objetivo,
+            "url_principal": url_princ,
             "selector_css": self.elemento_activo.get("selector", ""),
             "elemento_info": {
                 "tag": self.elemento_activo.get("tag", ""),
@@ -592,6 +602,8 @@ class FittsWebTesterViewModel(QObject):
         if 0 <= idx < len(self.tareas):
             t = self.tareas[idx]
             self.view.inp_tarea_nom.setText(t.get("nombre", ""))
+            if hasattr(self.view, "inp_tarea_url_obj"):
+                self.view.inp_tarea_url_obj.setText(t.get("url_objetivo") or t.get("url", ""))
             
             self.metricas_actuales = {
                 "A": t.get("A", 0),
@@ -695,10 +707,13 @@ class FittsWebTesterViewModel(QObject):
         if not ruta:
             return
 
+        url_princ = getattr(self, "url_principal", "") or (self.tareas[0].get("url_principal", "") if self.tareas else "")
+
         try:
             doc = {
                 "tipo": "conjunto_web_fitts",
                 "nombre": self.nombre_conjunto or "Conjunto Web",
+                "url_principal": url_princ,
                 "creado_por": self.usuario_actual,
                 "resolucion_w": resolucion_w,
                 "resolucion_h": resolucion_h,
@@ -723,7 +738,8 @@ class FittsWebTesterViewModel(QObject):
                 self.tareas,
                 self.usuario_actual,
                 resolucion_w=resolucion_w,
-                resolucion_h=resolucion_h
+                resolucion_h=resolucion_h,
+                url_principal=url_princ
             )
             self.nombre_conjunto = nombre_bd.strip()
             fitts_toast.mostrar_toast(self.view, f"CONJUNTO '{nombre_bd.strip()}' GUARDADO EN MONGODB (ID: {cid[:8]}...)")

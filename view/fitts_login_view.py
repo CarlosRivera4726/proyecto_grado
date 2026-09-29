@@ -503,7 +503,7 @@ class DialogoRegistrarPrueba(QDialog):
         lay.addWidget(self.inp)
 
         if self.es_web:
-            sub_url = QLabel("Enlace URL de la página a evaluar:")
+            sub_url = QLabel("URL principal (página inicial de la prueba):")
             sub_url.setStyleSheet(qss_subtitulo())
             sub_url.setAlignment(Qt.AlignmentFlag.AlignLeft)
             lay.addWidget(sub_url)
@@ -559,6 +559,7 @@ class DialogoRegistrarPrueba(QDialog):
                 fitts_toast.mostrar_toast(self.parent() or self, mensaje_error_url(), exito=False)
                 return
             self.url = quitar_barra_final(url)
+            self.url_principal = self.url
         self.accept()
 
 
@@ -1826,6 +1827,8 @@ class DialogoHistorialPruebasTester(QDialog):
             resumen = sesion.get("resumen", {})
             total = resumen.get("total_tareas", len(resultados))
             completadas = resumen.get("completadas", total)
+            mt_prom = float(resumen.get('mt_real_promedio') or 0.0)
+            delta_prom = float(resumen.get('delta_promedio') or 0.0)
             valores = [
                 fecha_texto,
                 sesion.get("usuario", "Anónimo"),
@@ -1833,8 +1836,8 @@ class DialogoHistorialPruebasTester(QDialog):
                 sesion.get("conjunto_nombre", "—"),
                 str(total),
                 f"{completadas} / {total}",
-                f"{resumen.get('mt_real_promedio', 0.0):.1f} ms",
-                f"{resumen.get('delta_promedio', 0.0):+.1f} ms",
+                f"{mt_prom:.1f} ms",
+                f"{delta_prom:+.1f} ms",
             ]
             for columna, texto in enumerate(valores):
                 item = QTableWidgetItem(texto)

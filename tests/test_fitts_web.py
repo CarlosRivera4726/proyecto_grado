@@ -351,6 +351,7 @@ class TestFittsWeb(unittest.TestCase):
                     def setWebChannel(self, *a, **kw): pass
                 return DummyPage()
 
+        app = QApplication.instance() or QApplication([])
         with patch("view.fitts_web_tester_view.QWebEngineView", DummyWebView):
             from view.fitts_web_tester_view import FittsWebTesterView
             vista = FittsWebTesterView()
@@ -839,6 +840,12 @@ class TestFittsWeb(unittest.TestCase):
     def test_dialogo_espera_validacion_tester(self):
         """Verifica que el diálogo de espera para el usuario se instancie y cierre correctamente."""
         from PyQt6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+        from view.fitts_web_usuario_view import DialogoEsperaValidacionTester
+        dlg = DialogoEsperaValidacionTester(parent=None)
+        self.assertIsNotNone(dlg)
+        dlg.close()
+
     def test_aplicar_resolucion_tester(self):
         """Verifica que el ViewModel del usuario aplique la resolución exacta del Tester."""
         from viewmodel.fitts_web_usuario_vm import FittsWebUsuarioViewModel
