@@ -46,25 +46,26 @@ def _navegacion_permitida(destino: str, url_permitida: str,
 
 
 class PaginaWebBloqueada(QWebEnginePage):
-    """QWebEnginePage que permite al Usuario navegar libremente por la web y sus subpáginas."""
+    """QWebEnginePage para el navegador del Usuario.
+
+    Permite navegación libre para que el usuario pueda explorar la web y
+    alcanzar la url_objetivo de cada tarea.
+    """
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.url_permitida = ""
         self.modo_medicion = False
         self.permitir_redirects = True
+        self.web_view_ref = None
 
     def acceptNavigationRequest(self, url, tipo_navegacion, es_frame_principal):
-        return _navegacion_permitida(
-            url.toString(), self.url_permitida,
-            es_frame_principal,
-            True, es_reload=False, es_back_forward=False,
-            modo_medicion=self.modo_medicion,
-            permitir_redirects=self.permitir_redirects
-        )
+        return True
 
     def createWindow(self, tipo_ventana):
-        # Enlaces con target="_blank" o window.open se abren en la misma vista
+        # Redirigir ventanas nuevas a la misma vista web para no perder el contexto
+        if getattr(self, "web_view_ref", None):
+            return self.web_view_ref.page()
         return self
 
 
@@ -105,6 +106,7 @@ class FittsWebUsuarioView(QWidget):
         # 1. Navegador Web
         self.web_view = QWebEngineView()
         self.pagina_bloqueada = PaginaWebBloqueada(self.web_view)
+        self.pagina_bloqueada.web_view_ref = self.web_view
         self.web_view.setPage(self.pagina_bloqueada)
         self.web_view.setUrl(QUrl("about:blank"))
         lay_central.addWidget(self.web_view, alignment=Qt.AlignmentFlag.AlignCenter)
@@ -183,13 +185,14 @@ class FittsWebUsuarioView(QWidget):
         self.btn_iniciar.clicked.connect(self.solicitar_iniciar_tarea.emit)
         lay.addWidget(self.btn_iniciar)
 
-        # Botón para indicar que el usuario no encontró el objetivo y cerrar la tarea
-        self.btn_detener = QPushButton(" No encontré el objetivo")
-        self.btn_detener.setIcon(qta.icon("fa5s.search-minus", color="#FFFFFF"))
+        # Botón para enviar a revisión si el usuario no completó el objetivo
+        self.btn_detener = QPushButton(" Enviar a revisión")
+        self.btn_detener.setIcon(qta.icon("fa5s.paper-plane", color="#FFFFFF"))
         self.btn_detener.setIconSize(QSize(14, 14))
         self.btn_detener.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_detener.setStyleSheet(qss_btn_peligro())
         self.btn_detener.setEnabled(False)
+        self.btn_detener.setToolTip("Enviar tarea a revisión si no encuentras el objetivo")
         self.btn_detener.clicked.connect(self.solicitar_detener_prueba.emit)
         lay.addWidget(self.btn_detener)
 
@@ -368,7 +371,7 @@ class DialogoAvisoTesterObjetivo(QDialog):
         lay_header.addWidget(lbl_badge)
 
         lbl_tit = QLabel("¡Objetivo Completado!" if not self.detenido_por_usuario
-                     else "¡Prueba Detenida por el Usuario!")
+                     else "¡Tarea Enviada a Revisión!")
         lbl_tit.setStyleSheet(f"""
             QLabel {{
                 font-size: 20px;
@@ -379,7 +382,7 @@ class DialogoAvisoTesterObjetivo(QDialog):
         lay_header.addWidget(lbl_tit)
 
         if self.detenido_por_usuario:
-            lbl_sub = QLabel("El usuario no alcanzó el objetivo y pulsó «No encontré el objetivo». Decide si apruebas la tarea o la repite.")
+            lbl_sub = QLabel("El usuario no completó el objetivo y envió la tarea a revisión con el mapa de calor actual. Decide si apruebas la tarea o solicitas repetirla.")
         else:
             lbl_sub = QLabel("El usuario ha alcanzado el objetivo de la tarea. La medición de tiempo se detuvo automáticamente.")
         lbl_sub.setWordWrap(True)

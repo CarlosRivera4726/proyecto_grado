@@ -39,6 +39,25 @@ except ImportError:
         MONGO_OK = False
 
 
+def _urls_coinciden(u1: str, u2: str) -> bool:
+    """Compara si dos URLs corresponden a la misma página Web."""
+    if not u1 or not u2:
+        return False
+    s1 = str(u1).strip().rstrip("/").lower()
+    s2 = str(u2).strip().rstrip("/").lower()
+    if "#" in s1:
+        s1 = s1[:s1.find("#")]
+    if "#" in s2:
+        s2 = s2[:s2.find("#")]
+    s1 = s1.rstrip("/")
+    s2 = s2.rstrip("/")
+    if s1 == s2:
+        return True
+    s1_net = s1.replace("http://", "").replace("https://", "").replace("www.", "")
+    s2_net = s2.replace("http://", "").replace("https://", "").replace("www.", "")
+    return s1_net == s2_net
+
+
 class FittsWebUserBridge(QObject):
     """Puente QWebChannel para recibir clics de interacción desde el navegador."""
     clic_recibido = pyqtSignal(dict)
@@ -70,6 +89,7 @@ class FittsWebUsuarioViewModel(QObject):
         self.datos_usuario = {}
         self.conjunto_id = None
         self.conjunto_nombre = ""
+        self.url_principal = None
 
         # Control de tiempos y cuenta regresiva
         self._conteo_segundos = 5
@@ -110,10 +130,11 @@ class FittsWebUsuarioViewModel(QObject):
 
         self._conectar_eventos()
 
-    def arrancar(self, tareas=None, datos_usuario=None, conjunto_id=None, conjunto_nombre=""):
+    def arrancar(self, tareas=None, datos_usuario=None, conjunto_id=None, conjunto_nombre="", url_principal=None):
         self.datos_usuario = datos_usuario or {"nombre": "Usuario Web"}
         self.conjunto_id = conjunto_id
         self.conjunto_nombre = conjunto_nombre or "Prueba Web Fitts"
+        self.url_principal = url_principal
         self.resultados = []
         self.idx_actual = 0
         self.sesion_en_vivo_id = None
@@ -160,14 +181,15 @@ class FittsWebUsuarioViewModel(QObject):
                 print(f"[FittsWebUsuario] Error ajustando resolución: {e}")
 
     def _pre_cargar_url_conjunto(self):
-        """Precarga la URL de la primera tarea en el navegador en segundo plano
+        """Precarga la URL principal del conjunto (o primera tarea) en el navegador en segundo plano
         apenas se selecciona el conjunto (JSON o MongoDB), de modo que mientras el
         usuario completa el registro, todos los recursos de la web ya se rendericen."""
-        if not self.tareas:
+        if not self.tareas and not getattr(self, "url_principal", None):
             return
         self._aplicar_resolucion_tester()
-        primera = self.tareas[0]
-        url_t = primera.get("url", "")
+        url_t = getattr(self, "url_principal", None)
+        if not url_t and self.tareas:
+            url_t = self.tareas[0].get("url_principal") or self.tareas[0].get("url", "")
         if url_t:
             url_norm = self._url_efectiva(url_t)
             self._establecer_url_permitida(url_norm)
@@ -190,6 +212,7 @@ class FittsWebUsuarioViewModel(QObject):
             self.tareas = tareas
             self.conjunto_id = None
             self.conjunto_nombre = doc.get("nombre", os.path.splitext(os.path.basename(ruta))[0])
+            self.url_principal = doc.get("url_principal")
             self.resolucion_w = doc.get("resolucion_w")
             self.resolucion_h = doc.get("resolucion_h")
             self._pre_cargar_url_conjunto()
@@ -229,6 +252,7 @@ class FittsWebUsuarioViewModel(QObject):
             self.tareas = tareas
             self.conjunto_id = sel_id
             self.conjunto_nombre = conjunto.get("nombre", "Conjunto MongoDB")
+            self.url_principal = conjunto.get("url_principal")
             self.resolucion_w = conjunto.get("resolucion_w")
             self.resolucion_h = conjunto.get("resolucion_h")
             self._pre_cargar_url_conjunto()
@@ -287,6 +311,7 @@ class FittsWebUsuarioViewModel(QObject):
     def _conectar_eventos(self):
         # Eventos WebEngine
         self.view.web_view.loadFinished.connect(self._on_pagina_cargada)
+        self.view.web_view.urlChanged.connect(self._on_url_cambiada)
 
         # Eventos del puente JS -> Python
         self.bridge.clic_recibido.connect(self._on_clic_usuario)
@@ -334,17 +359,13 @@ class FittsWebUsuarioViewModel(QObject):
             pagina.url_permitida = url
 
     def _set_modo_medicion(self, activo: bool):
-        """Activa/desactiva el bloqueo ESTRICTO de navegación. Durante el
-        countdown y la medición el usuario no debe salir de la web de la tarea
-        por ningún medio (enlace, redirección JS, formulario)."""
+        """Activa/desactiva el modo de medición."""
         pagina = self.view.web_view.page()
         if pagina is not None and hasattr(pagina, "modo_medicion"):
             pagina.modo_medicion = bool(activo)
 
     def _set_permitir_redirects(self, activo: bool):
-        """Abre/cierra la única ventana en que el bloqueo tolera redirecciones
-        de servidor: la carga inicial de una tarea (http→https, www, login).
-        Fuera de esa ventana ninguna redirección pasa, no importa el modo."""
+        """Abre/cierra la ventana de redirecciones de carga inicial."""
         pagina = self.view.web_view.page()
         if pagina is not None and hasattr(pagina, "permitir_redirects"):
             pagina.permitir_redirects = bool(activo)
@@ -357,7 +378,8 @@ class FittsWebUsuarioViewModel(QObject):
         self._aplicar_resolucion_tester()
         self._clics_tarea_actual = 0
         tarea = self.tareas[self.idx_actual]
-        url = self._url_efectiva(tarea.get("url", "about:blank"))
+        url_inicio = getattr(self, "url_principal", None) or tarea.get("url_principal") or tarea.get("url", "about:blank")
+        url = self._url_efectiva(url_inicio)
         self._establecer_url_permitida(url)
         # Ventana de redirects SOLO para este primer load de la tarea.
         self._set_permitir_redirects(True)
@@ -372,16 +394,41 @@ class FittsWebUsuarioViewModel(QObject):
         self.view.reset_botones_nueva_tarea()
         self._tarea_activa = False
 
-        # Si ya estamos en la URL deseada, simplemente armar el marcador invisible
+        # Si ya estamos en la URL de inicio, verificar si coincide con url_objetivo para armar o no
         url_actual = self.view.web_view.url().toString()
-        if url_actual == url or quitar_barra_final(url_actual) == quitar_barra_final(url):
-            self._armar_marcador_invisible()
+        if _urls_coinciden(url_actual, url):
+            url_obj = tarea.get("url_objetivo") or tarea.get("url", "")
+            if _urls_coinciden(url_actual, url_obj):
+                self._armar_marcador_invisible()
+            else:
+                self.view.web_view.page().runJavaScript("if (window.fittsDisarmTask) window.fittsDisarmTask();")
         else:
             self.view.web_view.setUrl(QUrl(url))
 
+    def _on_url_cambiada(self, qurl: QUrl):
+        """Reinicia la trayectoria y mapa de calor dinámicamente al navegar de página.
+        Si la nueva URL es la url_objetivo de la tarea, arma el marcador silenciosamente."""
+        if not self._tarea_activa or not self.tareas or self.idx_actual >= len(self.tareas):
+            return
+
+        nueva_url = qurl.toString()
+        if not nueva_url or nueva_url == "about:blank":
+            return
+
+        # Reiniciar mapa de calor/trayectoria en la nueva página
+        self.view.web_view.page().runJavaScript("if (window.fittsResetTrajectory) window.fittsResetTrajectory();")
+
+        tarea = self.tareas[self.idx_actual]
+        url_objetivo = tarea.get("url_objetivo") or tarea.get("url", "")
+        if _urls_coinciden(nueva_url, url_objetivo):
+            # Llegó a la página objetivo silenciosamente: armar el objetivo
+            self._armar_marcador_invisible()
+        else:
+            # Página intermedia: desarmar objetivo
+            self.view.web_view.page().runJavaScript("if (window.fittsDisarmTask) window.fittsDisarmTask();")
+
     def _on_pagina_cargada(self, ok: bool):
-        # La ventana de redirects de la tarea terminó: a partir de aquí el
-        # bloqueo es total (misma URL o nada).
+        # La ventana de redirects de la tarea terminó
         self._set_permitir_redirects(False)
 
         if not ok:
@@ -389,8 +436,7 @@ class FittsWebUsuarioViewModel(QObject):
             fitts_toast.mostrar_toast(self.view, "ERROR AL CARGAR LA PÁGINA DE LA TAREA", exito=False)
             return
 
-        # La URL definitiva (post-redirect) pasa a ser la permitida, para que
-        # las recargas y la navegación del usuario no se bloqueen.
+        # La URL definitiva pasa a ser la permitida
         self._establecer_url_permitida(self.view.web_view.url().toString())
 
         # 1. Inyectar qwebchannel.js y conectar canal
@@ -407,14 +453,17 @@ class FittsWebUsuarioViewModel(QObject):
         # 2. Inyectar script de ejecución invisible
         self.view.web_view.page().runJavaScript(JS_USUARIO_RUNNER)
 
-        # 2b. Ocultar anuncios, popups y avisos de cookies (desactivado por solicitud)
-        # self.view.web_view.page().runJavaScript(JS_ADBLOCK)
+        # 3. Comprobar si la página cargada es la url_objetivo o intermedia
+        if self._tarea_activa and self.tareas and self.idx_actual < len(self.tareas):
+            self.view.web_view.page().runJavaScript("if (window.fittsResetTrajectory) window.fittsResetTrajectory();")
+            tarea = self.tareas[self.idx_actual]
+            url_actual = self.view.web_view.url().toString()
+            url_objetivo = tarea.get("url_objetivo") or tarea.get("url", "")
+            if _urls_coinciden(url_actual, url_objetivo):
+                self._armar_marcador_invisible()
+            else:
+                self.view.web_view.page().runJavaScript("if (window.fittsDisarmTask) window.fittsDisarmTask();")
 
-        # 3. Re-etiquetar el marcador invisible. Si el usuario navegó a otra
-        #    subpágina durante la medición activa, reactivar el runner JS
-        #    conservando el tiempo transcurrido y los clics acumulados.
-        self._rearmar_y_reactivar_medicion()
-        if self._tarea_activa:
             clics_base = getattr(self, '_clics_tarea_actual', 0)
             elapsed_ms = (time.time() - getattr(self, '_tiempo_inicio_tarea', time.time())) * 1000.0
             js_resume = f"""
@@ -424,6 +473,8 @@ class FittsWebUsuarioViewModel(QObject):
             }}
             """
             self.view.web_view.page().runJavaScript(js_resume)
+        else:
+            self._rearmar_y_reactivar_medicion()
 
     def _restaurar_posicion_tarea(self, tarea):
         """Restaura el scroll donde el tester fijó el inicio de la tarea.
@@ -531,8 +582,14 @@ class FittsWebUsuarioViewModel(QObject):
         if not self.tareas or self.idx_actual >= len(self.tareas):
             return
 
-        # 0. Re-afirmar el objetivo sin alterar la posición libre del usuario
-        self._armar_marcador_invisible()
+        # 0. Comprobar si la página actual coincide con url_objetivo
+        tarea = self.tareas[self.idx_actual]
+        url_actual = self.view.web_view.url().toString()
+        url_obj = tarea.get("url_objetivo") or tarea.get("url", "")
+        if _urls_coinciden(url_actual, url_obj):
+            self._armar_marcador_invisible()
+        else:
+            self.view.web_view.page().runJavaScript("if (window.fittsDisarmTask) window.fittsDisarmTask();")
 
         # 1. Iniciar cronómetro invisible en JavaScript con los clics ya acumulados
         clics_base = getattr(self, '_clics_tarea_actual', 0)
@@ -761,8 +818,10 @@ class FittsWebUsuarioViewModel(QObject):
             if heatmap_data and doc_w > 0 and doc_h > 0:
                 # Imagen de página COMPLETA en vista oculta, alineada 1:1 con
                 # el canvas del heatmap (mismas coordenadas de documento).
+                url_web = self.view.web_view.url().toString() if hasattr(self.view, "web_view") else ""
+                url_a_capturar = url_web if (url_web and url_web != "about:blank") else (tarea.get("url_objetivo") or tarea.get("url", ""))
                 self._capturar_pagina_completa(
-                    tarea.get("url", ""), doc_w, doc_h, _cerrar, crop_fallback=crop_viewport)
+                    url_a_capturar, doc_w, doc_h, _cerrar, crop_fallback=crop_viewport)
             else:
                 # Respaldo: captura del viewport visible SIN tocar la página,
                 # recortando el heatmap a la región visible para que no se apachurre.
@@ -937,10 +996,14 @@ class FittsWebUsuarioViewModel(QObject):
             ruta_hm = None
             fitts_toast.mostrar_toast(self.view, "No se pudo capturar la captura de pantalla completa. Se generará reporte sin imagen.", exito=False)
 
+        url_web = self.view.web_view.url().toString() if hasattr(self.view, "web_view") else ""
+        url_actual = url_web if (url_web and url_web != "about:blank") else (tarea.get("url_objetivo") or tarea.get("url", ""))
         resultado = {
             "nombre": tarea.get("nombre", f"Tarea {self.idx_actual + 1}"),
             "tipo": "web",
-            "url": tarea.get("url", ""),
+            "url": url_actual,
+            "url_objetivo": tarea.get("url_objetivo") or tarea.get("url", ""),
+            "url_principal": getattr(self, "url_principal", None) or tarea.get("url_principal", ""),
             "selector_css": tarea.get("selector_css", ""),
             "exito": hit,
             "A": tarea.get("A", 0.0),

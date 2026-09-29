@@ -759,6 +759,18 @@ JS_USUARIO_RUNNER = r"""
         window.__fittsTotalClicks = (typeof initialClicks === 'number') ? initialClicks : 0;
     };
 
+    window.fittsResetTrajectory = function() {
+        window.__fittsTrajectory = [];
+        window.__fittsStartTime = performance.now();
+    };
+
+    window.fittsDisarmTask = function() {
+        window.__fittsCurrentTarget = null;
+        window.__fittsTargetId = '';
+        window.__fittsTargetData = null;
+        window.__fittsTargetSelector = '';
+    };
+
     window.fittsStopTask = function() {
         window.__fittsUserActive = false;
         window.__fittsCountdownActive = false;
@@ -770,7 +782,14 @@ JS_USUARIO_RUNNER = r"""
 
     if (!window.__fittsUserBlockersAttached) {
         window.__fittsUserBlockersAttached = true;
-        // Permitir envío de formularios y navegación libre
+        // Prevenir envío durante countdown para no navegar antes del inicio
+        window.addEventListener('submit', function(e) {
+            if (window.__fittsCountdownActive) {
+                if (e.cancelable) e.preventDefault();
+                e.stopImmediatePropagation();
+                e.stopPropagation();
+            }
+        }, true);
         window.addEventListener('contextmenu', function(e) {
             if (window.__fittsUserActive || window.__fittsCountdownActive) {
                 if (e.cancelable) e.preventDefault();
@@ -837,44 +856,46 @@ JS_USUARIO_RUNNER = r"""
             }
 
             var hit = false;
-
-            // 1. El clic fue directamente sobre el elemento objetivo guardado o dentro de él
-            if (targetEl) {
-                if (clickedEl === targetEl || targetEl.contains(clickedEl) || (clickedEl && typeof clickedEl.contains === 'function' && clickedEl.contains(targetEl))) {
-                    hit = true;
-                } else {
-                    var rect = targetEl.getBoundingClientRect();
-                    var pad = 3;
-                    if (e.clientX >= rect.left - pad && e.clientX <= rect.right + pad &&
-                        e.clientY >= rect.top - pad && e.clientY <= rect.bottom + pad) {
+            // Solo comprobar impacto si hay un objetivo armado activamente en esta página
+            if (targetEl || (targetInfo && targetInfo.target_id && targetInfo.target_id === window.__fittsTargetId)) {
+                // 1. El clic fue directamente sobre el elemento objetivo guardado o dentro de él
+                if (targetEl) {
+                    if (clickedEl === targetEl || targetEl.contains(clickedEl) || (clickedEl && typeof clickedEl.contains === 'function' && clickedEl.contains(targetEl))) {
                         hit = true;
+                    } else {
+                        var rect = targetEl.getBoundingClientRect();
+                        var pad = 3;
+                        if (e.clientX >= rect.left - pad && e.clientX <= rect.right + pad &&
+                            e.clientY >= rect.top - pad && e.clientY <= rect.bottom + pad) {
+                            hit = true;
+                        }
                     }
                 }
-            }
 
-            // 2. El elemento clickeado está marcado con el data-fitts-target de la tarea actual
-            if (!hit && clickedEl && typeof clickedEl.closest === 'function') {
-                var markedEl = clickedEl.closest('[data-fitts-target="' + window.__fittsTargetId + '"]');
-                if (markedEl) {
-                    hit = true;
-                    targetEl = markedEl;
-                }
-            }
-
-            // 3. El clic ocurrió dentro del área geométrica guardada del objetivo en la página
-            if (!hit && targetInfo) {
-                var targetPageX = targetInfo.obj_page_x !== undefined ? targetInfo.obj_page_x : (targetInfo.page_x !== undefined ? targetInfo.page_x : targetInfo.obj_x);
-                var targetPageY = targetInfo.obj_page_y !== undefined ? targetInfo.obj_page_y : (targetInfo.page_y !== undefined ? targetInfo.page_y : targetInfo.obj_y);
-                var targetW = targetInfo.obj_w || targetInfo.width;
-                var targetH = targetInfo.obj_h || targetInfo.height;
-
-                if (targetPageX !== undefined && targetPageY !== undefined && targetW && targetH) {
-                    var clkPageX = e.pageX !== undefined ? e.pageX : (e.clientX + (window.scrollX || 0));
-                    var clkPageY = e.pageY !== undefined ? e.pageY : (e.clientY + (window.scrollY || 0));
-                    var tol = 4;
-                    if (clkPageX >= (targetPageX - tol) && clkPageX <= (targetPageX + targetW + tol) &&
-                        clkPageY >= (targetPageY - tol) && clkPageY <= (targetPageY + targetH + tol)) {
+                // 2. El elemento clickeado está marcado con el data-fitts-target de la tarea actual
+                if (!hit && clickedEl && typeof clickedEl.closest === 'function') {
+                    var markedEl = clickedEl.closest('[data-fitts-target="' + window.__fittsTargetId + '"]');
+                    if (markedEl) {
                         hit = true;
+                        targetEl = markedEl;
+                    }
+                }
+
+                // 3. El clic ocurrió dentro del área geométrica guardada del objetivo en la página
+                if (!hit && targetInfo && targetInfo.obj_w) {
+                    var targetPageX = targetInfo.obj_page_x !== undefined ? targetInfo.obj_page_x : (targetInfo.page_x !== undefined ? targetInfo.page_x : targetInfo.obj_x);
+                    var targetPageY = targetInfo.obj_page_y !== undefined ? targetInfo.obj_page_y : (targetInfo.page_y !== undefined ? targetInfo.page_y : targetInfo.obj_y);
+                    var targetW = targetInfo.obj_w || targetInfo.width;
+                    var targetH = targetInfo.obj_h || targetInfo.height;
+
+                    if (targetPageX !== undefined && targetPageY !== undefined && targetW && targetH) {
+                        var clkPageX = e.pageX !== undefined ? e.pageX : (e.clientX + (window.scrollX || 0));
+                        var clkPageY = e.pageY !== undefined ? e.pageY : (e.clientY + (window.scrollY || 0));
+                        var tol = 4;
+                        if (clkPageX >= (targetPageX - tol) && clkPageX <= (targetPageX + targetW + tol) &&
+                            clkPageY >= (targetPageY - tol) && clkPageY <= (targetPageY + targetH + tol)) {
+                            hit = true;
+                        }
                     }
                 }
             }
@@ -897,7 +918,7 @@ JS_USUARIO_RUNNER = r"""
 
             if (hit) {
                 window.__fittsUserActive = false;
-                // Anular acción del elemento solo si es el objetivo para terminar la medición
+                // Anular por completo la acción del elemento únicamente cuando se alcanza el objetivo
                 e.preventDefault();
                 e.stopImmediatePropagation();
                 e.stopPropagation();

@@ -692,13 +692,14 @@ class DialogoPanelSuperTester(QDialog):
             resumen = s.get("resumen", {})
             total_t = resumen.get("total_tareas", len(s.get("resultados", [])))
 
+            mt_prom = float(resumen.get('mt_real_promedio') or 0.0)
             valores = [
                 f_str,
                 s.get("usuario", "Anónimo"),
                 s.get("correo", "—") or "—",
                 s.get("conjunto_nombre", "—"),
                 str(total_t),
-                f"{resumen.get('mt_real_promedio', 0.0):.1f} ms"
+                f"{mt_prom:.1f} ms"
             ]
             for col, val in enumerate(valores):
                 item = QTableWidgetItem(val)

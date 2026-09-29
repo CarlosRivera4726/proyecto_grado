@@ -253,7 +253,8 @@ def login_usuario(datos: dict) -> dict:
 def guardar_conjunto(nombre: str, tareas: list, usuario: str,
                      conjunto_id: str = None,
                      resolucion_w: int = None,
-                     resolucion_h: int = None) -> str:
+                     resolucion_h: int = None,
+                     url_principal: str = None) -> str:
     for i, t in enumerate(tareas):
         faltantes = validar_tarea(t)
         if faltantes:
@@ -272,6 +273,8 @@ def guardar_conjunto(nombre: str, tareas: list, usuario: str,
         resolucion_w = tareas[0].get("resolucion_w")
     if resolucion_h is None and tareas:
         resolucion_h = tareas[0].get("resolucion_h")
+    if url_principal is None and tareas:
+        url_principal = tareas[0].get("url_principal") or tareas[0].get("url")
 
     if conjunto_id:
         update_set = {"nombre": nombre, "tareas": tareas}
@@ -279,6 +282,8 @@ def guardar_conjunto(nombre: str, tareas: list, usuario: str,
             update_set["resolucion_w"] = resolucion_w
         if resolucion_h is not None:
             update_set["resolucion_h"] = resolucion_h
+        if url_principal is not None:
+            update_set["url_principal"] = url_principal
 
         db.conjuntos_prueba.update_one(
             {"_id": ObjectId(conjunto_id)},
@@ -290,13 +295,14 @@ def guardar_conjunto(nombre: str, tareas: list, usuario: str,
         return conjunto_id
 
     doc = {
-        "nombre":       nombre,
-        "creado_por":   usuario,
-        "creado_en":    ahora,
-        "resolucion_w": resolucion_w,
-        "resolucion_h": resolucion_h,
-        "tareas":       tareas,
-        "historial":    [entrada],
+        "nombre":        nombre,
+        "url_principal": url_principal or "",
+        "creado_por":    usuario,
+        "creado_en":     ahora,
+        "resolucion_w":  resolucion_w,
+        "resolucion_h":  resolucion_h,
+        "tareas":        tareas,
+        "historial":     [entrada],
     }
     return str(db.conjuntos_prueba.insert_one(doc).inserted_id)
 
@@ -408,6 +414,10 @@ def guardar_sesion_usuario(datos_usuario: dict, conjunto_id: str,
             item["exito"] = bool(r["exito"])
         if "url" in r:
             item["url"] = r.get("url", "")
+        if "url_objetivo" in r:
+            item["url_objetivo"] = r.get("url_objetivo", "")
+        if "url_principal" in r:
+            item["url_principal"] = r.get("url_principal", "")
         if "selector_css" in r:
             item["selector_css"] = r.get("selector_css", "")
         if "heatmap" in r:
@@ -775,7 +785,7 @@ def listar_sesiones_en_vivo_activas() -> list:
     try:
         db = conectar()
         ahora = datetime.now(timezone.utc)
-        umbral = ahora - timedelta(seconds=15)
+        umbral = ahora - timedelta(seconds=60)
 
         # Marcar automáticamente como completadas las sesiones inactivas / zombies
         db.sesiones_en_vivo.update_many(
