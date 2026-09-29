@@ -10,7 +10,7 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     QTWEBENGINE_DISABLE_SANDBOX=1 \
     LIBGL_ALWAYS_SOFTWARE=1 \
-    QTWEBENGINE_CHROMIUM_FLAGS="--no-sandbox --disable-gpu --use-gl=swiftshader" \
+    QTWEBENGINE_CHROMIUM_FLAGS="--no-sandbox --disable-gpu --disable-dev-shm-usage" \
     DISPLAY=:99 \
     SCREEN_RESOLUTION=1920x1080x24
 
@@ -71,6 +71,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxrandr2 \
     libxtst6 \
     libxss1 \
+    && ln -s /usr/share/novnc/vnc.html /usr/share/novnc/index.html \
     && rm -rf /var/lib/apt/lists/*
 
 # 2. Instalar dependencias de Python
@@ -83,7 +84,8 @@ COPY . .
 
 # 4. Preparar el script de entrada que gestiona Xvfb, DBus, noVNC y arranque
 COPY entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh && sed -i 's/\r$//' /entrypoint.sh
+RUN chmod +x /entrypoint.sh && sed -i 's/\r$//' /entrypoint.sh && \
+    printf '#!/bin/sh\nexit 0\n' > /usr/bin/fbsetbg && chmod +x /usr/bin/fbsetbg
 
 # Puertos expuestos:
 # - 6080: Servidor web noVNC (abrir en navegador http://localhost:6080/vnc.html)

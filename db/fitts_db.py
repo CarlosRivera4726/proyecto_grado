@@ -21,6 +21,8 @@ _db     = None
 
 def conectar():
     global _client, _db
+    if not MONGO_URI:
+        raise ConnectionError("Credenciales de MongoDB no configuradas en .env o variables de entorno")
     if _db is None:
         _client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=5000)
         _client.admin.command("ping")

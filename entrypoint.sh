@@ -22,10 +22,20 @@ if [ -z "$DISPLAY" ] || [ "$DISPLAY" = ":99" ]; then
     Xvfb :99 -screen 0 "${RES}" -ac +extension GLX +render -noreset > /dev/null 2>&1 &
     sleep 1
 
+    # Configurar fondo neutro y desactivar advertencia de fbsetbg en fluxbox
+    mkdir -p /root/.fluxbox
+    echo 'session.screen0.rootCommand: xsetroot -solid "#1e1e2e"' > /root/.fluxbox/init
+    # Reemplazar fbsetbg con un script silencioso para evitar el popup de advertencia
+    printf '#!/bin/sh\nexit 0\n' > /usr/bin/fbsetbg
+    chmod +x /usr/bin/fbsetbg
+
+
     # Iniciar gestor de ventanas ligero para controlar ventanas maximizadas
     if command -v fluxbox >/dev/null 2>&1; then
         fluxbox > /dev/null 2>&1 &
     fi
+    xsetroot -solid "#1e1e2e" 2>/dev/null || true
+
 
     # Iniciar servidor VNC y puente noVNC (acceso visual web desde el navegador)
     if command -v x11vnc >/dev/null 2>&1; then
@@ -33,10 +43,14 @@ if [ -z "$DISPLAY" ] || [ "$DISPLAY" = ":99" ]; then
     fi
     if command -v websockify >/dev/null 2>&1 && [ -d /usr/share/novnc ]; then
         websockify --web /usr/share/novnc 6080 localhost:5900 > /dev/null 2>&1 &
-        echo "[Entrypoint] 🌐 Interfaz gráfica accesible en tu navegador: http://localhost:6080/vnc.html"
+        echo "[Entrypoint] 🌐 Interfaz gráfica accesible en tu navegador: http://localhost:6080/"
     fi
 else
     echo "[Entrypoint] Usando servidor X externo en DISPLAY=${DISPLAY}"
+fi
+
+if [ -z "$MONGO_PASSWORD" ] || [ -z "$MONGO_USER" ]; then
+    echo "[Entrypoint] ℹ️  Aviso: MongoDB no configurado. Para conectar con la base de datos Atlas, ejecuta: docker run -p 6080:6080 --env-file .env fitts-lab"
 fi
 
 # 3. Si se suministran argumentos, ejecutar el comando especificado;

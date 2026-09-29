@@ -29,18 +29,20 @@ def _unquote(s: str) -> str:
     return s
 
 
-def _req(key: str) -> str:
-    val = os.environ.get(key, "")
-    if not val:
-        raise EnvironmentError(f"Variable requerida '{key}' no encontrada en .env")
-    return _unquote(val)
+def _req(key: str, default: str = "") -> str:
+    val = os.environ.get(key, default)
+    return _unquote(val) if val else default
 
-MONGO_PASSWORD = _req("MONGO_PASSWORD")
-MONGO_USER     = _req("MONGO_USER")
-MONGO_CLUSTER  = _req("MONGO_CLUSTER")
+
+MONGO_PASSWORD = _req("MONGO_PASSWORD", "")
+MONGO_USER     = _req("MONGO_USER", "")
+MONGO_CLUSTER  = _req("MONGO_CLUSTER", "")
 DB_NAME        = _unquote(os.environ.get("FITTS_DB_NAME", "fitts_lab"))
 
-MONGO_URI = (
-    f"mongodb+srv://{MONGO_USER.strip('\"')}:{MONGO_PASSWORD.strip('\"')}"
-    f"@{MONGO_CLUSTER.strip('\"')}/?appName=Cluster0"
-)
+if MONGO_USER and MONGO_PASSWORD and MONGO_CLUSTER:
+    MONGO_URI = (
+        f"mongodb+srv://{MONGO_USER.strip('\"')}:{MONGO_PASSWORD.strip('\"')}"
+        f"@{MONGO_CLUSTER.strip('\"')}/?appName=Cluster0"
+    )
+else:
+    MONGO_URI = ""
