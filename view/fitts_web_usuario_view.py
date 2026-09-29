@@ -217,10 +217,9 @@ class FittsWebUsuarioView(QWidget):
         self.btn_iniciar.clicked.connect(self.solicitar_iniciar_tarea.emit)
         lay.addWidget(self.btn_iniciar)
 
-        # Botón Mandar a Revisión: el usuario nunca alcanzó el objetivo y decide
-        # forzar el cierre de la tarea (igual que si hubiera hecho clic en él).
-        self.btn_detener = QPushButton(" Mandar a Revisión")
-        self.btn_detener.setIcon(qta.icon("fa5s.stop", color="#FFFFFF"))
+        # Botón para indicar que el usuario no encontró el objetivo y cerrar la tarea
+        self.btn_detener = QPushButton(" No encontré el objetivo")
+        self.btn_detener.setIcon(qta.icon("fa5s.search-minus", color="#FFFFFF"))
         self.btn_detener.setIconSize(QSize(14, 14))
         self.btn_detener.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_detener.setStyleSheet(qss_btn_peligro())
@@ -414,7 +413,7 @@ class DialogoAvisoTesterObjetivo(QDialog):
         lay_header.addWidget(lbl_tit)
 
         if self.detenido_por_usuario:
-            lbl_sub = QLabel("El usuario no alcanzó el objetivo y pulsó «Mandar a Revisión». Decide si apruebas la tarea o la repite.")
+            lbl_sub = QLabel("El usuario no alcanzó el objetivo y pulsó «No encontré el objetivo». Decide si apruebas la tarea o la repite.")
         else:
             lbl_sub = QLabel("El usuario ha alcanzado el objetivo de la tarea. La medición de tiempo se detuvo automáticamente.")
         lbl_sub.setWordWrap(True)

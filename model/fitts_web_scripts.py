@@ -747,12 +747,7 @@ JS_USUARIO_RUNNER = r"""
     window.__fittsTargetScrollY = 0;
 
     window.fittsSetCountdownMode = function(active, sx, sy) {
-        window.__fittsCountdownActive = !!active;
-        if (active) {
-            window.__fittsTargetScrollX = (typeof sx === 'number') ? sx : (window.scrollX || window.pageXOffset || 0);
-            window.__fittsTargetScrollY = (typeof sy === 'number') ? sy : (window.scrollY || window.pageYOffset || 0);
-            window.scrollTo(window.__fittsTargetScrollX, window.__fittsTargetScrollY);
-        }
+        window.__fittsCountdownActive = false;
     };
 
     window.fittsStartTask = function(initialClicks) {
@@ -770,38 +765,8 @@ JS_USUARIO_RUNNER = r"""
     };
 
     window.fittsLockScroll = function(lock) {
-        window.fittsSetCountdownMode(lock);
         return false;
     };
-
-    if (!window.__fittsScrollBlockAttached) {
-        window.__fittsScrollBlockAttached = true;
-        // Durante el countdown de 5s se mantiene fijo el scroll fijado por el tester
-        function guardScroll(e) {
-            if (!window.__fittsCountdownActive) return;
-            if (e.cancelable) e.preventDefault();
-            e.stopImmediatePropagation();
-            e.stopPropagation();
-        }
-        ['wheel', 'mousewheel', 'touchmove', 'gesturestart'].forEach(function(t) {
-            window.addEventListener(t, guardScroll, { passive: false, capture: true });
-        });
-        window.addEventListener('scroll', function(e) {
-            if (window.__fittsCountdownActive) {
-                window.scrollTo(window.__fittsTargetScrollX, window.__fittsTargetScrollY);
-            }
-        }, { passive: true, capture: true });
-        window.addEventListener('keydown', function(e) {
-            if (!window.__fittsCountdownActive) return;
-            var k = e.key;
-            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-                 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar'].indexOf(k) !== -1) {
-                if (e.cancelable) e.preventDefault();
-                e.stopImmediatePropagation();
-                e.stopPropagation();
-            }
-        }, true);
-    }
 
     if (!window.__fittsUserBlockersAttached) {
         window.__fittsUserBlockersAttached = true;

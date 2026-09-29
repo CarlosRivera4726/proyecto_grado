@@ -485,21 +485,18 @@ class FittsWebUsuarioViewModel(QObject):
         self.view.web_view.page().runJavaScript(js_arm)
 
     def _bloquear_scroll(self, bloquear: bool):
-        self.view.web_view.page().runJavaScript(
-            f"if (window.fittsSetCountdownMode) window.fittsSetCountdownMode({str(bloquear).lower()});")
+        # El usuario es totalmente libre de hacer scroll y mover el ratón
+        pass
 
     def _rearmar_y_reactivar_medicion(self):
-        """Re-etiqueta el marcador invisible del objetivo y desbloquea scroll.
+        """Re-etiqueta el marcador invisible del objetivo.
         Se invoca tras cada loadFinished: la página puede haber reemplazado el
         DOM y el runner reinyectado no debe dejar la medición sin objetivo."""
-        self._bloquear_scroll(False)
         self._armar_marcador_invisible()
 
     def _posicionar_cursor_inicio(self, ini_x, ini_y):
-        """Mueve el puntero del usuario a las coordenadas de inicio guardadas
-        por el tester, ANTES de que termine el countdown de la prueba."""
-        pos_global = self.view.web_view.mapToGlobal(QPoint(int(ini_x), int(ini_y)))
-        QCursor.setPos(pos_global)
+        """Método auxiliar de posicionamiento de cursor (no forzado durante la prueba)."""
+        pass
 
     def _iniciar_tarea(self):
         if self._tarea_activa:
@@ -509,22 +506,7 @@ class FittsWebUsuarioViewModel(QObject):
         # debe salir de la web de la tarea por ningún clic/redirección.
         self._set_modo_medicion(True)
         self._conteo_segundos = 5
-        # Reproducir la posición guardada por el tester: mismo scroll y mismo
-        # punto de inicio en pantalla, tal como se dejó al guardar la tarea.
-        if self.tareas and self.idx_actual < len(self.tareas):
-            tarea = self.tareas[self.idx_actual]
-            self._restaurar_posicion_tarea(tarea)
-            sx = int(tarea.get("scroll_x") or 0)
-            sy = int(tarea.get("scroll_y") or 0)
-            ini_x = tarea.get("ini_x", 100)
-            ini_y = tarea.get("ini_y", 100)
-            self.view.web_view.page().runJavaScript(
-                f"if (window.fittsSetCountdownMode) window.fittsSetCountdownMode(true, {sx}, {sy});")
-            QTimer.singleShot(
-                80,
-                lambda: (self._restaurar_posicion_tarea(tarea),
-                         self._posicionar_cursor_inicio(ini_x, ini_y)))
-        # Los clics acumulados se conservan si la tarea viene de repetición
+        # El usuario es libre de desplazarse y mover el ratón libremente
         self.view.set_estado_conteo(self._conteo_segundos)
         self._timer_conteo.start()
 
@@ -540,24 +522,10 @@ class FittsWebUsuarioViewModel(QObject):
         if not self.tareas or self.idx_actual >= len(self.tareas):
             return
 
-        tarea = self.tareas[self.idx_actual]
-        ini_x = tarea.get("ini_x", 100)
-        ini_y = tarea.get("ini_y", 100)
-
-        # 0. El countdown terminó: liberar scroll y re-afirmar el objetivo
-        self.view.web_view.page().runJavaScript(
-            "if (window.fittsSetCountdownMode) window.fittsSetCountdownMode(false);")
+        # 0. Re-afirmar el objetivo sin alterar la posición libre del usuario
         self._armar_marcador_invisible()
 
-        # 0b. Re-afirmar la posición guardada por el tester: asegura que el
-        # scroll quede EXACTO justo antes de re-colocar el puntero.
-        self._restaurar_posicion_tarea(tarea)
-
-        # 1. Posicionar el cursor (reafirmación del ya colocado al iniciar el
-        #    countdown) en las coordenadas de inicio
-        self._posicionar_cursor_inicio(ini_x, ini_y)
-
-        # 2. Iniciar cronómetro invisible en JavaScript con los clics ya acumulados
+        # 1. Iniciar cronómetro invisible en JavaScript con los clics ya acumulados
         clics_base = getattr(self, '_clics_tarea_actual', 0)
         self.view.web_view.page().runJavaScript(f"if (window.fittsStartTask) window.fittsStartTask({clics_base});")
 

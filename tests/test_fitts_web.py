@@ -248,10 +248,10 @@ class TestFittsWeb(unittest.TestCase):
         self.assertFalse(mock_page.modo_medicion)
 
     def test_js_bloquea_navegacion_durante_countdown(self):
-        """Durante el countdown (scroll bloqueado) se previene el submit y se controla el scroll."""
+        """Durante la medición se previene el submit de formularios mientras el usuario navega libremente."""
         self.assertIn("__fittsCountdownActive", JS_USUARIO_RUNNER)
         self.assertIn("submit", JS_USUARIO_RUNNER)
-        self.assertIn("__fittsScrollBlockAttached", JS_USUARIO_RUNNER)
+        self.assertIn("fittsStartTask", JS_USUARIO_RUNNER)
 
     def test_dialogo_aviso_tester_existencia_y_opciones(self):
         """Verifica que DialogoAvisoTesterObjetivo esté disponible con las acciones requeridas."""
