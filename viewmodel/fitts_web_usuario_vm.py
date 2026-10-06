@@ -803,17 +803,14 @@ class FittsWebUsuarioViewModel(QObject):
             hm_res = res.get('heatmap_res')
             if isinstance(hm_res, dict):
                 heatmap_data = hm_res.get('heatmap_data')
-                ancho_visor = 0
-                if hasattr(self.view, "web_view") and hasattr(self.view.web_view, "width"):
+                doc_w = int(hm_res.get('docW', 0) or 0)
+                if not doc_w and hasattr(self.view, "web_view") and hasattr(self.view.web_view, "width"):
                     try:
-                        w_val = self.view.web_view.width()
-                        if isinstance(w_val, (int, float)) and int(w_val) > 0:
-                            ancho_visor = int(w_val)
+                        doc_w = int(self.view.web_view.width())
                     except Exception:
                         pass
-                if not ancho_visor:
-                    ancho_visor = int(tarea.get("resolucion_w", 0) or 0)
-                doc_w = ancho_visor if ancho_visor > 0 else int(hm_res.get('docW', 0) or 0)
+                if not doc_w:
+                    doc_w = int(tarea.get("resolucion_w", 0) or 1280)
                 doc_h = int(hm_res.get('docH', 0) or 0)
             elif isinstance(hm_res, str):
                 heatmap_data = hm_res
@@ -952,14 +949,14 @@ class FittsWebUsuarioViewModel(QObject):
         def _on_cargada(ok):
             if estado["hecho"]:
                 return
-            # Aunque ok sea False por algún tracker bloqueado en Semana,
-            # el contenido visual principal suele estar listo:
             try:
-                snap.page().runJavaScript("window.scrollTo(0, 0);")
+                snap.page().runJavaScript(
+                    JS_ADBLOCK + "\nif(window.fittsHideAds) window.fittsHideAds();\nwindow.scrollTo(0, 0);"
+                )
             except Exception:
                 pass
             try:
-                QTimer.singleShot(400, _hacer_grab)
+                QTimer.singleShot(600, _hacer_grab)
             except Exception:
                 _hacer_grab()
 

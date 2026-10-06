@@ -34,10 +34,18 @@ def main():
         
     src_fitts = os.path.join(dist_dir, "FittsLab")
     if os.path.exists(src_fitts):
+        print("Cerrando instancias previas de FittsLab.exe si están abiertas...")
+        subprocess.run(["taskkill", "/F", "/IM", "FittsLab.exe"], capture_output=True)
+        import time
+        time.sleep(1)
+
         print(f"Copiando compilación a {target_desktop_dir}...")
         if os.path.exists(target_desktop_dir):
-            shutil.rmtree(target_desktop_dir, onerror=remove_readonly)
-        shutil.copytree(src_fitts, target_desktop_dir)
+            try:
+                shutil.rmtree(target_desktop_dir, onerror=remove_readonly)
+            except Exception as e:
+                print(f"Aviso rmtree: {e}")
+        shutil.copytree(src_fitts, target_desktop_dir, dirs_exist_ok=True)
         print("¡Empaquetado y actualización completados con éxito!")
     else:
         print("Error: No se encontró la carpeta de salida generada por PyInstaller.")

@@ -463,75 +463,62 @@ JS_TESTER_INSPECTOR = r"""
         var targetH = taskInfo.obj_h || taskInfo.height || 10;
         var target_id = targetId || taskInfo.target_id || '';
 
-        var targetEl = null;
-
-        // 1. Intentar selector CSS exacto
-        if (selector) {
-            try {
-                targetEl = document.querySelector(selector);
-                if (targetEl && (!targetEl.id || !targetEl.id.startsWith('__fitts_'))) return targetEl;
-            } catch (e) {}
+        function matches(el) {
+            if (!el || el.nodeType !== Node.ELEMENT_NODE) return false;
+            if (el.id && el.id.startsWith('__fitts_')) return false;
+            if (expectedId && el.id !== expectedId) return false;
+            if (expectedTag && el.tagName.toUpperCase() !== expectedTag && !el.closest(expectedTag.toLowerCase())) return false;
+            if (expectedText && expectedText.length >= 2) {
+                var elText = (el.innerText || el.value || el.placeholder || el.getAttribute('aria-label') || '').trim().toLowerCase();
+                var norm = expectedText.toLowerCase();
+                if (!elText.includes(norm) && !norm.includes(elText)) return false;
+            }
+            return true;
         }
 
-        // 2. Intentar por ID
-        if (expectedId) {
-            try {
-                targetEl = document.getElementById(expectedId) || document.querySelector('#' + CSS.escape(expectedId));
-                if (targetEl && (!targetEl.id || !targetEl.id.startsWith('__fitts_'))) return targetEl;
-            } catch (e) {}
-        }
-
-        // 3. Intentar por atributo data-fitts-target
+        // 1. Atributo data-fitts-target si ya fue marcado previamente
         if (target_id) {
             try {
-                targetEl = document.querySelector('[data-fitts-target="' + target_id + '"]');
-                if (targetEl) return targetEl;
+                var marked = document.querySelector('[data-fitts-target="' + target_id + '"]');
+                if (marked && matches(marked)) return marked;
             } catch (e) {}
         }
 
-        // 4. Intentar por Coordenadas en la Página (elementFromPoint)
+        // 2. ID exacto guardado
+        if (expectedId) {
+            try {
+                var elById = document.getElementById(expectedId) || document.querySelector('#' + CSS.escape(expectedId));
+                if (elById && matches(elById)) return elById;
+            } catch (e) {}
+        }
+
+        // 3. Selector CSS exacto guardado
+        if (selector) {
+            try {
+                var elBySel = document.querySelector(selector);
+                if (elBySel && matches(elBySel)) return elBySel;
+            } catch (e) {}
+        }
+
+        // 4. Búsqueda por Tag + Texto exacto
+        if (expectedText && expectedText.length >= 2) {
+            try {
+                var candidates = document.querySelectorAll(expectedTag ? expectedTag.toLowerCase() : '*');
+                for (var i = 0; i < candidates.length; i++) {
+                    var cand = candidates[i];
+                    if (matches(cand)) return cand;
+                }
+            } catch (e) {}
+        }
+
+        // 5. Coordenadas en la Página (elementFromPoint)
         if (targetPageX !== undefined && targetPageY !== undefined) {
             try {
                 var cx = targetPageX + (targetW / 2) - org.x;
                 var cy = targetPageY + (targetH / 2) - org.y;
                 if (cx >= 0 && cy >= 0 && cx <= window.innerWidth && cy <= window.innerHeight) {
                     var elPoint = document.elementFromPoint(cx, cy);
-                    if (elPoint && (!elPoint.id || !elPoint.id.startsWith('__fitts_'))) {
-                        if (expectedTag) {
-                            var matchTag = elPoint.closest(expectedTag.toLowerCase());
-                            if (matchTag) return matchTag;
-                        }
-                        return elPoint;
-                    }
-                }
-            } catch (e) {}
-        }
-
-        // 5. Intentar por Etiqueta (Tag) + Texto exacto y proximidad estricta
-        if (expectedTag && expectedText && expectedText.length >= 2) {
-            try {
-                var tagToSearch = expectedTag.toLowerCase();
-                var candidates = document.querySelectorAll(tagToSearch);
-                var normExpectedText = expectedText.toLowerCase();
-
-                for (var i = 0; i < candidates.length; i++) {
-                    var cand = candidates[i];
-                    if (cand.id && cand.id.startsWith('__fitts_')) continue;
-                    var candText = (cand.innerText || cand.textContent || '').trim().toLowerCase();
-
-                    if (candText === normExpectedText || candText.includes(normExpectedText) || normExpectedText.includes(candText)) {
-                        if (targetPageX !== undefined && targetPageY !== undefined) {
-                            var rect = cand.getBoundingClientRect();
-                            var candPgX = rect.left + org.x;
-                            var candPgY = rect.top + org.y;
-                            var d = Math.hypot(candPgX - targetPageX, candPgY - targetPageY);
-                            if (d < 150) {
-                                return cand;
-                            }
-                        } else {
-                            return cand;
-                        }
-                    }
+                    if (elPoint && matches(elPoint)) return elPoint;
                 }
             } catch (e) {}
         }
@@ -618,6 +605,44 @@ JS_USUARIO_RUNNER = r"""
         };
     }
 
+    // Función de validación estricta de identidad: Tag, ID y Texto deben coincidir simultáneamente (AND)
+    function elementMatchesExpected(el, elemInfo, taskInfo) {
+        if (!el || el.nodeType !== Node.ELEMENT_NODE) return false;
+        if (el.id && el.id.startsWith('__fitts_')) return false;
+
+        var expectedTag = (elemInfo.tag || taskInfo.tag || '').toUpperCase();
+        var expectedId = (elemInfo.id || taskInfo.id || '').trim();
+        var expectedText = (elemInfo.text || taskInfo.text || '').trim();
+
+        // 1. Si se configuró con ID, el elemento DEBE tener exactamente ese ID
+        if (expectedId) {
+            if (el.id !== expectedId) return false;
+        }
+
+        // 2. Si se configuró con Tag, el elemento DEBE coincidir con el Tag esperado
+        if (expectedTag) {
+            if (el.tagName.toUpperCase() !== expectedTag) {
+                var parentTag = el.closest(expectedTag.toLowerCase());
+                if (!parentTag) return false;
+            }
+        }
+
+        // 3. Si se configuró con Texto visible, el texto directo del elemento DEBE coincidir
+        if (expectedText && expectedText.length >= 2) {
+            var elText = (el.innerText || el.value || el.placeholder || el.getAttribute('aria-label') || '').trim().toLowerCase();
+            var normExpected = expectedText.toLowerCase();
+            // Descartar contenedores padre gigantes que contienen todo el texto de la página
+            if (elText.length > 150 && expectedText.length < 50) {
+                return false;
+            }
+            if (!elText.includes(normExpected) && !normExpected.includes(elText)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     // Función de localización estricta del objetivo específico guardado
     function findUserTarget(taskInfo, targetId) {
         if (!taskInfo) return null;
@@ -634,74 +659,59 @@ JS_USUARIO_RUNNER = r"""
         var targetH = taskInfo.obj_h || taskInfo.height || 10;
         var target_id = targetId || taskInfo.target_id || '';
 
-        var targetEl = null;
-
-        // 1. Selector CSS exacto guardado
-        if (selector) {
-            try {
-                targetEl = document.querySelector(selector);
-                if (targetEl && (!targetEl.id || !targetEl.id.startsWith('__fitts_'))) return targetEl;
-            } catch (e) {}
-        }
-
-        // 2. ID exacto guardado
-        if (expectedId) {
-            try {
-                targetEl = document.getElementById(expectedId) || document.querySelector('#' + CSS.escape(expectedId));
-                if (targetEl && (!targetEl.id || !targetEl.id.startsWith('__fitts_'))) return targetEl;
-            } catch (e) {}
-        }
-
-        // 3. Atributo data-fitts-target si ya fue marcado previamente
+        // 1. Si ya tiene el atributo data-fitts-target de esta tarea y cumple las condiciones
         if (target_id) {
             try {
-                targetEl = document.querySelector('[data-fitts-target="' + target_id + '"]');
-                if (targetEl) return targetEl;
+                var marked = document.querySelector('[data-fitts-target="' + target_id + '"]');
+                if (marked && elementMatchesExpected(marked, elemInfo, taskInfo)) {
+                    return marked;
+                }
             } catch (e) {}
         }
 
-        // 4. Elemento ubicado exactamente en las coordenadas de página guardadas (elementFromPoint)
+        // 2. Intentar por ID exacto guardado con validación estricta
+        if (expectedId) {
+            try {
+                var elById = document.getElementById(expectedId) || document.querySelector('#' + CSS.escape(expectedId));
+                if (elById && elementMatchesExpected(elById, elemInfo, taskInfo)) {
+                    return elById;
+                }
+            } catch (e) {}
+        }
+
+        // 3. Intentar por Selector CSS exacto guardado con validación estricta (AND)
+        if (selector) {
+            try {
+                var candSelector = document.querySelector(selector);
+                if (candSelector && elementMatchesExpected(candSelector, elemInfo, taskInfo)) {
+                    return candSelector;
+                }
+            } catch (e) {}
+        }
+
+        // 4. Búsqueda exhaustiva por Texto exacto + Tag esperado (AND)
+        if (expectedText && expectedText.length >= 2) {
+            try {
+                var tagToSearch = expectedTag ? expectedTag.toLowerCase() : 'button, a, input, [role="button"], [role="link"], span, p, h1, h2, h3, h4';
+                var candidates = document.querySelectorAll(tagToSearch);
+                for (var i = 0; i < candidates.length; i++) {
+                    var cand = candidates[i];
+                    if (elementMatchesExpected(cand, elemInfo, taskInfo)) {
+                        return cand;
+                    }
+                }
+            } catch (e) {}
+        }
+
+        // 5. Coordenadas geométricas estrictas en la página (elementFromPoint) solo si coincide estrictamente
         if (targetPageX !== undefined && targetPageY !== undefined) {
             try {
                 var cx = targetPageX + (targetW / 2) - org.x;
                 var cy = targetPageY + (targetH / 2) - org.y;
                 if (cx >= 0 && cy >= 0 && cx <= window.innerWidth && cy <= window.innerHeight) {
                     var elPoint = document.elementFromPoint(cx, cy);
-                    if (elPoint && (!elPoint.id || !elPoint.id.startsWith('__fitts_'))) {
-                        if (expectedTag) {
-                            var matchTag = elPoint.closest(expectedTag.toLowerCase());
-                            if (matchTag) return matchTag;
-                        }
+                    if (elPoint && elementMatchesExpected(elPoint, elemInfo, taskInfo)) {
                         return elPoint;
-                    }
-                }
-            } catch (e) {}
-        }
-
-        // 5. Búsqueda por Etiqueta + Texto exacto Y proximidad estricta a las coordenadas guardadas
-        if (expectedTag && expectedText && expectedText.length >= 2) {
-            try {
-                var tagToSearch = expectedTag.toLowerCase();
-                var candidates = document.querySelectorAll(tagToSearch);
-                var normExpectedText = expectedText.toLowerCase();
-
-                for (var i = 0; i < candidates.length; i++) {
-                    var cand = candidates[i];
-                    if (cand.id && cand.id.startsWith('__fitts_')) continue;
-                    var candText = (cand.innerText || cand.textContent || '').trim().toLowerCase();
-
-                    if (candText === normExpectedText || candText.includes(normExpectedText) || normExpectedText.includes(candText)) {
-                        if (targetPageX !== undefined && targetPageY !== undefined) {
-                            var rect = cand.getBoundingClientRect();
-                            var candPgX = rect.left + org.x;
-                            var candPgY = rect.top + org.y;
-                            var d = Math.hypot(candPgX - targetPageX, candPgY - targetPageY);
-                            if (d < 150) {
-                                return cand;
-                            }
-                        } else {
-                            return cand;
-                        }
                     }
                 }
             } catch (e) {}
@@ -799,30 +809,48 @@ JS_USUARIO_RUNNER = r"""
 
     if (!window.__fittsUserMoveAttached) {
         window.__fittsUserMoveAttached = true;
-        function registrarMovimiento(e) {
-            if (!window.__fittsUserActive) return;
-            // Dedupe: Chromium dispara mousemove Y pointermove para el mismo
-            // evento; quedarse solo con el de mouse (los otros ya cubren touch).
-            if (e.type === 'pointermove' && (!e.pointerType || e.pointerType === 'mouse')) return;
+        function pushPunto(cx, cy, pgx, pgy, forzar) {
             var now = performance.now();
             var duration = now - window.__fittsStartTime;
-            var last = window.__fittsTrajectory[window.__fittsTrajectory.length - 1];
-            var movedPx = last ? Math.abs(e.clientX - last.x) + Math.abs(e.clientY - last.y) : 9999;
-            var dtMs = last ? Math.abs(now - last.t * 1000.0) : 9999;
+            var tray = window.__fittsTrajectory;
+            var last = tray[tray.length - 1];
+            // Distancia en coordenadas de DOCUMENTO (cubre también el scroll)
+            var movedPx = last ? Math.abs(pgx - last.page_x) + Math.abs(pgy - last.page_y) : 9999;
+            var dtMs = last ? Math.abs(duration - last.t * 1000.0) : 9999;
             // Registrar TODO movimiento real (>=2 CSS px de distancia) y puntos
             // periódicos de reposo (60 ms) para no perder trazos veloces.
-            if (!last || movedPx >= 2 || dtMs >= 60) {
-                window.__fittsTrajectory.push({
-                    x: Math.round(e.clientX),
-                    y: Math.round(e.clientY),
-                    page_x: Math.round(e.pageX),
-                    page_y: Math.round(e.pageY),
+            if (forzar || !last || movedPx >= 2 || dtMs >= 60) {
+                tray.push({
+                    x: Math.round(cx),
+                    y: Math.round(cy),
+                    page_x: Math.round(pgx),
+                    page_y: Math.round(pgy),
                     t: Math.round(duration) / 1000.0 // Segundos para Fitts
                 });
             }
         }
+        function registrarMovimiento(e) {
+            // Última posición en viewport, conocida incluso fuera de la tarea
+            window.__fittsLastClient = { x: e.clientX, y: e.clientY };
+            if (!window.__fittsUserActive) return;
+            // Dedupe: Chromium dispara mousemove Y pointermove para el mismo
+            // evento; quedarse solo con el de mouse (los otros ya cubren touch).
+            if (e.type === 'pointermove' && (!e.pointerType || e.pointerType === 'mouse')) return;
+            pushPunto(e.clientX, e.clientY, e.pageX, e.pageY, false);
+        }
+        // Scroll con rueda/teclado SIN mover el ratón: el cursor queda quieto
+        // en pantalla pero pasa sobre otro contenido del documento. Sin esto
+        // la trayectoria (y el mapa de calor) quedaría desfasada.
+        function registrarScroll() {
+            if (!window.__fittsUserActive || !window.__fittsLastClient) return;
+            var lc = window.__fittsLastClient;
+            var sx = window.scrollX || window.pageXOffset || 0;
+            var sy = window.scrollY || window.pageYOffset || 0;
+            pushPunto(lc.x, lc.y, lc.x + sx, lc.y + sy, false);
+        }
         document.addEventListener('mousemove', registrarMovimiento, true);
         document.addEventListener('pointermove', registrarMovimiento, true);
+        window.addEventListener('scroll', registrarScroll, { capture: true, passive: true });
     }
 
     if (!window.__fittsUserClickAttached) {
@@ -838,62 +866,24 @@ JS_USUARIO_RUNNER = r"""
             var targetEl = window.__fittsCurrentTarget;
             var targetInfo = window.__fittsTargetData || {};
 
-            // Re-resolver el objetivo: si el DOM cambió (o el nodo se reemplazó)
-            // durante la tarea, __fittsCurrentTarget puede apuntar a un elemento
-            // desmontado. Re-consultar con findUserTarget evita falsos MISS.
-            if (!targetEl || !targetEl.isConnected) {
+            // Re-resolver el objetivo con validación estricta si el nodo cambió
+            if (!targetEl || !targetEl.isConnected || !elementMatchesExpected(targetEl, targetInfo.elemento_info || {}, targetInfo)) {
                 targetEl = findUserTarget(targetInfo, window.__fittsTargetId);
                 if (targetEl) window.__fittsCurrentTarget = targetEl;
-            }
-            if (targetEl && (!targetEl.isConnected || targetEl.getAttribute('data-fitts-target') !== window.__fittsTargetId)) {
-                try {
-                    var marked = document.querySelector('[data-fitts-target="' + window.__fittsTargetId + '"]');
-                    if (marked) {
-                        targetEl = marked;
-                        window.__fittsCurrentTarget = marked;
-                    }
-                } catch (e) {}
             }
 
             var hit = false;
             // Solo comprobar impacto si hay un objetivo armado activamente en esta página
-            if (targetEl || (targetInfo && targetInfo.target_id && targetInfo.target_id === window.__fittsTargetId)) {
-                // 1. El clic fue directamente sobre el elemento objetivo guardado o dentro de él
-                if (targetEl) {
-                    if (clickedEl === targetEl || (targetEl && targetEl.contains(clickedEl))) {
+            if (targetEl && targetEl.isConnected && window.__fittsTargetId) {
+                if (elementMatchesExpected(targetEl, targetInfo.elemento_info || {}, targetInfo)) {
+                    // 1. El clic fue directamente sobre el elemento objetivo o dentro de él
+                    if (clickedEl === targetEl || targetEl.contains(clickedEl)) {
                         hit = true;
                     } else {
                         var rect = targetEl.getBoundingClientRect();
                         var pad = 3;
                         if (e.clientX >= rect.left - pad && e.clientX <= rect.right + pad &&
                             e.clientY >= rect.top - pad && e.clientY <= rect.bottom + pad) {
-                            hit = true;
-                        }
-                    }
-                }
-
-                // 2. El elemento clickeado está marcado con el data-fitts-target de la tarea actual
-                if (!hit && clickedEl && typeof clickedEl.closest === 'function') {
-                    var markedEl = clickedEl.closest('[data-fitts-target="' + window.__fittsTargetId + '"]');
-                    if (markedEl) {
-                        hit = true;
-                        targetEl = markedEl;
-                    }
-                }
-
-                // 3. El clic ocurrió dentro del área geométrica guardada del objetivo en la página
-                if (!hit && targetInfo && targetInfo.obj_w) {
-                    var targetPageX = targetInfo.obj_page_x !== undefined ? targetInfo.obj_page_x : (targetInfo.page_x !== undefined ? targetInfo.page_x : targetInfo.obj_x);
-                    var targetPageY = targetInfo.obj_page_y !== undefined ? targetInfo.obj_page_y : (targetInfo.page_y !== undefined ? targetInfo.page_y : targetInfo.obj_y);
-                    var targetW = targetInfo.obj_w || targetInfo.width;
-                    var targetH = targetInfo.obj_h || targetInfo.height;
-
-                    if (targetPageX !== undefined && targetPageY !== undefined && targetW && targetH) {
-                        var clkPageX = e.pageX !== undefined ? e.pageX : (e.clientX + (window.scrollX || 0));
-                        var clkPageY = e.pageY !== undefined ? e.pageY : (e.clientY + (window.scrollY || 0));
-                        var tol = 4;
-                        if (clkPageX >= (targetPageX - tol) && clkPageX <= (targetPageX + targetW + tol) &&
-                            clkPageY >= (targetPageY - tol) && clkPageY <= (targetPageY + targetH + tol)) {
                             hit = true;
                         }
                     }
@@ -933,10 +923,8 @@ JS_USUARIO_RUNNER = r"""
 """
 
 # SCRIPT HEATMAPPER: Genera el mapa de calor en un canvas FUERA DEL DOM
-# (nunca se agrega a la página: el usuario no debe verlo mientras evalúa).
-# Lógica fiel a dcmox/heatmapper: círculos negros alpha 0.12, radio 14, blur 6px,
-# remapeo de intensidad al gradiente blue→cyan→lime→yellow→red a lo largo de toda la página.
-# El PNG resultante queda en window.__fittsHeatmapData (dataURL).
+# Pondera adecuadamente el tiempo de permanencia (dwell time) para que
+# los desplazamientos lineales muestren azul/cian y las detenciones/clics amarillo/rojo.
 JS_HEATMAPPER = r"""
 window.fittsGenerateHeatmapper = function() {
     window.__fittsHeatmapData = null;
