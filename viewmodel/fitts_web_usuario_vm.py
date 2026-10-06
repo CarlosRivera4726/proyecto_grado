@@ -715,14 +715,35 @@ class FittsWebUsuarioViewModel(QObject):
         if self.resultados and len(self.resultados) > self.idx_actual:
             self.resultados.pop()
 
+        self._clics_tarea_actual = 0
+        self._resultado_pendiente = None
         self._tarea_activa = False
         self._espera_supervision_activa = False
         self._detener_manual = False
         self._poll_timer.stop()
+        self._timer_conteo.stop()
         self._bloquear_scroll(False)
-        self.view.web_view.page().runJavaScript("if (window.fittsStopTask) window.fittsStopTask();")
+        self.view.web_view.page().runJavaScript("if (window.fittsStopTask) window.fittsStopTask(); if (window.fittsStartTask) window.fittsStartTask(0);")
         self.view.reset_botones_nueva_tarea()
-        self._armar_marcador_invisible()
+
+        if self.tareas and 0 <= self.idx_actual < len(self.tareas):
+            tarea = self.tareas[self.idx_actual]
+            url_inicio = getattr(self, "url_principal", None) or tarea.get("url_principal") or tarea.get("url", "about:blank")
+            url = self._url_efectiva(url_inicio)
+            self._establecer_url_permitida(url)
+            self._set_permitir_redirects(True)
+            url_actual = self.view.web_view.url().toString()
+            if _urls_coinciden(url_actual, url):
+                url_obj = tarea.get("url_objetivo") or tarea.get("url", "")
+                if _urls_coinciden(url_actual, url_obj):
+                    self._armar_marcador_invisible()
+                else:
+                    self.view.web_view.page().runJavaScript("if (window.fittsDisarmTask) window.fittsDisarmTask();")
+            else:
+                self.view.web_view.setUrl(QUrl(url))
+        else:
+            self._armar_marcador_invisible()
+
         fitts_toast.mostrar_toast(self.view, "TAREA REINICIADA: PRESIONA 'INICIAR TAREA' CUANDO ESTÉS LISTO")
 
     def _siguiente_tarea(self):

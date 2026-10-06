@@ -860,7 +860,7 @@ JS_USUARIO_RUNNER = r"""
             if (targetEl || (targetInfo && targetInfo.target_id && targetInfo.target_id === window.__fittsTargetId)) {
                 // 1. El clic fue directamente sobre el elemento objetivo guardado o dentro de él
                 if (targetEl) {
-                    if (clickedEl === targetEl || targetEl.contains(clickedEl) || (clickedEl && typeof clickedEl.contains === 'function' && clickedEl.contains(targetEl))) {
+                    if (clickedEl === targetEl || (targetEl && targetEl.contains(clickedEl))) {
                         hit = true;
                     } else {
                         var rect = targetEl.getBoundingClientRect();

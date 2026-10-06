@@ -286,13 +286,13 @@ class TestFittsWeb(unittest.TestCase):
         vm._on_clic_usuario({"hit": False, "click_count": 2})
         self.assertEqual(vm._clics_tarea_actual, 2)
 
-        # Se repite la tarea: los clics se conservan
+        # Se repite la tarea: los clics se reinician a 0
         vm._repetir_tarea()
-        self.assertEqual(vm._clics_tarea_actual, 2)
+        self.assertEqual(vm._clics_tarea_actual, 0)
 
-        # Al volver a iniciar, los clics siguen acumulados
+        # Al volver a iniciar, los clics inician en 0
         vm._iniciar_tarea()
-        self.assertEqual(vm._clics_tarea_actual, 2)
+        self.assertEqual(vm._clics_tarea_actual, 0)
 
         # Al avanzar a una nueva tarea (índice 1), se reinician a 0
         vm.idx_actual = 1
