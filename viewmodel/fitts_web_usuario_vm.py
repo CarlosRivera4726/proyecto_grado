@@ -834,15 +834,13 @@ class FittsWebUsuarioViewModel(QObject):
                         exito=False)
 
             if heatmap_data and doc_w > 0 and doc_h > 0:
-                # Imagen de página COMPLETA en vista oculta, alineada 1:1 con
-                # el canvas del heatmap (mismas coordenadas de documento).
+                # Obtener la página objetivo guardada en la colección para esta tarea
                 url_web = self.view.web_view.url().toString() if hasattr(self.view, "web_view") else ""
                 url_a_capturar = url_web if (url_web and url_web != "about:blank") else (tarea.get("url_objetivo") or tarea.get("url", ""))
                 self._capturar_pagina_completa(
-                    url_a_capturar, doc_w, doc_h, _cerrar, crop_fallback=crop_viewport)
+                    url_a_capturar, doc_w, doc_h, _cerrar, crop_fallback=crop_viewport, tarea=tarea)
             else:
-                # Respaldo: captura del viewport visible SIN tocar la página,
-                # recortando el heatmap a la región visible para que no se apachurre.
+                # Respaldo: captura del viewport visible sin tocar la página
                 try:
                     _cerrar(self._grabar_vista_visible(), crop_reg=crop_viewport)
                 except Exception as exc:
@@ -865,109 +863,38 @@ class FittsWebUsuarioViewModel(QObject):
             return pm
         return None
 
-    def _capturar_pagina_completa(self, url, doc_w, doc_h, on_listo, crop_fallback=None):
-        """Captura la web COMPLETA (docW x docH) en una vista de navegador
-        EFÍMERA y fuera de pantalla, con el MISMO perfil que la vista visible
-        (cookies/sesión compartidas). La vista visible del usuario queda
-        intacta: no se redimensiona, no se re-posiciona, no parpadea.
-        Al terminar invoca on_listo(QPixmap) con la imagen, o on_listo(None)
-        si algo falló (el flujo avanza con captura incompleta/respaldo)."""
-        if not url or not on_listo:
-            on_listo(None)
-            return
-        try:
-            # Clamping a límites seguros para evitar que páginas con scroll infinito
-            # excedan el límite de textura de Chromium (16384px) y provoquen un crash FATAL.
-            doc_w = max(1, min(8192, int(doc_w)))
-            doc_h = max(1, min(12000, int(doc_h)))
-        except (TypeError, ValueError):
-            on_listo(None)
+    def _capturar_pagina_completa(self, url, doc_w, doc_h, on_listo, crop_fallback=None, tarea=None):
+        """Obtiene la página objetivo buscando en la colección 'paginas_objetivo'
+        asociada a la tarea (evitando cualquier generación fantasma en background).
+        Si no se encuentra en la base de datos o está offline, usa la captura
+        de la vista visible como respaldo."""
+        if not on_listo:
             return
 
-        from PyQt6.QtCore import Qt
-        from PyQt6.QtWidgets import QApplication
-        from PyQt6.QtWebEngineWidgets import QWebEngineView
-        from PyQt6.QtWebEngineCore import QWebEnginePage
-
-        estado = {"hecho": False}
-        timer_to = None
-
-        def _finalizar(pm, is_fallback=False):
-            if estado["hecho"]:
-                return
-            estado["hecho"] = True
-            if timer_to is not None:
-                try:
-                    timer_to.stop()
-                except Exception:
-                    pass
-            crop_to_pass = crop_fallback if is_fallback else None
+        pm = None
+        # 1. Buscar en la colección de MongoDB
+        if MONGO_OK:
             try:
-                on_listo(pm, crop_reg=crop_to_pass)
-            except TypeError:
-                on_listo(pm)
+                t = tarea or (self.tareas[self.idx_actual] if hasattr(self, "tareas") and self.idx_actual < len(self.tareas) else {})
+                url_princ = getattr(self, "url_principal", None) or t.get("url_principal", "") or getattr(self, "conjunto_nombre", "")
+                url_obj = (t.get("url_objetivo") or t.get("url") or url or "").strip()
+                pag_doc = fitts_db.obtener_pagina_objetivo(url_princ, url_obj)
+                if pag_doc and pag_doc.get("captura_b64"):
+                    import base64
+                    from PyQt6.QtGui import QPixmap
+                    pm_db = QPixmap()
+                    raw = base64.b64decode(str(pag_doc["captura_b64"]).split(",")[-1])
+                    if pm_db.loadFromData(raw) and not pm_db.isNull():
+                        pm = pm_db
+            except Exception as e:
+                print("[FittsWebUsuario] Error recuperando página objetivo de colección:", e)
 
-        try:
-            snap = QWebEngineView()
-        except Exception as ex:
-            print("[FittsWebUsuario] No se pudo crear la vista de captura de página completa:", ex)
-            _finalizar(self._grabar_vista_visible(), is_fallback=True)
-            return
-
-        snap.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
-        try:
-            perfil = self.view.web_view.page().profile()
-            snap.setPage(QWebEnginePage(perfil, snap))
-            snap.page().setZoomFactor(self.view.web_view.page().zoomFactor())
-        except Exception as ex:
-            print("[FittsWebUsuario] Error preparando vista de captura:", ex)
-            snap.deleteLater()
-            _finalizar(self._grabar_vista_visible(), is_fallback=True)
-            return
-        snap.move(-30000, -30000)
-        snap.setFixedSize(doc_w, doc_h)
-        snap.show()
-
-        def _hacer_grab():
-            pm = None
-            try:
-                pm = snap.grab()
-            except Exception as ex:
-                print("[FittsWebUsuario] Error grab moderno en vista oculta:", ex)
-                pm = None
-            if pm is None or pm.isNull() or pm.height() < 50:
-                print("[FittsWebUsuario] Vista oculta de captura dio imagen vacía; respaldo = viewport visible")
-                pm = self._grabar_vista_visible()
-                _finalizar(pm, is_fallback=True)
-            else:
-                _finalizar(pm, is_fallback=False)
-            try:
-                snap.deleteLater()
-            except Exception:
-                pass
-
-        def _on_cargada(ok):
-            if estado["hecho"]:
-                return
-            try:
-                snap.page().runJavaScript(
-                    JS_ADBLOCK + "\nif(window.fittsHideAds) window.fittsHideAds();\nwindow.scrollTo(0, 0);"
-                )
-            except Exception:
-                pass
-            try:
-                QTimer.singleShot(600, _hacer_grab)
-            except Exception:
-                _hacer_grab()
-
-        snap.loadFinished.connect(_on_cargada)
-        snap.load(QUrl(url))
-
-        timer_to = QTimer(snap)
-        timer_to.setSingleShot(True)
-        timer_to.setInterval(12000)
-        timer_to.timeout.connect(lambda: _finalizar(self._grabar_vista_visible(), is_fallback=True))
-        timer_to.start()
+        # 2. Respaldo: si no está en la colección, capturar la vista visible
+        if pm is None or pm.isNull():
+            pm = self._grabar_vista_visible()
+            on_listo(pm, crop_reg=crop_fallback)
+        else:
+            on_listo(pm, crop_reg=None)
 
     def _finalizar_tarea_con_captura(self, tarea, duracion_ms, hit, full_pixmap, tray, clics, heatmap_data=None, crop=None):
         # Fin de la medición: se libera el bloqueo estricto para poder navegar
@@ -1430,11 +1357,38 @@ class FittsWebUsuarioViewModel(QObject):
             elementos.append(tabla_res)
             elementos.append(PageBreak())
 
-            # Mapas de calor
+            # Mapas de calor y visualización de página objetivo
             _tmp_pdf_slices = []
             for idx, r in enumerate(self.resultados):
                 hm = r.get("heatmap")
-                if hm and os.path.exists(hm):
+                b64 = r.get("heatmap_b64") or r.get("captura_b64")
+
+                # Si no hay archivo temporal en disco, recuperar desde b64 o desde la colección paginas_objetivo
+                if (not hm or not os.path.exists(str(hm))) and not b64 and MONGO_OK:
+                    try:
+                        u_p = getattr(self, "url_principal", None) or r.get("url_principal", "") or getattr(self, "conjunto_nombre", "")
+                        u_o = r.get("url_objetivo") or r.get("url", "")
+                        pag_db = fitts_db.obtener_pagina_objetivo(u_p, u_o)
+                        if pag_db and pag_db.get("captura_b64"):
+                            b64 = pag_db["captura_b64"]
+                    except Exception as exc_hm:
+                        print("[FittsWebUsuario] Error consultando colección para PDF:", exc_hm)
+
+                if (not hm or not os.path.exists(str(hm))) and b64:
+                    import base64
+                    import tempfile
+                    try:
+                        raw = base64.b64decode(str(b64).split(",")[-1])
+                        fd, tmp_b64_path = tempfile.mkstemp(suffix='.png', prefix='heatmap_b64_')
+                        os.close(fd)
+                        with open(tmp_b64_path, 'wb') as f_out:
+                            f_out.write(raw)
+                        hm = tmp_b64_path
+                        _tmp_pdf_slices.append(tmp_b64_path)
+                    except Exception:
+                        hm = None
+
+                if hm and os.path.exists(str(hm)):
                     if idx > 0:
                         elementos.append(PageBreak())
                     

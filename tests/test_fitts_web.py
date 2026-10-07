@@ -606,9 +606,9 @@ class TestFittsWeb(unittest.TestCase):
         vm._timer_poll_comando.stop()
 
     def test_captura_usa_vista_oculta_para_pagina_completa(self):
-        """Con heatmap disponible, la captura delega en la vista oculta de
-        página completa (docW x docH del canvas) y NUNCA redimensiona la web
-        visible; la imagen resultante alimenta el reporte con la web entera."""
+        """Con heatmap disponible, la captura delega en _capturar_pagina_completa
+        usando la página objetivo almacenada en la colección y NUNCA redimensiona la web
+        visible."""
         from unittest.mock import MagicMock, patch, ANY
         from PyQt6.QtCore import QObject
         from PyQt6.QtWidgets import QApplication

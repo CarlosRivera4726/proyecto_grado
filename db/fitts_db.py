@@ -49,6 +49,10 @@ def _crear_indices(db):
         IndexModel([("correo", ASCENDING)], sparse=True),
         IndexModel([("rol", ASCENDING)]),
     ])
+    db.paginas_objetivo.create_indexes([
+        IndexModel([("url_principal", ASCENDING)], unique=True),
+        IndexModel([("paginas.url_objetivo", ASCENDING)]),
+    ])
 
 
 def _generar_hash_password(contrasena: str, salt: str = None) -> tuple:
@@ -818,4 +822,184 @@ def listar_sesiones_en_vivo_activas() -> list:
         return sesiones
     except Exception:
         return []
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  COLECCIÓN DE PÁGINAS OBJETIVO (BASE PARA REPORTES PDF SIN VISTA FANTASMA)
+# ─────────────────────────────────────────────────────────────────────────────
+def normalizar_url(url: str) -> str:
+    """Limpia y normaliza una URL quitando espacios y barra final."""
+    if not url:
+        return ""
+    u = str(url).strip()
+    # Quitar barra final preservando urls vacías o simples
+    while u.endswith("/") and len(u) > 1 and not u.endswith("://"):
+        u = u[:-1]
+    return u
+
+
+def guardar_pagina_objetivo(url_principal: str, url_objetivo: str,
+                             captura_b64: str, ancho: int = 0, alto: int = 0,
+                             creado_por: str = "Tester") -> dict:
+    """
+    Guarda la página objetivo asociada a una URL principal en la colección 'paginas_objetivo'.
+    Si la URL principal ya tiene guardada esa misma URL objetivo, no la duplica ni la
+    sobrescribe, sino que apunta a la página ya guardada previamente.
+    """
+    u_princ = normalizar_url(url_principal)
+    u_obj = normalizar_url(url_objetivo)
+    if not u_obj:
+        return {"guardado": False, "motivo": "url_objetivo_vacia"}
+    if not u_princ:
+        u_princ = u_obj
+
+    db = conectar()
+    ahora = datetime.now(timezone.utc)
+
+    # 1. Verificar si ya existe documento para url_principal
+    doc = db.paginas_objetivo.find_one({"url_principal": u_princ})
+    if doc:
+        # Verificar si la URL objetivo ya existe dentro de esta colección
+        for p in doc.get("paginas", []):
+            if normalizar_url(p.get("url_objetivo", "")) == u_obj:
+                return {
+                    "guardado": False,
+                    "ya_existia": True,
+                    "url_principal": u_princ,
+                    "url_objetivo": u_obj
+                }
+
+        # Si no existe, agregarla a la colección bajo esta url_principal
+        nueva_pag = {
+            "url_objetivo": u_obj,
+            "captura_b64": captura_b64,
+            "ancho": int(ancho or 0),
+            "alto": int(alto or 0),
+            "creado_en": ahora,
+            "creado_por": creado_por,
+            "actualizado_en": ahora,
+        }
+        db.paginas_objetivo.update_one(
+            {"_id": doc["_id"]},
+            {
+                "$push": {"paginas": nueva_pag},
+                "$set": {"actualizado_en": ahora},
+            }
+        )
+        return {
+            "guardado": True,
+            "ya_existia": False,
+            "url_principal": u_princ,
+            "url_objetivo": u_obj
+        }
+    else:
+        # Crear la colección/documento para url_principal con la página objetivo
+        nueva_pag = {
+            "url_objetivo": u_obj,
+            "captura_b64": captura_b64,
+            "ancho": int(ancho or 0),
+            "alto": int(alto or 0),
+            "creado_en": ahora,
+            "creado_por": creado_por,
+            "actualizado_en": ahora,
+        }
+        nuevo_doc = {
+            "url_principal": u_princ,
+            "paginas": [nueva_pag],
+            "creado_en": ahora,
+            "actualizado_en": ahora,
+        }
+        db.paginas_objetivo.insert_one(nuevo_doc)
+        return {
+            "guardado": True,
+            "ya_existia": False,
+            "url_principal": u_princ,
+            "url_objetivo": u_obj
+        }
+
+
+def obtener_pagina_objetivo(url_principal: str = "", url_objetivo: str = "") -> dict | None:
+    """
+    Busca y devuelve la página objetivo guardada en la colección 'paginas_objetivo'
+    para la URL objetivo dada (y URL principal si está disponible).
+    """
+    u_princ = normalizar_url(url_principal)
+    u_obj = normalizar_url(url_objetivo)
+    if not u_obj and not u_princ:
+        return None
+
+    try:
+        db = conectar()
+        # 1. Búsqueda preferente por url_principal + url_objetivo
+        if u_princ and u_obj:
+            doc = db.paginas_objetivo.find_one({
+                "url_principal": u_princ,
+                "paginas.url_objetivo": u_obj
+            })
+            if doc:
+                for p in doc.get("paginas", []):
+                    if normalizar_url(p.get("url_objetivo", "")) == u_obj:
+                        return {
+                            "url_principal": doc.get("url_principal", u_princ),
+                            "url_objetivo": p.get("url_objetivo"),
+                            "captura_b64": p.get("captura_b64"),
+                            "ancho": p.get("ancho", 0),
+                            "alto": p.get("alto", 0),
+                            "creado_en": p.get("creado_en"),
+                            "creado_por": p.get("creado_por")
+                        }
+
+        # 2. Búsqueda de respaldo solo por url_objetivo en toda la colección
+        if u_obj:
+            doc = db.paginas_objetivo.find_one({"paginas.url_objetivo": u_obj})
+            if doc:
+                for p in doc.get("paginas", []):
+                    if normalizar_url(p.get("url_objetivo", "")) == u_obj:
+                        return {
+                            "url_principal": doc.get("url_principal", ""),
+                            "url_objetivo": p.get("url_objetivo"),
+                            "captura_b64": p.get("captura_b64"),
+                            "ancho": p.get("ancho", 0),
+                            "alto": p.get("alto", 0),
+                            "creado_en": p.get("creado_en"),
+                            "creado_por": p.get("creado_por")
+                        }
+
+        # 3. Búsqueda de respaldo solo por url_principal (primera página disponible)
+        if u_princ:
+            doc = db.paginas_objetivo.find_one({"url_principal": u_princ})
+            if doc and doc.get("paginas"):
+                p = doc["paginas"][0]
+                return {
+                    "url_principal": doc.get("url_principal", u_princ),
+                    "url_objetivo": p.get("url_objetivo"),
+                    "captura_b64": p.get("captura_b64"),
+                    "ancho": p.get("ancho", 0),
+                    "alto": p.get("alto", 0),
+                    "creado_en": p.get("creado_en"),
+                    "creado_por": p.get("creado_por")
+                }
+
+        return None
+    except Exception as e:
+        print("[fitts_db] Error obteniendo página objetivo de colección:", e)
+        return None
+
+
+def existe_pagina_objetivo(url_principal: str = "", url_objetivo: str = "") -> bool:
+    """Verifica si la página objetivo ya se encuentra guardada en la colección."""
+    u_princ = normalizar_url(url_principal)
+    u_obj = normalizar_url(url_objetivo)
+    if not u_obj:
+        return False
+    try:
+        db = conectar()
+        if u_princ:
+            filtro = {"url_principal": u_princ, "paginas.url_objetivo": u_obj}
+        else:
+            filtro = {"paginas.url_objetivo": u_obj}
+        return db.paginas_objetivo.count_documents(filtro) > 0
+    except Exception:
+        return False
+
 

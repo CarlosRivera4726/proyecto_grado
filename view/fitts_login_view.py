@@ -2173,6 +2173,18 @@ class DialogoHistorialPruebasTester(QDialog):
             for idx, r in enumerate(sesion.get("resultados", [])):
                 hm = r.get("heatmap")
                 b64 = r.get("heatmap_b64") or r.get("imagen_b64") or r.get("captura_b64")
+                if (not hm or not os.path.exists(str(hm))) and not b64:
+                    try:
+                        from db import fitts_db
+                        t_ref = tareas_conjunto[idx] if idx < len(tareas_conjunto) else {}
+                        u_p = r.get("url_principal") or t_ref.get("url_principal") or sesion.get("sitio_web") or ""
+                        u_o = r.get("url_objetivo") or r.get("url") or t_ref.get("url_objetivo") or t_ref.get("url") or ""
+                        pag_doc = fitts_db.obtener_pagina_objetivo(u_p, u_o)
+                        if pag_doc and pag_doc.get("captura_b64"):
+                            b64 = pag_doc["captura_b64"]
+                    except Exception as exc_doc:
+                        print("[fitts_login_view] Error recuperando página objetivo de colección:", exc_doc)
+
                 if (not hm or not os.path.exists(str(hm))) and b64:
                     import base64
                     try:

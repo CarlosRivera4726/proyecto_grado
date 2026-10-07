@@ -586,6 +586,29 @@ class FittsWebTesterViewModel(QObject):
         else:
             self.tareas.append(tarea)
             
+        # Guardar en la colección 'paginas_objetivo' de MongoDB si no existe previamente
+        if MONGO_OK:
+            try:
+                # Comprobar si ya existe en la colección para evitar duplicar
+                if not fitts_db.existe_pagina_objetivo(url_princ, url_objetivo):
+                    pm = self.view.web_view.grab()
+                    if pm and not pm.isNull():
+                        from PyQt6.QtCore import QBuffer, QIODevice
+                        import base64
+                        buf = QBuffer()
+                        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+                        pm.save(buf, "JPEG", 85)
+                        b64_img = base64.b64encode(buf.data().data()).decode("ascii")
+                        w_img, h_img = pm.width(), pm.height()
+                        usr_tester = self.usuario_actual
+                        threading.Thread(
+                            target=fitts_db.guardar_pagina_objetivo,
+                            args=(url_princ, url_objetivo, b64_img, w_img, h_img, usr_tester),
+                            daemon=True
+                        ).start()
+            except Exception as exc_db:
+                print("[FittsWebTester] Error gestionando página objetivo en colección:", exc_db)
+
         self.view.refrescar_lista_tareas(self.tareas)
         self._limpiar_seleccion()
         fitts_toast.mostrar_toast(self.view, f"TAREA '{nombre}' GUARDADA CON ÉXITO")
