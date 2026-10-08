@@ -98,6 +98,8 @@ class FittsWebTesterView(QWidget):
     solicitar_menu_inicio = pyqtSignal()
     solicitar_supervisar_en_vivo = pyqtSignal()
     solicitar_recargar_pagina = pyqtSignal()
+    solicitar_cambio_url_principal = pyqtSignal(str)
+    solicitar_navegar_url_principal = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -385,6 +387,39 @@ class FittsWebTesterView(QWidget):
         sep.setStyleSheet(f"background:{C['borde']}; border:none;")
         lay.addWidget(sep)
 
+        # Configuración del Conjunto: URL Principal
+        lbl_conjunto_url = QLabel("URL PRINCIPAL DE LA PRUEBA")
+        lbl_conjunto_url.setStyleSheet(f"font-size:10px;color:{C['texto_sec']};font-family:'Inter';font-weight:700;letter-spacing:0.8px;")
+        lay.addWidget(lbl_conjunto_url)
+
+        fila_url_princ = QHBoxLayout()
+        fila_url_princ.setContentsMargins(0, 0, 0, 0)
+        fila_url_princ.setSpacing(6)
+
+        self.inp_url_principal = QLineEdit()
+        self.inp_url_principal.setPlaceholderText("Ej: https://ejemplo.com")
+        self.inp_url_principal.setToolTip("URL de la página principal donde inicia la prueba (editable)")
+        self.inp_url_principal.textChanged.connect(self.solicitar_cambio_url_principal.emit)
+        self.inp_url_principal.returnPressed.connect(self.solicitar_navegar_url_principal.emit)
+        fila_url_princ.addWidget(self.inp_url_principal, 1)
+
+        self.btn_ir_url_principal = QPushButton()
+        self.btn_ir_url_principal.setIcon(qta.icon("fa5s.globe", color=TEXTO))
+        self.btn_ir_url_principal.setIconSize(QSize(13, 13))
+        self.btn_ir_url_principal.setToolTip("Navegar a la URL principal")
+        self.btn_ir_url_principal.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_ir_url_principal.setStyleSheet(qss_btn_secundario())
+        self.btn_ir_url_principal.setFixedWidth(36)
+        self.btn_ir_url_principal.clicked.connect(self.solicitar_navegar_url_principal.emit)
+        fila_url_princ.addWidget(self.btn_ir_url_principal)
+
+        lay.addLayout(fila_url_princ)
+
+        sep2 = QFrame()
+        sep2.setFixedHeight(1)
+        sep2.setStyleSheet(f"background:{C['borde']}; border:none;")
+        lay.addWidget(sep2)
+
         lbl_nombre = QLabel("NOMBRE DE LA TAREA ACTUAL")
         lbl_nombre.setStyleSheet(f"font-size:10px;color:{C['texto_sec']};font-family:'Inter';font-weight:700;letter-spacing:0.8px;")
         lay.addWidget(lbl_nombre)
@@ -513,6 +548,12 @@ class FittsWebTesterView(QWidget):
         self.m_Wmen.set(f"{w:.1f}")
         self.m_ID.set(f"{id_val:.2f}")
         self.m_MT.set(f"{mt:.1f}")
+
+    def actualizar_url_principal(self, url: str):
+        if hasattr(self, "inp_url_principal"):
+            self.inp_url_principal.blockSignals(True)
+            self.inp_url_principal.setText(url or "")
+            self.inp_url_principal.blockSignals(False)
 
     def limpiar_formulario_tarea(self):
         self.inp_tarea_nom.clear()

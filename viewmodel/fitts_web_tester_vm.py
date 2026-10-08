@@ -124,6 +124,9 @@ class FittsWebTesterViewModel(QObject):
         if not url_actual or url_actual == "about:blank":
             self._navegar_a_url("https://www.google.com")
 
+        if hasattr(self.view, "actualizar_url_principal"):
+            self.view.actualizar_url_principal(getattr(self, "url_principal", "") or "")
+
     def _mostrar_dialogo_inicio(self, forzar_salida_al_cerrar=False):
         if not hasattr(fitts_login_view, "DialogInicioTester"):
             url_inicial = "https://www.google.com"
@@ -229,6 +232,9 @@ class FittsWebTesterViewModel(QObject):
         if url_destino:
             self._navegar_a_url(url_destino)
 
+        if hasattr(self.view, "actualizar_url_principal"):
+            self.view.actualizar_url_principal(self.url_principal)
+
         if hasattr(self.view, "mostrar_herramientas_definicion"):
             self.view.mostrar_herramientas_definicion(True)
 
@@ -267,6 +273,8 @@ class FittsWebTesterViewModel(QObject):
         for t in self.tareas:
             if not t.get("url_principal") or t.get("url_principal") == t.get("url_objetivo"):
                 t["url_principal"] = self.url_principal
+        if hasattr(self.view, "actualizar_url_principal"):
+            self.view.actualizar_url_principal(self.url_principal)
         # Si la URL confirmada es la que ya está abierta, no se renavega:
         # la página visible no se recarga ni pierde el estado de la prueba.
         if url != self.view.web_view.url().toString().strip():
@@ -297,6 +305,10 @@ class FittsWebTesterViewModel(QObject):
         self.view.solicitar_eliminar_tarea.connect(self._eliminar_tarea)
         self.view.solicitar_editar_tarea.connect(self._editar_tarea)
         self.view.solicitar_exportar_y_guardar.connect(self._exportar_y_guardar)
+        if hasattr(self.view, "solicitar_cambio_url_principal"):
+            self.view.solicitar_cambio_url_principal.connect(self._on_url_principal_modificada)
+        if hasattr(self.view, "solicitar_navegar_url_principal"):
+            self.view.solicitar_navegar_url_principal.connect(self._on_solicitar_navegar_url_principal)
         if hasattr(self.view, "solicitar_ver_resultados"):
             self.view.solicitar_ver_resultados.connect(self._abrir_historial_resultados)
         if hasattr(self.view, "solicitar_panel_super_tester"):
@@ -308,6 +320,23 @@ class FittsWebTesterViewModel(QObject):
         if hasattr(self.view, "solicitar_recargar_pagina"):
             self.view.solicitar_recargar_pagina.connect(self._recargar_pagina)
         self.view.solicitar_volver.connect(self._volver_al_inicio)
+
+    def _on_url_principal_modificada(self, nueva_url: str):
+        url_limpia = (nueva_url or "").strip()
+        self.url_principal = url_limpia
+        if url_limpia:
+            for t in self.tareas:
+                t["url_principal"] = url_limpia
+
+    def _on_solicitar_navegar_url_principal(self):
+        url = (getattr(self, "url_principal", "") or "").strip()
+        if not url and hasattr(self.view, "inp_url_principal"):
+            url = self.view.inp_url_principal.text().strip()
+        if not url:
+            fitts_toast.mostrar_toast(self.view, "INGRESE UNA URL PRINCIPAL PARA NAVEGAR", exito=False)
+            return
+        self._navegar_a_url(url)
+        fitts_toast.mostrar_toast(self.view, "NAVEGANDO A LA URL PRINCIPAL")
 
     def _recargar_pagina(self):
         """Recarga la vista actual del navegador del tester sin tocar tareas,
@@ -559,11 +588,16 @@ class FittsWebTesterViewModel(QObject):
         elem_px = self.elemento_activo.get("page_x", self.elemento_activo.get("x", 0))
         elem_py = self.elemento_activo.get("page_y", self.elemento_activo.get("y", 0))
         url_princ = getattr(self, "url_principal", "")
+        if hasattr(self.view, "inp_url_principal") and self.view.inp_url_principal.text().strip():
+            url_princ = self.view.inp_url_principal.text().strip()
+            self.url_principal = url_princ
         if not url_princ and self.tareas:
             url_princ = self.tareas[0].get("url_principal", "")
         if not url_princ:
             url_princ = url_objetivo
             self.url_principal = url_princ
+        if hasattr(self.view, "actualizar_url_principal"):
+            self.view.actualizar_url_principal(self.url_principal)
 
         tarea = {
             "tipo": "web",
@@ -754,11 +788,13 @@ class FittsWebTesterViewModel(QObject):
         if not ruta:
             return
 
+        if hasattr(self.view, "inp_url_principal") and self.view.inp_url_principal.text().strip():
+            self.url_principal = self.view.inp_url_principal.text().strip()
+
         url_princ = getattr(self, "url_principal", "") or (self.tareas[0].get("url_principal", "") if self.tareas else "")
         self.url_principal = url_princ
         for t in self.tareas:
-            if not t.get("url_principal"):
-                t["url_principal"] = url_princ
+            t["url_principal"] = url_princ
 
         try:
             doc = {
