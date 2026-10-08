@@ -2,8 +2,9 @@ PyQt6>=6.6.0
 PyQt6-WebEngine>=6.6.0
 pymongo==4.6.0
 dnspython>=2.0.0
-numpy==2.5.0
+numpy>=2.0.0
 pillow==12.3.0
 reportlab==5.0.0
 PyMuPDF>=1.28.0
 qtawesome>=1.4.0
+pyinstaller>=6.0.0
