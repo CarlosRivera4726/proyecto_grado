@@ -864,15 +864,21 @@ class FittsWebUsuarioViewModel(QObject):
         return None
 
     def _capturar_pagina_completa(self, url, doc_w, doc_h, on_listo, crop_fallback=None, tarea=None):
-        """Obtiene la página objetivo buscando en la colección 'paginas_objetivo'
-        asociada a la tarea (evitando cualquier generación fantasma en background).
-        Si no se encuentra en la base de datos o está offline, usa la captura
-        de la vista visible como respaldo."""
+        """Captura la vista visible real y limpia de la página web del usuario.
+        El usuario ve la página limpia sin marcadores de inicio, distancia u
+        objetivo del tester, y con la resolución y relación de aspecto exacta
+        para evitar imágenes aplastadas o distorsionadas."""
         if not on_listo:
             return
 
-        pm = None
-        # 1. Buscar en la colección de MongoDB
+        # 1. Prioridad: Capturar la vista visible real y limpia del usuario
+        pm = self._grabar_vista_visible()
+        if pm is not None and not pm.isNull():
+            on_listo(pm, crop_reg=crop_fallback)
+            return
+
+        # 2. Respaldo: si la vista visible del usuario no está disponible
+        # (ej. minimizada o sin render), consultar la colección como fallback
         if MONGO_OK:
             try:
                 t = tarea or (self.tareas[self.idx_actual] if hasattr(self, "tareas") and self.idx_actual < len(self.tareas) else {})
@@ -889,12 +895,7 @@ class FittsWebUsuarioViewModel(QObject):
             except Exception as e:
                 print("[FittsWebUsuario] Error recuperando página objetivo de colección:", e)
 
-        # 2. Respaldo: si no está en la colección, capturar la vista visible
-        if pm is None or pm.isNull():
-            pm = self._grabar_vista_visible()
-            on_listo(pm, crop_reg=crop_fallback)
-        else:
-            on_listo(pm, crop_reg=None)
+        on_listo(pm, crop_reg=crop_fallback)
 
     def _finalizar_tarea_con_captura(self, tarea, duracion_ms, hit, full_pixmap, tray, clics, heatmap_data=None, crop=None):
         # Fin de la medición: se libera el bloqueo estricto para poder navegar

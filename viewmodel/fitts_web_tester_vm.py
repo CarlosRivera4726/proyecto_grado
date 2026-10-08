@@ -606,7 +606,10 @@ class FittsWebTesterViewModel(QObject):
         else:
             self.tareas.append(tarea)
             
-        # Guardar en la colección 'paginas_objetivo' de MongoDB si no existe previamente
+        self.view.refrescar_lista_tareas(self.tareas)
+        self._limpiar_seleccion()
+
+        # Guardar en la colección 'paginas_objetivo' de MongoDB si no existe previamente (página limpia)
         if MONGO_OK:
             try:
                 # Comprobar si ya existe en la colección para evitar duplicar
@@ -629,8 +632,6 @@ class FittsWebTesterViewModel(QObject):
             except Exception as exc_db:
                 print("[FittsWebTester] Error gestionando página objetivo en colección:", exc_db)
 
-        self.view.refrescar_lista_tareas(self.tareas)
-        self._limpiar_seleccion()
         fitts_toast.mostrar_toast(self.view, f"TAREA '{nombre}' GUARDADA CON ÉXITO")
 
     def _eliminar_tarea(self, idx: int):
