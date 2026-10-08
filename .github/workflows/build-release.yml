@@ -1,0 +1,82 @@
+name: Build & Release FittsLab Windows (.exe)
+
+on:
+  push:
+    branches:
+      - master
+      - main
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'Anteproyecto.docx'
+      - '*.pdf'
+      - '*.csv'
+      - '.gitignore'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Compilar EXE y Publicar Release
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout del código
+        uses: actions/checkout@v4
+
+      - name: Calcular versión automática
+        id: get_version
+        shell: pwsh
+        run: |
+          if ("${{ github.ref }}".StartsWith("refs/tags/")) {
+            $ver = "${{ github.ref_name }}"
+          } else {
+            $ver = "v1.0.${{ github.run_number }}"
+          }
+          Write-Host "Versión calculada: $ver"
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Preparar archivo de configuración (.env)
+        run: |
+          if (-not (Test-Path .env)) {
+            Copy-Item .env.example .env
+          }
+
+      - name: Compilar ejecutable (Bundle)
+        run: |
+          python bundle/build_app.py --ci --zip
+
+      - name: Subir artefacto de compilación (ZIP)
+        uses: actions/upload-artifact@v4
+        with:
+          name: FittsLab-windows
+          path: dist/FittsLab-windows.zip
+          retention-days: 14
+
+      - name: Publicar Release en GitHub
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.get_version.outputs.version }}
+          name: FittsLab ${{ steps.get_version.outputs.version }}
+          files: dist/FittsLab-windows.zip
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

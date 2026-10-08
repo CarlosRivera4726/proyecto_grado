@@ -1,7 +1,9 @@
-# -*- mode: python ; coding: utf-8 -*-
+import os
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('assets', 'assets'), ('.env', '.')]
+datas = [('assets', 'assets')]
+if os.path.exists('.env'):
+    datas.append(('.env', '.'))
 binaries = []
 hiddenimports = ['pymongo', 'dns', 'reportlab']
 tmp_ret = collect_all('qtawesome')
