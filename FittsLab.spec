@@ -4,14 +4,44 @@ from PyInstaller.utils.hooks import collect_all
 datas = [('assets', 'assets')]
 if os.path.exists('.env'):
     datas.append(('.env', '.'))
+
 binaries = []
-hiddenimports = ['pymongo', 'dns', 'reportlab']
-tmp_ret = collect_all('qtawesome')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
-tmp_ret = collect_all('PyQt6.QtWebEngineWidgets')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
-tmp_ret = collect_all('PyQt6.QtWebEngineCore')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+hiddenimports = [
+    'pymongo',
+    'dns',
+    'reportlab',
+    'fitz',
+    'PIL',
+    'numpy',
+    'PyQt6',
+    'PyQt6.QtCore',
+    'PyQt6.QtGui',
+    'PyQt6.QtWidgets',
+    'PyQt6.QtWebChannel',
+    'PyQt6.QtWebEngineCore',
+    'PyQt6.QtWebEngineWidgets',
+    'PyQt6.sip',
+]
+
+packages_to_collect = [
+    'qtawesome',
+    'PyQt6',
+    'PyQt6.QtCore',
+    'PyQt6.QtGui',
+    'PyQt6.QtWidgets',
+    'PyQt6.QtWebChannel',
+    'PyQt6.QtWebEngineWidgets',
+    'PyQt6.QtWebEngineCore',
+]
+
+for pkg in packages_to_collect:
+    try:
+        tmp_ret = collect_all(pkg)
+        datas += tmp_ret[0]
+        binaries += tmp_ret[1]
+        hiddenimports += tmp_ret[2]
+    except Exception as e:
+        print(f"[Aviso hook] {pkg}: {e}")
 
 
 a = Analysis(
@@ -38,7 +68,7 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -52,7 +82,7 @@ coll = COLLECT(
     a.binaries,
     a.datas,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     name='FittsLab',
 )
