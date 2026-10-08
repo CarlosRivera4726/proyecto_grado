@@ -157,5 +157,44 @@ class TestFittsPaginasObjetivo(unittest.TestCase):
             self.assertFalse(captura_resultado["pm"].isNull())
 
 
+    def test_aplicar_conjunto_cargado_preserva_url_principal(self):
+        """Verifica que al cargar un conjunto en el ViewModel del Tester, la url_principal
+        se preserve y se use como destino prioritario de navegación."""
+        from viewmodel.fitts_web_tester_vm import FittsWebTesterViewModel
+        
+        view_mock = MagicMock()
+        with patch("viewmodel.fitts_web_tester_vm.QWebChannel"):
+            vm = FittsWebTesterViewModel(view_mock)
+        vm._navegar_a_url = MagicMock()
+
+        tareas_mock = [
+            {
+                "nombre": "Tarea 1",
+                "url": "https://miportal.com/seccion/tarea1",
+                "url_objetivo": "https://miportal.com/seccion/tarea1",
+                "url_principal": "https://miportal.com"
+            }
+        ]
+
+        # Caso 1: Se pasa url_principal explícitamente (ej: desde MongoDB o JSON)
+        vm._aplicar_conjunto_cargado(
+            tareas_cargadas=tareas_mock,
+            nombre="Conjunto Prueba",
+            url_principal="https://miportal.com"
+        )
+        self.assertEqual(vm.url_principal, "https://miportal.com")
+        vm._navegar_a_url.assert_called_with("https://miportal.com")
+
+        # Caso 2: url_principal no viene en raíz, pero las tareas la contienen
+        vm._navegar_a_url.reset_mock()
+        vm._aplicar_conjunto_cargado(
+            tareas_cargadas=tareas_mock,
+            nombre="Conjunto Prueba 2",
+            url_principal=None
+        )
+        self.assertEqual(vm.url_principal, "https://miportal.com")
+        vm._navegar_a_url.assert_called_with("https://miportal.com")
+
+
 if __name__ == "__main__":
     unittest.main()

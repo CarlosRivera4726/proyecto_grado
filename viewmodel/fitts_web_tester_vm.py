@@ -162,7 +162,8 @@ class FittsWebTesterViewModel(QObject):
                 return False
 
             nombre = doc.get("nombre", os.path.splitext(os.path.basename(ruta))[0])
-            self._aplicar_conjunto_cargado(tareas_cargadas, nombre)
+            url_principal = doc.get("url_principal")
+            self._aplicar_conjunto_cargado(tareas_cargadas, nombre, url_principal=url_principal)
             return True
         except Exception as exc:
             fitts_toast.mostrar_toast(self.view, f"ERROR AL CARGAR JSON: {exc}", exito=False)
@@ -203,19 +204,30 @@ class FittsWebTesterViewModel(QObject):
             fitts_toast.mostrar_toast(self.view, "EL CONJUNTO SELECCIONADO NO TIENE TAREAS", exito=False)
             return False
 
-        self._aplicar_conjunto_cargado(tareas_cargadas, conjunto.get("nombre", "Conjunto MongoDB"))
+        url_principal = conjunto.get("url_principal")
+        self._aplicar_conjunto_cargado(
+            tareas_cargadas,
+            conjunto.get("nombre", "Conjunto MongoDB"),
+            url_principal=url_principal
+        )
         return True
 
-    def _aplicar_conjunto_cargado(self, tareas_cargadas, nombre):
-        """Deja el conjunto cargado en el estado del tester y abre su primera
-        página. Compartido por la importación desde JSON y desde MongoDB."""
+    def _aplicar_conjunto_cargado(self, tareas_cargadas, nombre, url_principal=None):
+        """Deja el conjunto cargado en el estado del tester y abre su página
+        principal (o la primera tarea si no tiene). Compartido por la importación
+        desde JSON y desde MongoDB."""
         self.tareas = tareas_cargadas
         self.nombre_conjunto = nombre
+        self.url_principal = (
+            url_principal
+            or (self.tareas[0].get("url_principal") if self.tareas else None)
+            or (self.tareas[0].get("url") if self.tareas else None)
+        )
         self.view.refrescar_lista_tareas(self.tareas)
 
-        primera_url = self.tareas[0].get("url")
-        if primera_url:
-            self._navegar_a_url(primera_url)
+        url_destino = self.url_principal or (self.tareas[0].get("url") if self.tareas else None)
+        if url_destino:
+            self._navegar_a_url(url_destino)
 
         if hasattr(self.view, "mostrar_herramientas_definicion"):
             self.view.mostrar_herramientas_definicion(True)
@@ -251,6 +263,10 @@ class FittsWebTesterViewModel(QObject):
             self.usuario_actual = dlg.nombre
         url = dlg.url.strip() or "https://www.google.com"
         self.url_principal = url
+        # Sincronizar tareas creadas previamente con la nueva URL principal si no tenían una asignada
+        for t in self.tareas:
+            if not t.get("url_principal") or t.get("url_principal") == t.get("url_objetivo"):
+                t["url_principal"] = self.url_principal
         # Si la URL confirmada es la que ya está abierta, no se renavega:
         # la página visible no se recarga ni pierde el estado de la prueba.
         if url != self.view.web_view.url().toString().strip():
@@ -542,8 +558,12 @@ class FittsWebTesterViewModel(QObject):
         ini_px, ini_py = getattr(self, "punto_inicio_pagina", self.punto_inicio)
         elem_px = self.elemento_activo.get("page_x", self.elemento_activo.get("x", 0))
         elem_py = self.elemento_activo.get("page_y", self.elemento_activo.get("y", 0))
-
-        url_princ = getattr(self, "url_principal", "") or url_objetivo
+        url_princ = getattr(self, "url_principal", "")
+        if not url_princ and self.tareas:
+            url_princ = self.tareas[0].get("url_principal", "")
+        if not url_princ:
+            url_princ = url_objetivo
+            self.url_principal = url_princ
 
         tarea = {
             "tipo": "web",
@@ -734,6 +754,10 @@ class FittsWebTesterViewModel(QObject):
             return
 
         url_princ = getattr(self, "url_principal", "") or (self.tareas[0].get("url_principal", "") if self.tareas else "")
+        self.url_principal = url_princ
+        for t in self.tareas:
+            if not t.get("url_principal"):
+                t["url_principal"] = url_princ
 
         try:
             doc = {
