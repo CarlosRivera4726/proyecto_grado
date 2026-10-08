@@ -310,22 +310,6 @@ class FittsWebTesterViewModel(QObject):
             self.view.solicitar_recargar_pagina.connect(self._recargar_pagina)
         self.view.solicitar_volver.connect(self._volver_al_inicio)
 
-    def _on_url_principal_modificada(self, nueva_url: str):
-        url_limpia = (nueva_url or "").strip()
-        self.url_principal = url_limpia
-        if url_limpia:
-            for t in self.tareas:
-                t["url_principal"] = url_limpia
-
-    def _on_solicitar_navegar_url_principal(self):
-        url = (getattr(self, "url_principal", "") or "").strip()
-        if not url and hasattr(self.view, "inp_url_principal"):
-            url = self.view.inp_url_principal.text().strip()
-        if not url:
-            fitts_toast.mostrar_toast(self.view, "INGRESE UNA URL PRINCIPAL PARA NAVEGAR", exito=False)
-            return
-        self._navegar_a_url(url)
-        fitts_toast.mostrar_toast(self.view, "NAVEGANDO A LA URL PRINCIPAL")
 
     def _recargar_pagina(self):
         """Recarga la vista actual del navegador del tester sin tocar tareas,
