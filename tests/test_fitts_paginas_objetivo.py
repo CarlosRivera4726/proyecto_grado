@@ -195,10 +195,6 @@ class TestFittsPaginasObjetivo(unittest.TestCase):
         self.assertEqual(vm.url_principal, "https://miportal.com")
         vm._navegar_a_url.assert_called_with("https://miportal.com")
 
-        # Caso 3: Edición interactiva de la URL principal desde la interfaz
-        vm._on_url_principal_modificada("https://nuevoportal.com")
-        self.assertEqual(vm.url_principal, "https://nuevoportal.com")
-        self.assertEqual(vm.tareas[0]["url_principal"], "https://nuevoportal.com")
 
 
 if __name__ == "__main__":

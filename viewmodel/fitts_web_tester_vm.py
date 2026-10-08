@@ -561,16 +561,11 @@ class FittsWebTesterViewModel(QObject):
         elem_px = self.elemento_activo.get("page_x", self.elemento_activo.get("x", 0))
         elem_py = self.elemento_activo.get("page_y", self.elemento_activo.get("y", 0))
         url_princ = getattr(self, "url_principal", "")
-        if hasattr(self.view, "inp_url_principal") and self.view.inp_url_principal.text().strip():
-            url_princ = self.view.inp_url_principal.text().strip()
-            self.url_principal = url_princ
         if not url_princ and self.tareas:
             url_princ = self.tareas[0].get("url_principal", "")
         if not url_princ:
             url_princ = url_objetivo
             self.url_principal = url_princ
-        if hasattr(self.view, "actualizar_url_principal"):
-            self.view.actualizar_url_principal(self.url_principal)
 
         tarea = {
             "tipo": "web",
@@ -761,13 +756,11 @@ class FittsWebTesterViewModel(QObject):
         if not ruta:
             return
 
-        if hasattr(self.view, "inp_url_principal") and self.view.inp_url_principal.text().strip():
-            self.url_principal = self.view.inp_url_principal.text().strip()
-
         url_princ = getattr(self, "url_principal", "") or (self.tareas[0].get("url_principal", "") if self.tareas else "")
         self.url_principal = url_princ
         for t in self.tareas:
-            t["url_principal"] = url_princ
+            if not t.get("url_principal"):
+                t["url_principal"] = url_princ
 
         try:
             doc = {
