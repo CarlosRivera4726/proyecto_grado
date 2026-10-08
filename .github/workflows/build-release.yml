@@ -53,8 +53,24 @@ jobs:
           pip install -r requirements.txt
 
       - name: Preparar archivo de configuración (.env)
+        shell: pwsh
+        env:
+          MONGO_USER: ${{ secrets.MONGO_USER }}
+          MONGO_PASSWORD: ${{ secrets.MONGO_PASSWORD }}
+          MONGO_CLUSTER: ${{ secrets.MONGO_CLUSTER }}
+          FITTS_DB_NAME: ${{ secrets.FITTS_DB_NAME }}
         run: |
-          if (-not (Test-Path .env)) {
+          if ($env:MONGO_USER) {
+            Write-Host "Inyectando variables de entorno desde GitHub Secrets..."
+            $envLines = @(
+              "MONGO_USER=`"$($env:MONGO_USER)`"",
+              "MONGO_PASSWORD=`"$($env:MONGO_PASSWORD)`"",
+              "MONGO_CLUSTER=`"$($env:MONGO_CLUSTER)`"",
+              "FITTS_DB_NAME=`"$($env:FITTS_DB_NAME)`""
+            )
+            $envLines | Set-Content -Path .env -Encoding utf8
+          } elseif (-not (Test-Path .env)) {
+            Write-Host "Secrets no configurados, usando .env.example..."
             Copy-Item .env.example .env
           }
 
