@@ -272,9 +272,13 @@ class FittsWebUsuarioViewModel(QObject):
             self._volver_al_inicio()
             return
 
-        url_predefinida = ""
-        if self.tareas and "url" in self.tareas[0]:
-            url_predefinida = quitar_barra_final(self.tareas[0]["url"])
+        url_predefinida = (
+            getattr(self, "url_principal", None)
+            or (self.tareas[0].get("url_principal") if self.tareas else None)
+            or (self.tareas[0].get("url") if self.tareas else "")
+        )
+        if url_predefinida:
+            url_predefinida = quitar_barra_final(url_predefinida)
 
         dlg_registro = fitts_login_view.DialogoRegistroUsuario(self.view, url_predefinida)
         if dlg_registro.exec() != QDialog.DialogCode.Accepted:
@@ -292,6 +296,8 @@ class FittsWebUsuarioViewModel(QObject):
             "navegador": registro.get("navegador", ""),
             "fecha_evaluacion": registro.get("fecha_evaluacion", ""),
         }
+        if self.datos_usuario.get("sitio_web"):
+            self.url_principal = self.datos_usuario.get("sitio_web")
         if MONGO_OK:
             try:
                 fitts_db.login_usuario(self.datos_usuario)
