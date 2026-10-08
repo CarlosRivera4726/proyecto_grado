@@ -124,8 +124,6 @@ class FittsWebTesterViewModel(QObject):
         if not url_actual or url_actual == "about:blank":
             self._navegar_a_url("https://www.google.com")
 
-        if hasattr(self.view, "actualizar_url_principal"):
-            self.view.actualizar_url_principal(getattr(self, "url_principal", "") or "")
 
     def _mostrar_dialogo_inicio(self, forzar_salida_al_cerrar=False):
         if not hasattr(fitts_login_view, "DialogInicioTester"):
@@ -232,9 +230,6 @@ class FittsWebTesterViewModel(QObject):
         if url_destino:
             self._navegar_a_url(url_destino)
 
-        if hasattr(self.view, "actualizar_url_principal"):
-            self.view.actualizar_url_principal(self.url_principal)
-
         if hasattr(self.view, "mostrar_herramientas_definicion"):
             self.view.mostrar_herramientas_definicion(True)
 
@@ -273,8 +268,6 @@ class FittsWebTesterViewModel(QObject):
         for t in self.tareas:
             if not t.get("url_principal") or t.get("url_principal") == t.get("url_objetivo"):
                 t["url_principal"] = self.url_principal
-        if hasattr(self.view, "actualizar_url_principal"):
-            self.view.actualizar_url_principal(self.url_principal)
         # Si la URL confirmada es la que ya está abierta, no se renavega:
         # la página visible no se recarga ni pierde el estado de la prueba.
         if url != self.view.web_view.url().toString().strip():
@@ -305,10 +298,6 @@ class FittsWebTesterViewModel(QObject):
         self.view.solicitar_eliminar_tarea.connect(self._eliminar_tarea)
         self.view.solicitar_editar_tarea.connect(self._editar_tarea)
         self.view.solicitar_exportar_y_guardar.connect(self._exportar_y_guardar)
-        if hasattr(self.view, "solicitar_cambio_url_principal"):
-            self.view.solicitar_cambio_url_principal.connect(self._on_url_principal_modificada)
-        if hasattr(self.view, "solicitar_navegar_url_principal"):
-            self.view.solicitar_navegar_url_principal.connect(self._on_solicitar_navegar_url_principal)
         if hasattr(self.view, "solicitar_ver_resultados"):
             self.view.solicitar_ver_resultados.connect(self._abrir_historial_resultados)
         if hasattr(self.view, "solicitar_panel_super_tester"):
