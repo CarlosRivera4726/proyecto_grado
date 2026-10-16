@@ -299,6 +299,42 @@ class TestFittsWeb(unittest.TestCase):
         vm._cargar_tarea_actual()
         self.assertEqual(vm._clics_tarea_actual, 0)
 
+    def test_repetir_tarea_refresca_pagina_inicial(self):
+        """Verifica que al repetir tarea se refresque a la página inicial del conjunto."""
+        from unittest.mock import MagicMock
+        from PyQt6.QtCore import QObject, QUrl
+        from viewmodel.fitts_web_usuario_vm import FittsWebUsuarioViewModel
+
+        mock_view = MagicMock()
+        dummy_page = QObject()
+        dummy_page.setWebChannel = MagicMock()
+        dummy_page.runJavaScript = MagicMock()
+        mock_view.web_view.page.return_value = dummy_page
+
+        # Caso 1: El usuario navegó a otra página (subpágina). Al repetir debe cargar la URL inicial (url_principal).
+        mock_view.web_view.url.return_value.toString.return_value = "https://tienda.example/checkout"
+        vm = FittsWebUsuarioViewModel(mock_view)
+        vm.url_principal = "https://tienda.example"
+        vm.tareas = [
+            {"nombre": "Tarea 1", "url": "https://tienda.example/checkout", "url_principal": "https://tienda.example", "url_objetivo": "https://tienda.example/checkout"}
+        ]
+        vm.idx_actual = 0
+        mock_view.web_view.setUrl.reset_mock()
+        mock_view.web_view.reload.reset_mock()
+
+        vm._repetir_tarea()
+
+        mock_view.web_view.setUrl.assert_called_with(QUrl("https://tienda.example"))
+
+        # Caso 2: El usuario ya está en la página inicial. Al repetir debe forzar la recarga/refresco.
+        mock_view.web_view.url.return_value.toString.return_value = "https://tienda.example"
+        mock_view.web_view.setUrl.reset_mock()
+        mock_view.web_view.reload.reset_mock()
+
+        vm._repetir_tarea()
+
+        mock_view.web_view.reload.assert_called_once()
+
     def test_visibilidad_herramientas_definicion_tester(self):
         """Verifica que mostrar_herramientas_definicion oculte o muestre los botones de inicio y objetivo."""
         from unittest.mock import patch

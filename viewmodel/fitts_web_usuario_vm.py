@@ -734,17 +734,32 @@ class FittsWebUsuarioViewModel(QObject):
 
         if self.tareas and 0 <= self.idx_actual < len(self.tareas):
             tarea = self.tareas[self.idx_actual]
-            url_inicio = getattr(self, "url_principal", None) or tarea.get("url_principal") or tarea.get("url", "about:blank")
+            url_inicio = (
+                getattr(self, "url_principal", None)
+                or (self.tareas[0].get("url_principal") if self.tareas else None)
+                or tarea.get("url_principal")
+                or (self.tareas[0].get("url") if self.tareas else None)
+                or tarea.get("url", "about:blank")
+            )
             url = self._url_efectiva(url_inicio)
             self._establecer_url_permitida(url)
             self._set_permitir_redirects(True)
             url_actual = self.view.web_view.url().toString()
             if _urls_coinciden(url_actual, url):
-                url_obj = tarea.get("url_objetivo") or tarea.get("url", "")
-                if _urls_coinciden(url_actual, url_obj):
-                    self._armar_marcador_invisible()
-                else:
-                    self.view.web_view.page().runJavaScript("if (window.fittsDisarmTask) window.fittsDisarmTask();")
+                if url_actual != url:
+                    self.view.web_view.setUrl(QUrl(url))
+                self.view.web_view.reload()
+            else:
+                self.view.web_view.setUrl(QUrl(url))
+        elif getattr(self, "url_principal", None):
+            url = self._url_efectiva(self.url_principal)
+            self._establecer_url_permitida(url)
+            self._set_permitir_redirects(True)
+            url_actual = self.view.web_view.url().toString()
+            if _urls_coinciden(url_actual, url):
+                if url_actual != url:
+                    self.view.web_view.setUrl(QUrl(url))
+                self.view.web_view.reload()
             else:
                 self.view.web_view.setUrl(QUrl(url))
         else:
